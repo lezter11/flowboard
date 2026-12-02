@@ -157,7 +157,7 @@ function AddCardScreen() {
                   <div className="field">
                     <label className="field-label" htmlFor="cardColumn">Column</label>
                     <select className="control" id="cardColumn" value={column?.id ?? ''} onChange={(event) => setColumnId(event.target.value)}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                    <p className="field-help">The card appears at the end of this column.</p>
+                    <p className="field-help">The card appears at the top of this column.</p>
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="cardPriority">Priority (required)</label>
