@@ -13,6 +13,8 @@ import { api, ApiError } from '@/lib/api';
 import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
 import { useAssignablePeople } from '@/lib/assignee-people';
+import { SavedBoardViews } from './saved-board-views';
+import { savedBoardViewsKey } from '@/lib/saved-board-views';
 import { originalUndoInput } from '@/lib/card-drafts';
 import { discardRefusedRows } from '@/lib/feed-state';
 import { createRetainedCommand } from '@/lib/retained-command';
@@ -109,6 +111,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [quickAddError, setQuickAddError] = useState('');
   const actorId=state.status==='ready'?state.session.actor.id:'';
   const boardIdentity=JSON.stringify(boardIds);
+  const viewsKey = savedBoardViewsKey(actorId, boardIds);
   const quickSession=useMemo(()=>quickAddSessions.forBoards(actorId,boardIds),[actorId,boardIdentity]);
   const undoSession=useMemo(()=>undoSessions.forBoards(actorId,boardIds),[actorId,boardIdentity]);
   const undoRequest=useSyncExternalStore(undoSession.subscribe,undoSession.get,undoSession.get);
@@ -681,6 +684,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             <option value="">All columns</option>{columns.map((column) => <option key={column.id} value={column.name.trim().toLowerCase()}>{column.name}</option>)}
           </select></label>
           <button className="clear-filters" disabled={quickAddBusy || !!quickAddUnresolved} type="button" hidden={!filtering} onClick={() => setFilters(EMPTY_FILTERS)}>Clear all</button>
+          {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters}
+            columnNames={columns.map((column) => column.name.trim().toLowerCase())}
+            disabled={quickAddBusy || !!quickAddUnresolved} onApply={setFilters} />}
           <div className="toolbar-spacer" />
           {view === 'board' && (
             <label className="card-style-control">

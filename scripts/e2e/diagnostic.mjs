@@ -100,6 +100,26 @@ try {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(firstCard).toContainText('Quick add first with assignee');
     observations.results.push({name:'Quick add saves selected assignees and the new card persists at the top after reload',status:'pass'});
+    const savedViews = page.locator('details.saved-board-views');
+    await page.getByRole('combobox', { name: 'Filter by priority' }).selectOption('high');
+    await page.getByText('Saved views', { exact: true }).click();
+    await savedViews.getByLabel('Save current filters').fill('High priority cards');
+    await savedViews.getByRole('button', { name: 'Save view', exact: true }).click();
+    await expect(savedViews.getByRole('status')).toHaveText('View saved.');
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('any');
+    await page.getByText('Saved views', { exact: true }).click();
+    await savedViews.getByRole('button', { name: 'High priority cards', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('high');
+    await expect(savedViews).not.toHaveAttribute('open', '');
+    await page.getByText('Saved views', { exact: true }).click();
+    await savedViews.getByRole('button', { name: 'Remove view High priority cards', exact: true }).click();
+    await expect(savedViews.getByRole('status')).toHaveText('View removed.');
+    await expect(savedViews.getByRole('button', { name: 'High priority cards', exact: true })).toHaveCount(0);
+    await page.getByText('Saved views', { exact: true }).click();
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click();
+    observations.results.push({name:'Personal saved views persist across reload, reapply priority and can be removed',status:'pass'});
+
 
   }
   await page.getByText('Regression card 01', { exact: true }).first().click();
