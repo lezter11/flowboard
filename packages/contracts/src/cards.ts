@@ -35,6 +35,7 @@ export const createCardInputSchema = z.object({
     })
     .optional()
     .default([]),
+  placement: z.literal('first').optional(),
   expectedBoardVersion: z.number().int().nonnegative(),
 }).strict();
 export type CreateCardInput = z.infer<typeof createCardInputSchema>;

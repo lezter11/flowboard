@@ -140,7 +140,7 @@ Read multi-query snapshots under short read-only Repeatable Read, or one proven 
 
 | Method and route | Behavior |
 |---|---|
-| POST /boards/:bid/cards | Owner/manager/member title,columnId,optional fields,expectedBoardVersion; append, create once |
+| POST /boards/:bid/cards | Owner/manager/member title,columnId,optional fields,expectedBoardVersion; append by default, optional placement=first; create once |
 | GET /cards/:cid | Full active card and referenced display identities; project authorizes independently |
 | PATCH /cards/:cid | Editable fields + expectedVersion; excludes ancestry, creator, position and lifecycle |
 | POST /cards/:cid/move | toColumnId, previousCardId|null, nextCardId|null, expectedVersion, expectedBoardVersion |

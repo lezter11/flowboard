@@ -32,3 +32,10 @@
   line-height: 1.4;
 }
 .quick-add-error[hidden] { display: none; }
+
+.quick-add-assignees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 4px;
+}
