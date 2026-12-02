@@ -65,7 +65,7 @@ function AddCardScreen() {
     try {
       const original=form.get().request??{boardId:snapshot.board.id,input:{
         title: title.trim(), description: description.trim(), priority: priority as Card['priority'], columnId: column.id,
-        dueDate: due || null, assigneeIds: assignees, expectedBoardVersion: snapshot.board.structureVersion,
+        dueDate: due || null, assigneeIds: assignees, placement: 'first' as const, expectedBoardVersion: snapshot.board.structureVersion,
       }};
       form.request(original);
       const res=await form.command.run(original,(request,key)=>api.createCard(request.boardId,request.input,key));

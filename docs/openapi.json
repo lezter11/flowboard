@@ -17681,6 +17681,10 @@
               "minLength": 1
             }
           },
+          "placement": {
+            "type": "string",
+            "const": "first"
+          },
           "expectedBoardVersion": {
             "type": "integer",
             "minimum": 0,

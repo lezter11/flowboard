@@ -12,6 +12,7 @@ import type { BoardSnapshotData, CardSummary, ColumnSummary, CreateCardInput, Pe
 import { api, ApiError } from '@/lib/api';
 import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
+import { useAssignablePeople } from '@/lib/assignee-people';
 import { originalUndoInput } from '@/lib/card-drafts';
 import { discardRefusedRows } from '@/lib/feed-state';
 import { createRetainedCommand } from '@/lib/retained-command';
@@ -193,8 +194,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const canEditCard = useCallback((card: CardSummary) => boardInfo.get(boardOfCard.get(card.id) ?? boardId)?.canEdit ?? false, [boardInfo, boardOfCard, boardId]);
   const canMoveCard = useCallback((card: CardSummary) => boardInfo.get(boardOfCard.get(card.id) ?? boardId)?.canMove ?? false, [boardInfo, boardOfCard, boardId]);
   const addBoards = useMemo(() => addableBoards(infos, (i) => i.canEdit), [infos]);
-  const addBoardId = addBoards.find((b) => b.id === addBoardPick)?.id ?? addBoards[0]?.id ?? null;
+  const draftedBoardId = composerColumn ? quickDrafts[composerColumn]?.assignment?.boardId : undefined;
+  const addBoardId = addBoards.find((b) => b.id === draftedBoardId)?.id
+    ?? addBoards.find((b) => b.id === addBoardPick)?.id ?? addBoards[0]?.id ?? null;
   const canEdit = addBoards.length > 0;
+  const quickPeople = useAssignablePeople(snapshot?.board.projectId, addBoardId, canEdit && composerColumn !== null);
   const canMove = infos.some((i) => i.canMove);
   const filtering = filtersActive(filters);
   const chipFor = (card: CardSummary) => {
@@ -275,7 +279,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     void performMove(entry.card, plan.boardId, plan.toColumnId, plan.index).catch(() => undefined);
   }, [cardIndex, columns, boardInfo, merged, boardOfCard, performMove]);
 
-  const addCard = useCallback(async (columnId: string, title: string, priority: string) => {
+  const addCard = useCallback(async (columnId: string, title: string, priority: string, assigneeIds: string[]) => {
     const info = boardInfo.get(addBoardId ?? '');
     const column = columns.find((c) => c.id === columnId);
     if (!info || !column) return;
@@ -292,7 +296,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
         priority: priority as CardSummary['priority'],
         columnId: target.columnId,
         dueDate: null,
-        assigneeIds: [],
+        assigneeIds,
+        placement: 'first',
         expectedBoardVersion: info.snap.board.structureVersion,
       } }, (original, key) => api.createCard(original.boardId, original.input, key));
       setQuickAddUnresolved(null);
@@ -732,7 +737,18 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             cardChip={chipFor}
             addBoards={merged ? addBoards.map((b) => ({ id: b.id, name: b.name })) : undefined}
             addBoardId={addBoardId ?? undefined}
-            onAddBoard={setAddBoardPick}
+            onAddBoard={(id) => {
+              if (id === addBoardId) return;
+              setAddBoardPick(id);
+              setQuickDrafts((all) => {
+                const draft = all[column.id];
+                return draft?.assignment ? { ...all, [column.id]: { ...draft, assignment: undefined } } : all;
+              });
+            }}
+            quickPeople={quickPeople.data}
+            quickPeoplePending={quickPeople.isPending}
+            quickPeopleError={quickPeople.isError}
+            onRetryQuickPeople={() => void quickPeople.refetch()}
             pageSources={[...column.sources.entries()].filter(([, source]) => !!source.nextCursor).map(([id, source]) => {
               const info = boardInfo.get(id)!; const page = columnPages[columnPageKey(id, source.id)]; const current = page?.generation === boardPageGeneration(info.snap, queryFilters) ? page : undefined;
               return { boardId: id, columnId: source.id, name: info.name, pending: filtersPending || (current?.pending ?? false), error: current?.error };
@@ -751,7 +767,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             onQuickAddDraft={(patch) => setQuickDrafts((all) => ({ ...all, [column.id]: { ...(all[column.id] ?? { title: '', priority: '' }), ...patch } }))}
             onOpenComposer={openComposer}
             onCloseComposer={() => { setComposerColumn(null); const t = returnFocus.current; requestAnimationFrame(() => t?.isConnected && t.focus({ preventScroll: true })); }}
-            onQuickAdd={(columnId, title, priority) => void addCard(columnId, title, priority)}
+            onQuickAdd={(columnId, title, priority, ids) => void addCard(columnId, title, priority, ids)}
             onOpenCard={openCard}
             onMoveCard={(card, trigger) => { returnFocus.current = trigger; setMoveCard(card); }}
             onDragStart={onDragStart}

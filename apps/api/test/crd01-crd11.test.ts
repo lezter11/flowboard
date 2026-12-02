@@ -1338,4 +1338,41 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     await verifyLifecycleRace('update');
     await verifyLifecycleRace('move');
   });
+
+  await t.test('Browser placement prepends through rank compaction and replays once with assignees', async () => {
+    const endpoint = `/api/v1/boards/${boardAlphaId}/cards`;
+    const readVersion = async () => (await pool.query<{ structure_version: number }>(
+      'SELECT structure_version FROM boards WHERE id = $1', [boardAlphaId],
+    )).rows[0]!.structure_version;
+    const post = (key: string, body: unknown) => app.request(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: aliceCookie, 'idempotency-key': key },
+      body: JSON.stringify(body),
+    });
+    const ranks = async () => (await pool.query<{ id: string; position: string }>(
+      "SELECT id, position::text FROM cards WHERE column_id=$1 AND state='active' ORDER BY cards.position,id",
+      [colTodoId],
+    )).rows;
+    const existing = (await ranks()).map(({ id }) => id);
+    assert.ok(existing.length > 0, 'starts with existing cards to preserve');
+    const added: string[] = [];
+    for (let index = 0; index < 12; index++) {
+      const key = nextKey();
+      const body = {
+        title: `Created at the top ${index}`, columnId: colTodoId, placement: 'first',
+        assigneeIds: [charlieUserId], expectedBoardVersion: await readVersion(),
+      };
+      const response = await post(key, body);
+      assert.equal(response.status, 201);
+      const { data } = await response.json() as { data: Card };
+      assert.deepEqual(data.assigneeIds, [charlieUserId]);
+      const replay = await post(key, body);
+      assert.equal(replay.status, 201);
+      assert.equal((await replay.json()).data.id, data.id);
+      added.unshift(data.id);
+    }
+    const result = await ranks();
+    assert.deepEqual(result.map(({ id }) => id), [...added, ...existing]);
+    assert.equal(new Set(result.map(({ position }) => position)).size, result.length);
+  });
 });

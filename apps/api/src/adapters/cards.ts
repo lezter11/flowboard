@@ -201,6 +201,7 @@ export interface CreateCardAdapterInput {
   priority?: Priority | undefined;
   dueDate?: string | null | undefined;
   assigneeIds?: string[] | undefined;
+  placement?: 'first' | undefined;
   expectedBoardVersion: number;
 }
 
@@ -289,15 +290,26 @@ export async function createCard(
   const assigneeIds = input.assigneeIds ?? [];
   validateLockedAssignees(assigneeSelection, client, board.project_id, boardId, assigneeIds);
 
-  // 8. Position rank allocation: position = (max(position) in column for active cards || 0) + 1000
-  const posRes = await client.query<{ max_pos: string | null }>(
-    `SELECT COALESCE(MAX(position), 0)::TEXT AS max_pos
-     FROM cards
-     WHERE column_id = $1 AND state = 'active'`,
+  // Allocate a rank while holding the board lock, just as card movement does.
+  const placeFirst = input.placement === 'first';
+  const edge = await client.query<{ position: string }>(
+    `SELECT position::TEXT FROM cards
+     WHERE column_id = $1 AND state = 'active'
+     ORDER BY cards.position ${placeFirst ? 'ASC' : 'DESC'} LIMIT 1`,
     [input.columnId],
   );
-  const maxPos = parseInt(posRes.rows[0]?.max_pos ?? '0', 10);
-  const position = maxPos + 1000;
+  const edgePosition = edge.rows[0] ? BigInt(edge.rows[0].position) : null;
+  let position = 1000;
+  if (edgePosition !== null && placeFirst) {
+    if (edgePosition <= 1n || edgePosition > BigInt(Number.MAX_SAFE_INTEGER)) {
+      await recompactColumnPositions(client, input.columnId);
+      position = 500;
+    } else {
+      position = Number(edgePosition / 2n);
+    }
+  } else if (edgePosition !== null) {
+    position = Number(edgePosition + 1000n);
+  }
 
   // 9. Generate card ID and insert atomically into cards
   const cardId = 'crd_' + crypto.randomUUID();
