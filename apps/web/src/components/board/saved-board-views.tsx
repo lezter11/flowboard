@@ -40,7 +40,7 @@ export function SavedBoardViews({ storageKey, filters, columnNames, disabled, on
       setMessage(success);
       return true;
     } catch (error) {
-      setMessage(error instanceof ViewEditError ? error.message : 'This browser could not save your views.');
+      setMessage(error instanceof ViewEditError ? error.copy : 'This browser could not save your views.');
       return false;
     }
   }
@@ -99,4 +99,6 @@ export function SavedBoardViews({ storageKey, filters, columnNames, disabled, on
   );
 }
 
-class ViewEditError extends Error {}
+class ViewEditError extends Error {
+  constructor(readonly copy: string) { super(copy); }
+}
