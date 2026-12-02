@@ -39,3 +39,34 @@
   gap: 4px;
   padding-block: 4px;
 }
+
+.saved-board-views { position: relative; }
+.saved-board-views > summary { cursor: pointer; list-style: none; white-space: nowrap; }
+.saved-board-views > summary::-webkit-details-marker { display: none; }
+.saved-board-views-panel {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  width: min(18rem, 75vw);
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+.saved-board-views-panel ul { margin: 8px 0; padding: 0; list-style: none; }
+.saved-board-views-panel li { display: flex; justify-content: space-between; gap: 4px; }
+.saved-board-views-panel li button:first-child { min-width: 0; overflow-wrap: anywhere; }
+.saved-board-views-panel form { display: grid; gap: 6px; }
+.saved-board-views-panel input {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  .saved-board-views-panel { position: fixed; inset-inline: 12px; width: auto; }
+}
