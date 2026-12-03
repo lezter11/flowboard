@@ -48,6 +48,7 @@ CRD-09	S2	Cards	Filtered movement	Explain disabled ambiguous drag while filters 
 CRD-10	S2	Cards	Concurrent edits and move conflicts	Stale field/order version returns 409 without partial side effects; preserve draft and allow deliberate refresh/reapply.	CRD-04,CRD-07	yes
 CRD-11	S2	Cards	Save pending errors and unsaved drafts	Save affects fields only; comment/upload actions are independent; retries keep command identity and closing protects unsaved work.	CRD-04	yes
 CRD-12	S6	Cards	Move undo	Undo is a new authorized versioned move; it succeeds once or explains conflict without overwriting intervening work.	CRD-07	yes
+CRD-13	S6	Cards	Reversible duplicate resolution	Owner or board-granted manager marks a same-board duplicate, preserves history, and can reopen the card from Duplicates.	CRD-03,CRD-10,BRD-07	yes
 COM-01	S3	Discussion	Comment read and pagination	Project readers see chronological comments with author displays; stable cursors do not expose other project content.	CRD-03,RBAC-01	yes
 COM-02	S3	Discussion	Post comment	Member/manager/owner posts plain text independently of card Save; atomic event/outbox/receipt and lost-response retry create one comment.	COM-01	yes
 COM-03	S3	Discussion	Mention project teammate	Accessible picker resolves active project identities; validated UTF-16 spans produce mentions and literal at-name text does not notify.	COM-02,PRJ-05	yes

@@ -67,7 +67,7 @@ import {
 import { isNetworkFailure, NETWORK_MESSAGE } from './error-codes.ts';
 
 type CardUpdateResponse = Omit<MutationResponse, 'data'> & {
-  data: MutationResponse['data'] & Pick<Card, 'documentLinks'>;
+  data: MutationResponse['data'] & Pick<Card, 'documentLinks' | 'duplicateOfCardId'>;
 };
 
 export class ApiError extends Error {
