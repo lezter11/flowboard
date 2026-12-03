@@ -129,4 +129,14 @@ test('opposite marks serialize, and canonical cards cannot be marked while dupli
   assert.equal((await f.request('PATCH', `/cards/${canonical}`, 'owner', { expectedVersion: 1, duplicateOfCardId: third.id })).status, 409);
   assert.equal((await f.request('PATCH', `/cards/${third.id}`, 'owner', { expectedVersion: 1, duplicateOfCardId: winner.id })).status, 400);
   assert.equal((await f.request('GET', `/boards/brd/columns/col2/placement?movingCardId=${winner.id}&at=first`)).status, 404);
+  await data<Card>(await f.request('PATCH', `/cards/${third.id}`, 'owner', { expectedVersion: 1, duplicateOfCardId: canonical }));
+  const firstPage = await f.request('GET', '/boards/brd/cards?duplicates=only&limit=1', 'viewer');
+  assert.equal(firstPage.status, 200);
+  const { nextCursor } = await firstPage.json() as { nextCursor: string };
+  assert.ok(nextCursor);
+  assert.equal((await f.request('GET', `/boards/brd/cards?cursor=${encodeURIComponent(nextCursor)}`, 'viewer')).status, 409);
+  assert.equal((await f.request('GET', `/boards/brd/cards?duplicates=only&cursor=${encodeURIComponent(nextCursor)}`, 'viewer')).status, 200);
+  await f.pool.query("UPDATE boards SET archived=TRUE WHERE id='brd'");
+  assert.equal((await f.request('PATCH', `/cards/${winner.id}`, 'manager', { expectedVersion: winner.version, duplicateOfCardId: null })).status, 409);
+
 });
