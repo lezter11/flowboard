@@ -29,6 +29,8 @@ export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChange
       const fields = Object.keys(c).map((key) => FIELD_LABELS[key]).filter(Boolean) as string[];
       return { icon: 'edit', category: 'Cards', text: fields.length ? `updated ${fields.join(', ')} on ${subject}` : `updated ${subject}` };
     }
+    case 'card_marked_duplicate': return { icon: 'copy', category: 'Cards', text: `marked ${subject} as duplicate` };
+    case 'card_duplicate_reopened': return { icon: 'restore', category: 'Cards', text: `reopened ${subject} from duplicates` };
     case 'card_trashed': return { icon: 'trash', category: 'Trash', text: `moved ${subject} to the trash` };
     case 'card_restored': return { icon: 'undo', category: 'Trash', text: `restored ${subject} from the trash` };
     case 'comment_created': return { icon: 'comment', category: 'Comments', text: `commented on ${subject}` };

@@ -581,3 +581,23 @@ mark.mention { background: var(--accent-soft); color: var(--accent); border-radi
 .document-link-external { flex-shrink: 0; margin-left: auto; color: var(--muted); }
 .document-link-form { display: grid; gap: 8px; margin-top: 8px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .document-link-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Duplicate card browser and original picker */
+.duplicate-search { display: grid; gap: 5px; margin: 0 0 12px; }
+.duplicate-search-controls { display: flex; gap: 6px; }
+.duplicate-search-controls .control { flex: 1; min-width: 0; }
+.duplicate-choices { display: grid; gap: 3px; padding: 0; margin: 0 0 10px; list-style: none; }
+.duplicate-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+}
+.duplicate-choice.btn { justify-content: space-between; height: auto; }
+.duplicate-choice span, .card-duplicate-notice :is(p, a) { min-width: 0; overflow-wrap: anywhere; }
+.duplicate-choice small { margin-right: 6px; color: var(--muted); }
+.duplicate-choice .icon { flex-shrink: 0; }
+.card-duplicate-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.card-duplicate-notice p { margin: 0; }

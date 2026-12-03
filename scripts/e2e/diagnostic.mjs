@@ -119,6 +119,25 @@ try {
     await page.getByText('Saved views', { exact: true }).click();
     await page.getByRole('button', { name: 'Clear all', exact: true }).click();
     observations.results.push({name:'Personal saved views persist across reload, reapply priority and can be removed',status:'pass'});
+    const addedTitle = 'Quick add first with assignee';
+    await originalColumn.getByRole('button', { name: addedTitle, exact: true }).click();
+    const detail = page.getByRole('dialog', { name: /^Card details: / });
+    await detail.getByRole('button', { name: 'Mark as duplicate', exact: true }).click();
+    const chooser = page.getByRole('dialog', { name: 'Mark as duplicate', exact: true });
+    await chooser.getByRole('radio', { name: /Regression card 01/ }).check();
+    await chooser.getByRole('button', { name: 'Mark as duplicate', exact: true }).click();
+    await expect(detail.getByRole('link', { name: 'Open original: Regression card 01', exact: true })).toBeVisible();
+    await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
+    await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Duplicates', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Duplicates', exact: true })
+      .getByRole('button', { name: new RegExp(addedTitle) }).click();
+    await detail.getByRole('button', { name: 'Reopen card', exact: true }).click();
+    await expect(detail.getByRole('button', { name: 'Mark as duplicate', exact: true })).toBeVisible();
+    await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
+    await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toBeVisible();
+    observations.results.push({name:'Mark as duplicate hides the card, links the original and reopens from Duplicates',status:'pass'});
+
 
 
   }

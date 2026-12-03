@@ -8,23 +8,23 @@ Add a **Mark as duplicate** action in the card menu for mistakes discovered late
 
 A later improvement could let a Member undo their own recent creation, provided nobody else has interacted with it. Make that a separate permission change and check the interaction and state in the same database transaction. Example: if someone already commented on the mistaken card, the creator sees that the card has activity and can ask a Project Manager to mark it as a duplicate. After release, measure how often users undo creation or mark duplicates before investing in automatic suggestions. [Linear Triage](https://linear.app/docs/triage) · [Jira work item links](https://support.atlassian.com/jira-software-cloud/docs/link-issues/)
 
-## Prioritized roadmap
+## Competitor ideas and implementation status
 
-| Rank | Feature | Customer outcome and placement |
-|---|---|---|
-| 1 | Duplicate recovery | Remove accidental clutter from the card menu and keep the original easy to find. [Linear Triage](https://linear.app/docs/triage) |
-| 2 | Saved views | Save filters like “My cards due this week” in the board switcher. Start with personal views. [Jira filters](https://support.atlassian.com/jira-software-cloud/docs/save-your-search-as-a-filter/) |
-| 3 | Daily digest | Catch up by email with read access checks and links back to the card. [Jira filter subscriptions](https://support.atlassian.com/jira-software-cloud/docs/manage-filters/) |
-| 4 | Board insights | See completed cards per week, how long current cards have been in flight, and how long typical and slower cards take to finish. Click each metric to see the underlying cards. [Azure flow metrics](https://learn.microsoft.com/en-us/azure/devops/report/dashboards/cumulative-flow-cycle-lead-time-guidance?view=azure-devops) |
-| 5 | Work-in-progress limits | Flag busy columns with a small count warning. Start with a warning and keep moves possible. [Jira column constraints](https://support.atlassian.com/jira-software-cloud/docs/configure-columns/) |
-| 6 | Templates and recurring cards | Set up a weekly review or repeatable compliance task from the create flow. [Linear templates](https://linear.app/docs/issue-templates) · [Linear recurring issues](https://linear.app/docs/creating-issues) |
-| 7 | Dependencies and subtasks | See a small Blocked chip on the board and inspect the relationship in the drawer. [Azure Boards work item links](https://learn.microsoft.com/en-us/azure/devops/boards/backlogs/add-link?view=azure-devops) |
-| 8 | Project health updates | Share risks, decisions and milestones from Project Overview. [Linear project updates](https://linear.app/docs/initiative-and-project-updates) |
-| 9 | Scoped exports and admin audit history | Let authorized customers export their own project’s data and see administrative changes. [Linear export](https://linear.app/docs/exporting-data) · [Linear audit log](https://linear.app/docs/audit-log) |
+| Order | Feature | Flowboard status | Customer outcome and source |
+|---|---|---|---|
+| Delivered | Personal saved views | Verified in UAT at `f23e335`. Views are stored in the current browser. | Reapply a named filter like “My cards due this week.” [Jira filters](https://support.atlassian.com/jira-software-cloud/docs/save-your-search-as-a-filter/) |
+| 1 | Duplicate recovery | In progress. | Remove accidental clutter and keep the original easy to find. [Linear Triage](https://linear.app/docs/triage) · [Jira work item links](https://support.atlassian.com/jira-software-cloud/docs/link-issues/) |
+| 2 | Board insights | Proposed. | See weekly completions, aging work and typical versus slower cycle times, with links to underlying cards. [Azure flow metrics](https://learn.microsoft.com/en-us/azure/devops/report/dashboards/cumulative-flow-cycle-lead-time-guidance?view=azure-devops) |
+| 3 | Work-in-progress warnings | Proposed. | Flag busy columns while keeping card moves possible. [Jira column constraints](https://support.atlassian.com/jira-software-cloud/docs/configure-columns/) |
+| 4 | Templates and recurring cards | Proposed. | Set up weekly reviews and other repeatable tasks. [Linear templates](https://linear.app/docs/issue-templates) · [Linear recurring issues](https://linear.app/docs/creating-issues) |
+| 5 | Dependencies and subtasks | Proposed. | See a Blocked chip on the board and inspect relationships in the card drawer. [Azure Boards work item links](https://learn.microsoft.com/en-us/azure/devops/boards/backlogs/add-link?view=azure-devops) |
+| 6 | Project health updates | Proposed. | Share risks, decisions and milestones from Project Overview. [Linear project updates](https://linear.app/docs/initiative-and-project-updates) |
+| 7 | Scoped exports and admin audit history | Proposed. | Give authorized customers a way to export their project data and inspect administrative changes. [Linear export](https://linear.app/docs/exporting-data) · [Linear audit log](https://linear.app/docs/audit-log) |
+| 8 | Daily email digest | Deferred to the final slice. | Catch up by email with read-access checks and links back to cards. [Jira filter subscriptions](https://support.atlassian.com/jira-software-cloud/docs/manage-filters/) |
 
 For a paid pilot, check that customers can recover their data, access support, understand what the plan includes, and audit sensitive changes. Track how often people use saved views and digests, and how quickly managers can find blocked or aging work.
 
-## Daily board digest proposal
+## Daily board digest proposal — deferred
 
 Start with one optional email per person in the morning, covering all selected boards that they can still read. Example: “Fleet Operations · 3 cards moved, 2 completed, 7 comments. Priya commented on Vehicle inspection. Arun moved Driver renewal to Testing.” Each item links to Flowboard. Group the email into moves and completions, new cards, and comments. Show authors and counts by default, with comment excerpts a separate opt-in policy decision.
 

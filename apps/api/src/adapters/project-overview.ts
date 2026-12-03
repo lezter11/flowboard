@@ -98,7 +98,7 @@ export async function getProjectOverview(
        FROM cards c
        JOIN readable r ON r.id = c.board_id
        JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
-       WHERE c.project_id = $1 AND c.state = 'active'
+       WHERE c.project_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
        GROUP BY col.category`,
       [projectId, actorId, today],
     );
@@ -126,7 +126,7 @@ export async function getProjectOverview(
       `WITH ${READABLE_BOARDS}
        SELECT u.id AS user_id, u.display_name, u.avatar_url, COUNT(*)::text AS open_count
        FROM card_assignees ca
-       JOIN cards c ON c.id = ca.card_id AND c.state = 'active' AND c.project_id = $1
+       JOIN cards c ON c.id = ca.card_id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL AND c.project_id = $1
        JOIN readable r ON r.id = c.board_id
        JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL AND col.category <> 'done'
        JOIN users u ON u.id = ca.user_id

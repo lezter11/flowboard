@@ -68,6 +68,10 @@ Cards: title; priority chip; optional due/overdue cue with text; assignees/overf
 
 Drag within/across columns shows destination and pending state. Server owns ranks and validates latest versions and neighbors. Failed save restores canonical state and explains conflict without losing the draft. A visible Move menu supports click/tap and keyboard first/last/before/after placement, including long paginated columns. While filters hide cards, ambiguous relative drag is disabled and Move uses full canonical ordering. Priority never silently changes position.
 
+### Duplicate resolution
+
+An Owner or Project Manager with board write access can mark a card as a duplicate of a distinct active original on the same board. The duplicate stays at its existing URL and keeps its comments, images, document links and activity. It leaves the regular board, project search, My Tasks and project counts. The board’s Duplicates view can open it. The original’s title and link appear while it is active. When it is unavailable, the duplicate can still be reopened. Trash and its retention are separate.
+
 ## 5. Card detail and Save
 
 Selecting a card opens a named dialog/drawer and shareable link. Header: title, project/board context, column, close and permitted menu. Form: description, priority, date-only due date, assignees. Sections/tabs: images, a separate Documents section, discussion and activity. Card editors can save up to ten named Google Docs, Sheets and Drive file links. Readers open saved links in a new tab. Google grants access to the actual files. Footer: Save, Cancel, Delete if owner/manager. Narrow views keep actions reachable without obscuring content.

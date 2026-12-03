@@ -7,7 +7,7 @@ import { cardDraftSessions, cardFieldsDirty, cardFieldsInput, type CardDraft } f
 import { discardRefusedRows } from '@/lib/feed-state';
 import { pageInertLock, pickFocusTarget } from '@/lib/inert-lock';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActivityItem, Card, CardSummary, ColumnSummary, PersonDisplay } from '@flowboard/contracts';
+import type { ActivityItem, Card, CardSummary, ColumnSummary, PersonDisplay, UpdateCardInput } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
 import { toastFailure } from '@/lib/toast-failure';
 import { describeError, describeFailure, isStale } from '@/lib/errors';
@@ -29,6 +29,7 @@ import { CardComments } from './card-comments';
 import { commentSessions } from '@/lib/comment-state';
 import { useCursorFeed } from '@/lib/cursor-feed';
 import { DialogLayer } from '@/components/ui/dialog-layer';
+import { ChooseOriginalDialog } from './duplicate-card-dialogs';
 import { useToast } from '@/components/ui/toasts';
 
 interface Props {
@@ -138,13 +139,14 @@ export function CardDetailDrawer(props: Props) {
       >
         {card ? (
           <DrawerBody
-            key={card.id}
+            key={`${draftActorId}:${card.id}`}
             card={card}
             asOfDate={props.asOfDate??null}
             columns={columns}
             people={people}
             role={role}
             boardName={boardName}
+            commentDirty={commentDirty}
             requestClose={requestClose}
             requestDelete={() => setConfirm('delete')}
             onRequestMove={props.onRequestMove}
@@ -218,11 +220,12 @@ function DiscardDeleteDialog({ kind, onCancel, card, structureVersion, onDiscard
   );
 }
 
-function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestClose, requestDelete, onRequestMove, onSaved }: {
-  card: Card; asOfDate:string|null; columns: ColumnSummary[]; people: Map<string, PersonDisplay>; role: Role; boardName: string;
+function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentDirty, requestClose, requestDelete, onRequestMove, onSaved }: {
+  card: Card; asOfDate:string|null; columns: ColumnSummary[]; people: Map<string, PersonDisplay>; role: Role; boardName: string; commentDirty: boolean;
   requestClose: () => void; requestDelete: () => void; onRequestMove: (card: CardSummary) => void; onSaved: () => void;
 }) {
   const toast = useToast();
+  const queryClient = useQueryClient();
   const {state}=useSession();const actorId=state.status==='ready'?state.session.actor.id:'';
   const session=useMemo(()=>cardDraftSessions.forCard(actorId,card),[actorId,card.id]);
   const snapshot=useSyncExternalStore(session.subscribe,session.get,session.get);
@@ -231,8 +234,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
   const setDraft=(patch:Partial<Omit<Draft, 'columnId'>>)=>session.edit(patch);
   const unresolved=session.fields.unresolved()||session.move.unresolved();
   const [error, setError] = useState('');
+  const [duplicatePickerOpen, setDuplicatePickerOpen] = useState(false);
+  const duplicatePending = snapshot.duplicatePending;
+  const duplicateUnresolved = session.duplicate.unresolved();
+  const duplicateLocked = duplicatePending || duplicateUnresolved;
+  const duplicateMarked = !!card.duplicateOfCardId;
+  const discussionRole = duplicateMarked || duplicateLocked ? 'viewer' : role;
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
-  const editable = !!actorId&&can(role, 'edit')&&!unresolved;
+  const editable = !!actorId && can(role, 'edit') && !unresolved && !duplicateLocked && !duplicateMarked;
   const [assignOpen, setAssignOpen] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const assignButton = useRef<HTMLButtonElement>(null);
@@ -318,14 +327,47 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
       onSaved();
     },
   });
+  const canResolveDuplicate = !!actorId && can(role, 'manageBoard');
+  const duplicateWorkPending = save.isPending || moving;
+  const markBlocked = fieldsDirty || commentDirty || unresolved || duplicateWorkPending;
+  const duplicateChange = useMutation({
+    mutationFn: async (originalId: string | null | undefined) => {
+      const send = (input: UpdateCardInput, key: string) => api.updateCard(card.id, input, key);
+      return originalId === undefined
+        ? session.duplicate.retry(send)
+        : session.duplicate.run({ expectedVersion: session.get().version, duplicateOfCardId: originalId }, send);
+    },
+    onSuccess: (result) => {
+      setDuplicatePickerOpen(false);
+      toast(result.data.duplicateOfCardId ? 'Card marked as duplicate.' : 'Card reopened.', { icon: 'check' });
+    },
+    onSettled: async () => {
+      void queryClient.invalidateQueries({ queryKey: ['duplicate-card-list', actorId, card.boardId] });
+      void queryClient.invalidateQueries({ queryKey: ['card-activity', card.id, actorId] });
+      onSaved();
+      try {
+        // Re-read canonical status before releasing controls, including after an idempotent replay.
+        await queryClient.refetchQueries({ queryKey: ['card', card.id, actorId], exact: true }, { cancelRefetch: false });
+      } finally { session.setDuplicatePending(false); }
+    },
+  });
+  const changeDuplicate = (originalId: string | null | undefined) => {
+    if (!canResolveDuplicate || session.get().duplicatePending) return;
+    if (originalId === null && duplicateWorkPending) return;
+    if (typeof originalId === 'string' && (markBlocked || session.hasUnsaved() || commentSessions.forCard(actorId, card.id).hasUnsaved())) return;
+    if (originalId === undefined && !session.duplicate.unresolved()) return;
+    session.setDuplicatePending(true);
+    duplicateChange.mutate(originalId);
+  };
+
   const selectStatus = (columnId: string) => {
-    if (!actorId || !can(role, 'move') || columnId === base.columnId || session.get().movingTo || save.isPending || unresolved) return;
+    if (!actorId || duplicateMarked || duplicateLocked || !can(role, 'move') || columnId === base.columnId || session.get().movingTo || save.isPending || unresolved) return;
     statusMove.mutate(columnId);
   };
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if(!actorId||!can(role,'edit')||save.isPending||moving||session.move.unresolved())return;
+    if(!actorId||duplicateMarked||duplicateLocked||!can(role,'edit')||save.isPending||moving||session.move.unresolved())return;
     if(session.fields.unresolved()){save.mutate(undefined);return;}
     if(conflict){setError('Review the current card version before saving. Your edits are kept.');return;}
     if (!draft.title.trim() || draft.title.trim().length > 200) { setError('Enter a title with 1 to 200 characters.'); return; }
@@ -344,14 +386,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
       <header className="drawer-head">
         <div className="drawer-crumb">{card.key && <><strong>{card.key}</strong><span className="sep">/</span></>}<span>{boardName}</span></div>
         <div className="drawer-head-actions">
-          {can(role, 'move') && (
-            <button className="btn ghost sm" type="button" aria-label="Move card" disabled={unresolved||save.isPending||moving} onClick={() => {
+          {!duplicateMarked && can(role, 'move') && (
+            <button className="btn ghost sm" type="button" aria-label="Move card" disabled={unresolved||save.isPending||moving||duplicateLocked} onClick={() => {
               const current = session.get();
               onRequestMove({ ...card, columnId: current.base.columnId, version: current.version });
             }}><Icon name="move" /><span aria-hidden="true">Move</span></button>
           )}
           {can(role, 'manageBoard') && (
-            <button className="btn ghost sm danger-ghost" type="button" aria-label="Delete card" disabled={unresolved||save.isPending||moving} onClick={requestDelete}><Icon name="trash" /><span aria-hidden="true">Delete</span></button>
+            <button className="btn ghost sm danger-ghost" type="button" aria-label="Delete card" disabled={unresolved||save.isPending||moving||duplicateLocked} onClick={requestDelete}><Icon name="trash" /><span aria-hidden="true">Delete</span></button>
           )}
           <button className="drawer-close" type="button" onClick={requestClose} aria-label="Close card details"><Icon name="x" className="icon-lg" /></button>
         </div>
@@ -370,14 +412,42 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
           </div>
         </div>
 
+        {duplicateMarked ? (
+          <div className="field-note card-duplicate-notice">
+            <p><strong>Marked as duplicate.</strong>{' '}
+              {card.duplicateOriginal
+                ? <Link href={`/board?id=${encodeURIComponent(card.boardId)}&card=${encodeURIComponent(card.duplicateOriginal.id)}`}>Open original: {card.duplicateOriginal.title}</Link>
+                : 'The original card is unavailable.'}
+            </p>
+            {canResolveDuplicate && !duplicateUnresolved && <button className="btn sm" type="button" disabled={duplicateWorkPending || duplicatePending}
+              onClick={() => changeDuplicate(null)}>Reopen card</button>}
+          </div>
+        ) : canResolveDuplicate && !duplicateUnresolved && (
+          <div className="card-duplicate-notice">
+            <button className="btn ghost sm" type="button" disabled={markBlocked || duplicatePending}
+              onClick={() => { duplicateChange.reset(); setDuplicatePickerOpen(true); }}>
+              <Icon name="copy" />Mark as duplicate
+            </button>
+            {(fieldsDirty || commentDirty) && <p className="hint">Finish your draft before marking this card.</p>}
+          </div>
+        )}
+        {!duplicatePickerOpen && duplicateUnresolved && <div className="field-note" role="status">
+          The duplicate change may have been saved. {canResolveDuplicate && <button className="btn sm" type="button" disabled={duplicatePending}
+            onClick={() => changeDuplicate(undefined)}>Retry original request</button>}
+        </div>}
+        {!duplicatePickerOpen && duplicateChange.error != null && <ErrorNote error={duplicateChange.error} />}
+        {duplicatePickerOpen && <ChooseOriginalDialog actorId={actorId} boardId={card.boardId} cardId={card.id}
+          busy={duplicatePending} retry={duplicateUnresolved} error={duplicateChange.error} onClose={() => setDuplicatePickerOpen(false)}
+          onConfirm={(targetId) => changeDuplicate(targetId)} />}
+
         <div className="detail-meta">
           <div className="field">
             <label className="field-label" htmlFor="detailStatus">Status</label>
-            <select className="control" id="detailStatus" value={status} disabled={!actorId||!can(role, 'move')||unresolved||save.isPending||moving} onChange={(event) => selectStatus(event.target.value)}>
+            <select className="control" id="detailStatus" value={status} disabled={!actorId||duplicateMarked||duplicateLocked||!can(role, 'move')||unresolved||save.isPending||moving} onChange={(event) => selectStatus(event.target.value)}>
               {!columns.some((c)=>c.id===status)&&<option value={status} disabled>Unavailable column</option>}{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             {moving && <p className="field-help" role="status">Moving card…</p>}
-            {session.move.unresolved() && !moving && can(role, 'move') && <button className="btn sm" type="button" onClick={() => statusMove.mutate(status)}>Retry status move</button>}
+            {session.move.unresolved() && !moving && !duplicateMarked && !duplicateLocked && can(role, 'move') && <button className="btn sm" type="button" onClick={() => statusMove.mutate(status)}>Retry status move</button>}
             {statusMove.error&&<ErrorNote error={statusMove.error} focusOnMount />}
           </div>
           <div className="field">
@@ -475,11 +545,11 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
           <textarea className="detail-desc" id="detailDescription" maxLength={20000} placeholder="Add context, links or acceptance notes…" value={draft.description} readOnly={!editable} onChange={(event) => set('description', event.target.value)} />
         </section>
 
-        <CardImages cardId={card.id} boardId={card.boardId} role={role} count={card.imageCount} />
+        <CardImages cardId={card.id} boardId={card.boardId} role={discussionRole} count={card.imageCount} />
 
         {card.documentLinks !== undefined && <CardDocumentLinks
           links={can(role, 'edit') ? draft.documentLinks : base.documentLinks}
-          editable={!!actorId && can(role, 'edit')}
+          editable={!!actorId && !duplicateMarked && !duplicateLocked && can(role, 'edit')}
           disabled={!editable || save.isPending || moving}
           onChange={(links) => set('documentLinks', links)}
         />}
@@ -495,7 +565,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
             <button className="tab" id="activityTab" type="button" role="tab" aria-selected={tab === 'activity'} tabIndex={tab === 'activity' ? 0 : -1} aria-controls="activityPanel" onClick={() => setTab('activity')}>Activity</button>
           </div>
           <div hidden={tab !== 'comments'} className="tab-panel" id="commentsPanel" role="tabpanel" aria-labelledby="commentsTab">
-              <CardComments cardId={card.id} projectId={card.projectId} boardId={card.boardId} people={people} role={role} onChanged={onSaved} />
+              <CardComments cardId={card.id} projectId={card.projectId} boardId={card.boardId} people={people} role={discussionRole} onChanged={onSaved} />
             </div>
             <div hidden={tab !== 'activity'} className="tab-panel" id="activityPanel" role="tabpanel" aria-labelledby="activityTab">
               <CardActivity cardId={card.id} people={people} />
@@ -507,12 +577,12 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, requestC
       </div>
 
       <footer className="drawer-foot">
-        {editable || can(role, 'move') ? (
+        {!duplicateMarked && (editable || can(role, 'move')) ? (
           <>
             <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`} role="status" aria-live="polite"><span className="dot" /> {session.fields.unresolved() && !save.isPending ? 'Original field save needs retry' : saveBarText({ saving: save.isPending, failed: save.isError && fieldsDirty, dirty:fieldsDirty, reason: save.isError ? describeFailure(save.error, noteCtx).title : undefined })}</span>
             <div className="foot-actions">
-              <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving} onClick={() => {session.discard();setError('');setSaveFailure(null);}}>Discard</button>
-              <button className="btn primary" type="button" disabled={!actorId||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Retry original field save' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
+              <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving||duplicateLocked} onClick={() => {session.discard();setError('');setSaveFailure(null);}}>Discard</button>
+              <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Retry original field save' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
             </div>
           </>
         ) : (

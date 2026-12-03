@@ -128,7 +128,7 @@ Comment: id,projectId,cardId,authorId,body,mentions:[{userId,start,end}],version
 | PATCH /boards/:bid | Owner only (B-3): {name?, description?, expectedVersion}, at least one of name/description; null clears description. Manager with a board grant gets 403; grantless user 404; member/viewer 403 |
 | POST /boards/:bid/archive or /reopen | Owner/manager, expectedVersion, read-only archive (S6) |
 | GET /boards/:bid | Consistent bounded snapshot with filter/count contract below |
-| GET /boards/:bid/cards | columnId, title query, priority, assigneeId, due, cursor, limit; canonical active order |
+| GET /boards/:bid/cards | columnId, title query, priority, assigneeId, due, cursor, limit; canonical active order. Supply `duplicates=only` to page the board’s duplicates. |
 | POST /boards/:bid/columns | Owner/manager {name,color,category,expectedBoardVersion}; max 12 columns |
 | PATCH /boards/:bid/columns/:cid | Owner/manager field edit + expectedBoardVersion |
 | POST /boards/:bid/columns/reorder | Owner/manager complete column-ID order + expectedBoardVersion |
@@ -145,7 +145,7 @@ Read multi-query snapshots under short read-only Repeatable Read, or one proven 
 |---|---|
 | POST /boards/:bid/cards | Owner/manager/member title,columnId,optional fields,expectedBoardVersion; append by default, optional placement=first; create once |
 | GET /cards/:cid | Full active card and referenced display identities; project authorizes independently |
-| PATCH /cards/:cid | Editable fields + expectedVersion; excludes ancestry, creator, position and lifecycle |
+| PATCH /cards/:cid | Editable fields + expectedVersion. Owner or board-granted Project Manager can instead send only expectedVersion and duplicateOfCardId (original ID or null to reopen). Session authentication required. |
 | POST /cards/:cid/move | toColumnId, previousCardId|null, nextCardId|null, expectedVersion, expectedBoardVersion |
 | POST /cards/:cid/move-undo | expectedVersion from the original move, expectedBoardVersion; restores that move's persisted source neighbors once. Same-key replay retains original outcome. Intervening card work or changed source gap conflicts; an already-undone or legacy move without safe neighbor facts returns409. Successful response contains the new card version (including minimal receipt replay). |
 | GET /projects/:pid/cards/search | Bounded active title/filter query, project-only |
