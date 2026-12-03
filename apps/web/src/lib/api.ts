@@ -34,7 +34,7 @@ import {
   type UpdateBoardInput,
   type BoardSnapshotResponse,
   type BoardSnapshotQuery,
-  type CardsQuery,
+  type BoardCardsQuery,
   type MyTasksQuery,
   type CardListResponse,
   type PlacementInput,
@@ -401,7 +401,7 @@ export const api = {
   },
 
   // Boards
-  async listBoardCards(boardId: string, query: CardsQuery, signal?: AbortSignal): Promise<CardListResponse> {
+  async listBoardCards(boardId: string, query: BoardCardsQuery, signal?: AbortSignal): Promise<CardListResponse> {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
     return request(`/api/v1/boards/${encodeURIComponent(boardId)}/cards?${params}`, { signal });

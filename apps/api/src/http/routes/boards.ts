@@ -8,7 +8,7 @@ import {
   updateColumnInputSchema,
   reorderColumnsInputSchema,
   placementInputSchema,
-  cardsQuerySchema,
+  boardCardsQuerySchema,
   boardSnapshotQuerySchema,
   idempotencyKeySchema,
   parseOrThrow,
@@ -718,7 +718,7 @@ boardsRoutes.get('/api/v1/boards/:boardId/cards', authMiddleware, async (c) => {
     // Keep the grant read lock through card delivery, serializing this read
     // with Owner revocation of the same board grant.
     await lockBoardAccess(client, boardId, actor.id);
-    const parsed = parseOrThrow(cardsQuerySchema, queryParams);
+    const parsed = parseOrThrow(boardCardsQuerySchema, queryParams);
     const result = await listBoardCards(client, boardId, parsed, actor.id);
     await client.query('COMMIT');
     return c.json(result, 200);

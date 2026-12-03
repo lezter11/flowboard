@@ -14,7 +14,7 @@ import {
   type ColumnTone,
   type CardListResponse,
   type PersonDisplay,
-  type CardsQuery,
+  type BoardCardsQuery,
   type Role,
   type Priority,
 } from '@flowboard/contracts';
@@ -71,6 +71,7 @@ export function computeCardFilterHash(filters: {
   assigneeId?: string | undefined;
   due?: string | undefined;
   asOfDate?: string | undefined;
+  duplicates?: 'only' | undefined;
 }): string {
   const norm = [
     filters.columnId ?? '',
@@ -79,6 +80,7 @@ export function computeCardFilterHash(filters: {
     filters.assigneeId ?? '',
     filters.due ?? '',
     filters.asOfDate ?? '',
+    ...(filters.duplicates ? [filters.duplicates] : []),
   ].join('|');
   return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 16);
 }
@@ -986,12 +988,13 @@ export async function getPlacement(
     project_id: string;
     workspace_id: string;
     state: string;
+    duplicate_of_card_id: string | null;
   }>(
-    `SELECT id, board_id, project_id, workspace_id, state FROM cards WHERE id = $1`,
+    `SELECT id, board_id, project_id, workspace_id, state, duplicate_of_card_id FROM cards WHERE id = $1`,
     [movingCardId],
   );
 
-  if (movingCardRes.rows.length === 0 || movingCardRes.rows[0]?.state !== 'active') {
+  if (movingCardRes.rows.length === 0 || movingCardRes.rows[0]?.state !== 'active' || movingCardRes.rows[0].duplicate_of_card_id) {
     throw HttpError.notFound('Moving card not found.', 'NOT_FOUND');
   }
   if (
@@ -1012,19 +1015,19 @@ export async function getPlacement(
   if (at === 'first' || at === 'last') {
     const order = at === 'first' ? 'ASC' : 'DESC';
     const edge = await pool.query<{id:string}>(`SELECT id FROM cards
-      WHERE column_id=$1 AND state='active' AND id<>$2
+      WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2
       ORDER BY position ${order},id ${order} LIMIT 1`,[columnId,movingCardId]);
     if (at === 'first') nextCardId=edge.rows[0]?.id??null;
     else previousCardId=edge.rows[0]?.id??null;
   } else {
     if (!anchorCardId) throw HttpError.badRequest('anchorCardId is required for relative placement','VALIDATION_ERROR');
     const anchor=await pool.query<{id:string;position:string}>(`SELECT id,position::text FROM cards
-      WHERE id=$1 AND column_id=$2 AND state='active' AND id<>$3 LIMIT 1`,[anchorCardId,columnId,movingCardId]);
+      WHERE id=$1 AND column_id=$2 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$3 LIMIT 1`,[anchorCardId,columnId,movingCardId]);
     if (!anchor.rows[0]) throw HttpError.badRequest('Anchor card not found in destination column.','ANCHOR_CARD_NOT_FOUND');
     const comparison=at==='before'?'<':'>';
     const order=at==='before'?'DESC':'ASC';
     const neighbor=await pool.query<{id:string}>(`SELECT id FROM cards
-      WHERE column_id=$1 AND state='active' AND id<>$2 AND (position,id) ${comparison} ($3::bigint,$4::text)
+      WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2 AND (position,id) ${comparison} ($3::bigint,$4::text)
       ORDER BY position ${order},id ${order} LIMIT 1`,[columnId,movingCardId,anchor.rows[0].position,anchorCardId]);
     if(at==='before'){previousCardId=neighbor.rows[0]?.id??null;nextCardId=anchorCardId;}
     else{previousCardId=anchorCardId;nextCardId=neighbor.rows[0]?.id??null;}
@@ -1172,7 +1175,7 @@ export async function getBoardSnapshot(
     const activeCountsRes = await client.query<{ column_id: string; count: string }>(
       `SELECT col.id AS column_id, COUNT(c.id)::text AS count
        FROM columns col
-       LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active'
+       LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
        WHERE col.board_id = $1 AND col.deleted_at IS NULL
        GROUP BY col.id`,
       [boardId],
@@ -1197,7 +1200,7 @@ export async function getBoardSnapshot(
     const matchingCountsRes = await client.query<{ column_id: string; count: string }>(
       `SELECT col.id AS column_id, COUNT(c.id)::text AS count
        FROM columns col
-       LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active'
+       LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
        ${filterClauses.sql}
        WHERE col.board_id = $1 AND col.deleted_at IS NULL
        GROUP BY col.id`,
@@ -1215,7 +1218,7 @@ export async function getBoardSnapshot(
          COUNT(*) FILTER (WHERE c.due_date >= $2::date AND c.due_date <= ($2::date + 7))::text AS due_soon
        FROM cards c
        JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
-       WHERE c.board_id = $1 AND c.state = 'active' AND c.due_date IS NOT NULL AND col.category <> 'done'`,
+       WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL AND c.due_date IS NOT NULL AND col.category <> 'done'`,
       [boardId, asOfDate],
     );
     const dueCounts = {
@@ -1280,7 +1283,7 @@ export async function getBoardSnapshot(
            FROM card_assignees
            GROUP BY card_id
          ) assignees ON assignees.card_id = c.id
-         WHERE c.board_id = $1 AND c.state = 'active'
+         WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
            ${filterClauses.sql}
        )
        SELECT * FROM filtered_cards
@@ -1340,7 +1343,7 @@ export async function getBoardSnapshot(
        JOIN projects p ON p.id = c.project_id
        JOIN workspaces w ON w.id = p.workspace_id
        LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = u.id
-       WHERE c.board_id = $1 AND c.state = 'active'
+       WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
        ORDER BY u.display_name ASC, u.id ASC`,
       [boardId],
     );
@@ -1476,7 +1479,7 @@ export async function getBoardSnapshot(
 export async function listBoardCards(
   clientOrPool: pg.Pool | pg.ClientBase,
   boardId: string,
-  query: CardsQuery,
+  query: BoardCardsQuery,
   actorId: string,
 ): Promise<CardListResponse> {
   const pool = clientOrPool ?? getPool();
@@ -1517,6 +1520,7 @@ export async function listBoardCards(
     priority: query.priority,
     assigneeId: query.assigneeId,
     due: query.due,
+    duplicates: query.duplicates,
     asOfDate,
   });
 
@@ -1596,6 +1600,7 @@ export async function listBoardCards(
       GROUP BY card_id
     ) assignees ON assignees.card_id = c.id
     WHERE c.board_id = $1 AND c.state = 'active'
+      AND c.duplicate_of_card_id IS ${query.duplicates === 'only' ? 'NOT ' : ''}NULL
       ${filterClauses.sql}
       ${cursorCondition}
     ORDER BY c.position ASC, c.id ASC

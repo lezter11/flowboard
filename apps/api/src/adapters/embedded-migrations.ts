@@ -146,4 +146,9 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
     name: "0029_card_document_links.sql",
     sql: "-- Independent of the reserved private binary document migration 0028.\nALTER TABLE cards\n  ADD COLUMN document_links JSONB NOT NULL DEFAULT '[]'::JSONB,\n  ADD CONSTRAINT cards_document_links_bounded CHECK (\n    CASE\n      WHEN jsonb_typeof(document_links) = 'array' THEN jsonb_array_length(document_links) <= 10\n      ELSE FALSE\n    END\n  ),\n  ADD CONSTRAINT cards_purged_without_document_links CHECK (\n    state <> 'purged' OR document_links = '[]'::JSONB\n  );\n\n-- Apply the same retention rule during a rollback to a Worker that predates this field.\nCREATE FUNCTION clear_purged_card_document_links() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  NEW.document_links := '[]'::JSONB;\n  RETURN NEW;\nEND;\n$$;\n\nCREATE TRIGGER clear_purged_card_document_links\nBEFORE UPDATE OF state ON cards\nFOR EACH ROW\nWHEN (OLD.state IS DISTINCT FROM NEW.state AND NEW.state = 'purged')\nEXECUTE FUNCTION clear_purged_card_document_links();\n",
   },
+  {
+    version: "0032",
+    name: "0032_duplicate_cards.sql",
+    sql: "-- A duplicate resolution retains the card and all of its existing content.\nALTER TABLE cards\n  ADD COLUMN duplicate_of_card_id TEXT,\n  ADD CONSTRAINT uq_cards_board_id UNIQUE (board_id, id),\n  ADD CONSTRAINT fk_cards_duplicate_same_board\n    FOREIGN KEY (board_id, duplicate_of_card_id) REFERENCES cards (board_id, id),\n  ADD CONSTRAINT ck_cards_duplicate_not_self CHECK (duplicate_of_card_id <> id);\n\nCREATE INDEX idx_cards_duplicate_original ON cards (duplicate_of_card_id)\n  WHERE duplicate_of_card_id IS NOT NULL;\n",
+  },
 ];

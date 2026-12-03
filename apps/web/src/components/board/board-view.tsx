@@ -13,6 +13,7 @@ import { api, ApiError } from '@/lib/api';
 import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
 import { useAssignablePeople } from '@/lib/assignee-people';
+import { BoardDuplicatesDialog } from './duplicate-card-dialogs';
 import { SavedBoardViews } from './saved-board-views';
 import { savedBoardViewsKey } from '@/lib/saved-board-views';
 import { originalUndoInput } from '@/lib/card-drafts';
@@ -106,6 +107,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  const duplicateTrigger = useRef<HTMLButtonElement>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [quickAddError, setQuickAddError] = useState('');
@@ -453,7 +456,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     returnFocus.current = trigger;
     const next = new URLSearchParams(params.toString());
     next.set('card', card.id);
-    if (merged) next.set('cardBoard', boardOfCard.get(card.id) ?? boardId);
+    if (merged) next.set('cardBoard', card.boardId);
     router.push(`${pathname}?${next.toString()}`, { scroll: false });
   };
   const closeCard = useCallback(() => {
@@ -570,6 +573,14 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       {!merged && can(role, 'manageBoard') && <ColumnsDialog readOnly={board.isArchived} boardId={board.id} open={columnsOpen} onClose={() => setColumnsOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <BoardLifecycleDialog board={primarySnap.board} open={lifecycleOpen} projectArchived={projectArchived} onClose={() => setLifecycleOpen(false)} onChanged={() => { refresh(board.id); void queryClient.invalidateQueries({ queryKey: ['boards', board.projectId] }); }} />}
       {!merged && role === 'owner' && <EditBoardDialog readOnly={board.isArchived} board={board} open={editBoardOpen} onClose={() => setEditBoardOpen(false)} />}
+      {duplicatesOpen && actorId && infos.length > 0 && <BoardDuplicatesDialog actorId={actorId}
+        boards={infos.map((info) => ({ id: info.id, name: info.name }))}
+        onClose={() => setDuplicatesOpen(false)} onOpenCard={(card) => {
+          const trigger = duplicateTrigger.current;
+          if (!trigger) return;
+          setDuplicatesOpen(false);
+          openCard(card, trigger);
+        }} />}
       <section className="board-head" aria-labelledby="boardTitle">
         <div className="board-title-row">
           <div className="board-heading">
@@ -687,6 +698,10 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters}
             columnNames={columns.map((column) => column.name.trim().toLowerCase())}
             disabled={quickAddBusy || !!quickAddUnresolved} onApply={setFilters} />}
+          {actorId && infos.length > 0 && <button ref={duplicateTrigger} className="btn ghost sm" type="button"
+            disabled={quickAddBusy || !!quickAddUnresolved} onClick={() => setDuplicatesOpen(true)}>
+            <Icon name="copy" />Duplicates
+          </button>}
           <div className="toolbar-spacer" />
           {view === 'board' && (
             <label className="card-style-control">

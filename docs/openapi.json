@@ -1142,8 +1142,8 @@
     "/api/v1/boards/{boardId}/cards": {
       "get": {
         "operationId": "get_api_v1_boards_boardId_cards",
-        "summary": "Page authorized board cards with stable order/filter cursor",
-        "description": "Page authorized board cards with stable order/filter cursor",
+        "summary": "Page active board cards or marked duplicates with a stable filter cursor",
+        "description": "Page active board cards or marked duplicates with a stable filter cursor",
         "security": [
           {
             "sessionCookie": []
@@ -1234,11 +1234,20 @@
               "type": "string",
               "pattern": "^[1-9][0-9]*$"
             }
+          },
+          {
+            "name": "duplicates",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "only"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Page authorized board cards with stable order/filter cursor",
+            "description": "Page active board cards or marked duplicates with a stable filter cursor",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -3103,8 +3112,8 @@
       },
       "patch": {
         "operationId": "patch_api_v1_cards_cardId",
-        "summary": "Save card fields with expectedVersion, optionally replacing the Google Drive document link list",
-        "description": "Save card fields with expectedVersion, optionally replacing the Google Drive document link list",
+        "summary": "Save card fields or change duplicate resolution as Owner or Project Manager",
+        "description": "Save card fields or change duplicate resolution as Owner or Project Manager",
         "security": [
           {
             "sessionCookie": []
@@ -3132,7 +3141,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Save card fields with expectedVersion, optionally replacing the Google Drive document link list",
+            "description": "Save card fields or change duplicate resolution as Owner or Project Manager",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -12796,6 +12805,59 @@
         "x-zod-source": "apps/api/src/http/routes/board-grants.ts",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "BoardCardsQuery": {
+        "type": "object",
+        "properties": {
+          "columnId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "assigneeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "due": {
+            "type": "string",
+            "enum": [
+              "overdue",
+              "today",
+              "upcoming",
+              "none"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "limit": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "duplicates": {
+            "type": "string",
+            "const": "only"
+          }
+        },
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:boardCardsQuerySchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "BoardFilters": {
         "type": "object",
         "properties": {
@@ -14421,6 +14483,28 @@
               "additionalProperties": false
             }
           },
+          "duplicateOfCardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "duplicateOriginal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          },
           "priority": {
             "type": "string",
             "enum": [
@@ -14682,6 +14766,28 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
               },
               "priority": {
                 "type": "string",
@@ -15243,6 +15349,28 @@
                   "additionalProperties": false
                 }
               },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
+              },
               "priority": {
                 "type": "string",
                 "enum": [
@@ -15493,6 +15621,28 @@
                   "additionalProperties": false
                 }
               },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
+              },
               "priority": {
                 "type": "string",
                 "enum": [
@@ -15723,6 +15873,28 @@
                 "type": "string",
                 "maxLength": 20000
               },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
+              },
               "priority": {
                 "type": "string",
                 "enum": [
@@ -15949,6 +16121,28 @@
               "description": {
                 "type": "string",
                 "maxLength": 20000
+              },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
               },
               "priority": {
                 "type": "string",
@@ -25040,6 +25234,28 @@
                 "type": "string",
                 "maxLength": 20000
               },
+              "duplicateOfCardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "duplicateOriginal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
+              },
               "priority": {
                 "type": "string",
                 "enum": [
@@ -29656,6 +29872,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "duplicateOfCardId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "priority": {
             "type": "string",

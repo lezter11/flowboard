@@ -50,6 +50,7 @@ export const updateCardInputSchema = z
       .optional(),
     description: z.string().max(20000, 'Description cannot exceed 20,000 characters').nullable().optional(),
     documentLinks: cardDocumentLinksSchema.optional(),
+    duplicateOfCardId: z.string().trim().min(1).max(200).nullable().optional(),
     priority: prioritySchema.optional(),
     dueDate: nullableDateOnlySchema.optional(),
     assigneeIds: z
@@ -69,8 +70,15 @@ export const updateCardInputSchema = z
       data.documentLinks !== undefined ||
       data.priority !== undefined ||
       data.dueDate !== undefined ||
-      data.assigneeIds !== undefined,
+      data.assigneeIds !== undefined ||
+      data.duplicateOfCardId !== undefined,
     { message: 'At least one field to update must be provided' },
+  )
+  .refine(
+    (data) => data.duplicateOfCardId === undefined ||
+      [data.title, data.description, data.documentLinks, data.priority, data.dueDate, data.assigneeIds]
+        .every((field) => field === undefined),
+    { message: 'Change duplicate resolution separately from card fields', path: ['duplicateOfCardId'] },
   );
 export type UpdateCardInput = z.infer<typeof updateCardInputSchema>;
 
@@ -122,6 +130,8 @@ export const cardSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().max(20000),
   documentLinks: cardDocumentLinksSchema.optional(),
+  duplicateOfCardId: z.string().min(1).optional(),
+  duplicateOriginal: z.object({ id: z.string().min(1), title: z.string().min(1) }).strict().optional(),
   priority: prioritySchema,
   dueDate: nullableDateOnlySchema,
   assigneeIds: z.array(z.string().min(1)),
@@ -157,6 +167,9 @@ export const cardsQuerySchema = z.object({
   limit: z.string().regex(/^[1-9][0-9]*$/).transform(Number).pipe(z.number().int().min(1).max(100)).optional(),
 }).strict();
 export type CardsQuery = z.infer<typeof cardsQuerySchema>;
+
+export const boardCardsQuerySchema = cardsQuerySchema.extend({ duplicates: z.literal('only').optional() });
+export type BoardCardsQuery = z.infer<typeof boardCardsQuerySchema>;
 
 /** My Tasks is always scoped to one explicitly selected project. */
 export const myTasksQuerySchema = z.object({

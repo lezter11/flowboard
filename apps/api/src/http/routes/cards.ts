@@ -161,20 +161,20 @@ cardsRoutes.get('/api/v1/cards/:cardId', authMiddleware, async (c) => {
   }
 
   const cardId = c.req.param('cardId');
-  const pool = getPool();
-  // Drive resource keys are available to board members through a browser session.
-  const result = await getCard(pool, cardId, actor.id, c.get('authType') === 'session');
-
-  return c.json(
-    {
-      data: {
-        ...result.card,
-        people: result.people,
-      },
-      people: result.people,
-    },
-    200,
-  );
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    // Drive resource keys are available to board members through a browser session.
+    const { card, people } = await getCard(client, cardId, actor.id, c.get('authType') === 'session');
+    const response = c.json({ data: { ...card, people }, people }, 200);
+    await client.query('COMMIT');
+    return response;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 // 3. PATCH /api/v1/cards/:cardId: Update card fields, including Drive document links (CRD-04, CRD-05, CRD-06, CRD-10, CRD-11)
@@ -189,6 +189,11 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
 
   const rawBody = await c.req.json();
   const input = parseOrThrow(updateCardInputSchema, rawBody);
+  const duplicateChange = input.duplicateOfCardId !== undefined;
+  if (duplicateChange && c.get('authType') !== 'session') {
+    throw HttpError.forbidden('Use a browser session to change duplicate resolution.');
+  }
+  const minimumRole = duplicateChange ? 'manager' : 'member';
 
   const pool = getPool();
   const client = await pool.connect();
@@ -207,7 +212,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
     }
     const { project_id: projectId, board_id: boardId } = cardLookup.rows[0]!;
 
-    await acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId);
+    await acquireWriteGrantLock(client, projectId, actor.id, minimumRole, boardId);
     const lockedAssignees = input.assigneeIds === undefined ? undefined :
       await lockSelectedAssignees(client, projectId, boardId, input.assigneeIds);
     const methodPath = `/api/v1/cards/${cardId}`;
@@ -215,7 +220,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
       client,
       actor.id,
       projectId,
-      'member',
+      minimumRole,
       idempotencyKey,
       methodPath,
       rawBody,
@@ -223,6 +228,12 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
     );
 
     if (replay) {
+      if (duplicateChange) {
+        // Receipts contain only the card ID. Rebuild from current access and lifecycle state.
+        const { card } = await getCard(client, cardId, actor.id);
+        await client.query('COMMIT');
+        return c.json({ data: card, replayed: true }, 200);
+      }
       await client.query('ROLLBACK');
       return c.json(
         { ...(replay.responseBody as object), replayed: true },
@@ -242,7 +253,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
       methodPath,
       rawBody,
       200,
-      responseBody,
+      duplicateChange ? { data: { id: updated.id } } : responseBody,
     );
 
     await client.query('COMMIT');

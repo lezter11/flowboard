@@ -21,6 +21,7 @@ import {
 import { HttpError, validationError } from '../http/errors.ts';
 import { resolveProjectRole, acquireWriteGrantLock, acquireWritableProjectContextLock, getHistoricalPersonDisplay } from './rbac.ts';
 import { getPool } from './postgres.ts';
+import { lockBoardAccess } from './board-grants-foundation.ts';
 import { getWorkspaceToday } from './boards.ts';
 import { recordActivity, type ActivitySource } from './activity.ts';
 
@@ -33,6 +34,7 @@ export interface CardRow {
   title: string;
   description: string | null;
   document_links?: CardDocumentLink[];
+  duplicate_of_card_id?: string | null;
   priority: Priority;
   due_date: string | null;
   position: string | number;
@@ -84,6 +86,7 @@ export function toCard(
     columnId: row.column_id,
     title: row.title,
     description: row.description ?? '',
+    ...(row.duplicate_of_card_id ? { duplicateOfCardId: row.duplicate_of_card_id } : {}),
     ...(row.document_links !== undefined ? { documentLinks: row.document_links } : {}),
     priority: row.priority,
     dueDate: row.due_date,
@@ -389,65 +392,72 @@ export async function createCard(
 }
 
 /**
- * CRD-03: Retrieve full card entity and referenced PersonDisplay identities.
+ * CRD-03: Read the current card and referenced identities while holding its
+ * authorization locks. Call inside a READ COMMITTED transaction.
  */
 export async function getCard(
-  poolOrClient: pg.Pool | pg.ClientBase,
+  client: pg.ClientBase,
   cardId: string,
   actorId: string,
   includeDocumentLinks = true,
 ): Promise<{ card: Card; people: PersonDisplay[] }> {
-  // 1. Fetch active card
-  const cardRes = await poolOrClient.query<CardRow>(
-    `SELECT 
+  // First locate the board without reading any protected card fields.
+  const lookup = await client.query<{ board_id: string }>(
+    `SELECT board_id FROM cards WHERE id = $1 AND state = 'active'`,
+    [cardId],
+  );
+  const boardId = lookup.rows[0]?.board_id;
+  if (!boardId) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+
+  // Acquire the workspace, membership and grant locks before the card lock,
+  // in the same order as writers. Revocation conflicts with those read locks.
+  const access = await lockBoardAccess(client, boardId, actorId).catch((error: unknown) => {
+    if (error instanceof HttpError && error.status === 404) {
+      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    }
+    throw error;
+  });
+
+  // A fresh statement after the authorization locks sees any edit that
+  // committed before access was granted. Recheck ancestry and active state.
+  const cardRes = await client.query<CardRow>(
+    `SELECT
        id, workspace_id, project_id, board_id, column_id,
        title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at,
-       ${CARD_KEY_SQL}${includeDocumentLinks ? ', document_links' : ''}
+       ${CARD_KEY_SQL}, duplicate_of_card_id${includeDocumentLinks ? ', document_links' : ''}
      FROM cards
-     WHERE id = $1`,
-    [cardId],
+     WHERE id = $1 AND board_id = $2 AND project_id = $3 AND workspace_id = $4 AND state = 'active'
+     FOR SHARE`,
+    [cardId, boardId, access.projectId, access.workspaceId],
   );
+  const cardRow = cardRes.rows[0];
+  if (!cardRow) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
 
-  if (cardRes.rows.length === 0) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  const cardRow = cardRes.rows[0]!;
-
-  // Trashed or purged cards return 404 to normal readers
-  if (cardRow.state !== 'active') {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  // 2. Independent authorization: project membership verification
-  const role = await resolveProjectRole(cardRow.project_id, actorId, poolOrClient);
-  if (!role) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  await requireCardBoardAccess(poolOrClient, cardRow.board_id, cardRow.project_id, actorId);
-
-  // 3. Fetch counts and assignees
-  const { commentCounts, imageCounts, assigneesMap } = await fetchCardCounts(poolOrClient, [cardId]);
+  const { commentCounts, imageCounts, assigneesMap } = await fetchCardCounts(client, [cardId]);
   const assigneeIds = assigneesMap.get(cardId) ?? [];
   const commentCount = commentCounts.get(cardId) ?? 0;
   const imageCount = imageCounts.get(cardId) ?? 0;
 
-  // 4. Fetch PersonDisplay for referenced assignees
   const people: PersonDisplay[] = [];
   for (const uid of assigneeIds) {
-    const p = await getHistoricalPersonDisplay(poolOrClient, cardRow.project_id, uid);
+    const p = await getHistoricalPersonDisplay(client, cardRow.project_id, uid);
     if (p) {
       people.push(p);
     }
   }
 
-  await requireCardBoardAccess(poolOrClient, cardRow.board_id, cardRow.project_id, actorId);
-
   const card = toCard(cardRow, assigneeIds, commentCount, imageCount);
-  const createdBy = await getCardCreator(poolOrClient, cardRow.id, cardRow.workspace_id, cardRow.project_id);
+  if (card.duplicateOfCardId) {
+    const original = await client.query<{ id: string; title: string }>(
+      `SELECT id, title FROM cards WHERE id = $1 AND board_id = $2
+         AND state = 'active' AND duplicate_of_card_id IS NULL`,
+      [card.duplicateOfCardId, boardId],
+    );
+    if (original.rows[0]) card.duplicateOriginal = original.rows[0];
+  }
+  const createdBy = await getCardCreator(client, cardRow.id, cardRow.workspace_id, cardRow.project_id);
 
   return {
     card: createdBy === undefined ? card : { ...card, createdBy },
@@ -505,7 +515,7 @@ export async function updateCard(
     'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
   );
   if (!accessCard.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  await acquireWriteGrantLock(client, accessCard.rows[0].project_id, actorId, 'member', accessCard.rows[0].board_id);
+  await acquireWriteGrantLock(client, accessCard.rows[0].project_id, actorId, input.duplicateOfCardId === undefined ? 'member' : 'manager', accessCard.rows[0].board_id);
   const assigneeSelection = input.assigneeIds === undefined ? undefined : lockedAssignees ??
     await lockSelectedAssignees(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id, input.assigneeIds);
   await acquireWritableProjectContextLock(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id);
@@ -513,7 +523,7 @@ export async function updateCard(
   const cardRes = await client.query<CardRow>(
     `SELECT 
        id, workspace_id, project_id, board_id, column_id,
-       title, description, document_links, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at
      FROM cards
@@ -539,6 +549,10 @@ export async function updateCard(
       currentVersion: card.version,
       expectedVersion: input.expectedVersion,
     });
+  }
+
+  if (input.duplicateOfCardId !== undefined) {
+    return changeCardDuplicate(client, card, actorId, input.duplicateOfCardId);
   }
 
   // 4. Validate fields
@@ -650,7 +664,7 @@ export async function updateCard(
      WHERE id = $6
      RETURNING 
        id, workspace_id, project_id, board_id, column_id,
-       title, description, document_links, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at`,
     [nextTitle, nextDescription, nextPriority, nextDueDate, nextLinks === undefined ? null : JSON.stringify(nextLinks), cardId],
@@ -685,6 +699,56 @@ export async function updateCard(
     commentCounts.get(cardId) ?? 0,
     imageCounts.get(cardId) ?? 0,
   );
+}
+
+/** The caller holds the board write lock and has verified the card version. */
+async function changeCardDuplicate(
+  client: pg.ClientBase,
+  card: CardRow,
+  actorId: string,
+  originalId: string | null,
+): Promise<Card> {
+  if (originalId === (card.duplicate_of_card_id ?? null)) return (await getCard(client, card.id, actorId)).card;
+  if (originalId !== null) {
+    if (card.duplicate_of_card_id) {
+      throw HttpError.conflict('Reopen the card before choosing another original.', 'DUPLICATE_ALREADY_MARKED');
+    }
+    const valid = await client.query<{ canonical: boolean; linked: boolean }>(
+      `SELECT EXISTS (
+        SELECT 1 FROM cards WHERE id = $1 AND board_id = $2 AND id <> $3
+          AND state = 'active' AND duplicate_of_card_id IS NULL
+      ) AS canonical, EXISTS (
+        SELECT 1 FROM cards WHERE duplicate_of_card_id = $3 AND state IN ('active', 'trashed')
+      ) AS linked`,
+      [originalId, card.board_id, card.id],
+    );
+    if (!valid.rows[0]?.canonical) {
+      throw HttpError.badRequest('Choose a different active original card on this board.', 'INVALID_DUPLICATE_ORIGINAL');
+    }
+    if (valid.rows[0].linked) {
+      throw HttpError.conflict('Reopen this card’s linked duplicates before marking it.', 'DUPLICATE_HAS_LINKS');
+    }
+  }
+
+  await client.query(
+    `UPDATE cards SET duplicate_of_card_id = $1, version = version + 1, updated_at = NOW() WHERE id = $2`,
+    [originalId, card.id],
+  );
+  await client.query(
+    `UPDATE boards SET structure_version = structure_version + 1, snapshot_version = snapshot_version + 1,
+       updated_at = NOW() WHERE id = $1`,
+    [card.board_id],
+  );
+  await recordActivity(client, {
+    workspaceId: card.workspace_id,
+    projectId: card.project_id,
+    boardId: card.board_id,
+    cardId: card.id,
+    actorId,
+    action: originalId === null ? 'card_duplicate_reopened' : 'card_marked_duplicate',
+    safeChanges: {},
+  });
+  return (await getCard(client, card.id, actorId)).card;
 }
 
 /**
@@ -724,7 +788,7 @@ export async function moveCard(
     `SELECT 
        id, workspace_id, project_id, board_id, column_id,
        title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
-       version, state, deleted_at, deleted_by, restore_until,
+       version, state, duplicate_of_card_id, deleted_at, deleted_by, restore_until,
        created_at, updated_at
      FROM cards
      WHERE id = $1
@@ -737,7 +801,7 @@ export async function moveCard(
   }
 
   const card = cardRes.rows[0]!;
-  if (card.state !== 'active') {
+  if (card.state !== 'active' || card.duplicate_of_card_id) {
     throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
@@ -792,10 +856,10 @@ export async function moveCard(
 
   // Preserve original identities before same-column rank compaction changes numbers.
   const sourceNeighbors=await client.query<{side:string;id:string}>(`(
-    SELECT 'previous' AS side,id FROM cards WHERE column_id=$1 AND state='active'
+    SELECT 'previous' AS side,id FROM cards WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL
       AND (position,id)<($2::bigint,$3::text) ORDER BY position DESC,id DESC LIMIT 1
   ) UNION ALL (
-    SELECT 'next' AS side,id FROM cards WHERE column_id=$1 AND state='active'
+    SELECT 'next' AS side,id FROM cards WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL
       AND (position,id)>($2::bigint,$3::text) ORDER BY position,id LIMIT 1
   )`,[card.column_id,String(card.position),cardId]);
   const fromPreviousCardId=sourceNeighbors.rows.find(row=>row.side==='previous')?.id??null;
@@ -805,9 +869,9 @@ export async function moveCard(
   // prevents another application write from changing adjacency before commit.
   type Rank={id:string;position:string};
   const readEdge=async(last:boolean)=>(await client.query<Rank>(`SELECT id,position::text FROM cards
-    WHERE column_id=$1 AND state='active' AND id<>$2 ORDER BY cards.position ${last?'DESC':'ASC'},cards.id ${last?'DESC':'ASC'} LIMIT 1`,[input.toColumnId,cardId])).rows[0];
+    WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2 ORDER BY cards.position ${last?'DESC':'ASC'},cards.id ${last?'DESC':'ASC'} LIMIT 1`,[input.toColumnId,cardId])).rows[0];
   const readPair=async()=>(await client.query<Rank>(`SELECT id,position::text FROM cards
-    WHERE column_id=$1 AND state='active' AND id<>$2 AND id=ANY($3::text[]) LIMIT 2`,
+    WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2 AND id=ANY($3::text[]) LIMIT 2`,
     [input.toColumnId,cardId,[input.previousCardId,input.nextCardId].filter(Boolean)])).rows;
   let calculatedPosition:number;
   const invalid=(message:string,path='previousCardId')=>validationError(message,{issues:[{path,message}]});
@@ -834,7 +898,7 @@ export async function moveCard(
     if(!previous)throw invalid('Previous card not found in destination column.');
     if(!next)throw invalid('Next card not found in destination column.','nextCardId');
     const intervening=await client.query<{present:boolean;ordered:boolean}>(`SELECT (($3::bigint,$4::text)<($5::bigint,$6::text)) AS ordered,EXISTS(SELECT 1 FROM cards
-      WHERE column_id=$1 AND state='active' AND id<>$2
+      WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2
         AND (position,id)>($3::bigint,$4::text) AND (position,id)<($5::bigint,$6::text)) AS present`,
       [input.toColumnId,cardId,previous.position,previous.id,next.position,next.id]);
     if(!intervening.rows[0]?.ordered || intervening.rows[0]?.present)throw invalid('Supplied neighbors must be consecutive cards with no intervening cards.','nextCardId');
@@ -974,7 +1038,7 @@ export async function searchProjectCards(
       ON bg.project_id = pm.project_id AND bg.user_id = pm.user_id
     WHERE pm.project_id = c.project_id AND pm.user_id = $2
       AND pm.status = 'active' AND bg.board_id = c.board_id))`;
-  const conditions: string[] = [`c.project_id = $1`, `c.state = 'active'`, visible];
+  const conditions: string[] = [`c.project_id = $1`, `c.state = 'active' AND c.duplicate_of_card_id IS NULL`, visible];
   const params: unknown[] = [projectId, actorId];
   if (authorizedBoardIds) {
     conditions.push('c.board_id = ANY($3::text[])');
@@ -1029,7 +1093,7 @@ export async function searchProjectCards(
       (SELECT COUNT(*)::INT FROM cards counted
        JOIN projects cp ON cp.id = counted.project_id
        JOIN workspaces cw ON cw.id = cp.workspace_id
-       WHERE counted.project_id = $1 AND counted.state = 'active'
+       WHERE counted.project_id = $1 AND counted.state = 'active' AND counted.duplicate_of_card_id IS NULL
          AND (cw.owner_id = $2 OR EXISTS (
            SELECT 1 FROM project_memberships pm JOIN board_grants bg
              ON bg.project_id = pm.project_id AND bg.user_id = pm.user_id
@@ -1154,7 +1218,7 @@ export async function getMyTasks(
   }
 
   const conditions = [
-    `c.state = 'active'`,
+    `c.state = 'active' AND c.duplicate_of_card_id IS NULL`,
     `p.archived = FALSE AND b.archived = FALSE`,
     `ca.user_id = $1`,
     `c.project_id = $2`,

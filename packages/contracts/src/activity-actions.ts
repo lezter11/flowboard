@@ -13,6 +13,8 @@ export const ACTIVITY_ACTIONS = [
   // Cards (board scope, card ancestry checked)
   'card_created',
   'card_updated',
+  'card_marked_duplicate',
+  'card_duplicate_reopened',
   'card_moved',
   'card_trashed',
   'card_restored',

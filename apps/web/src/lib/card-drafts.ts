@@ -21,19 +21,23 @@ export function createCardDraftSessions(){
   function make(key:string,actorId:string,card:Card){
     const empty=():CardDraft=>({title:'',description:'',priority:'none',dueDate:'',assigneeIds:[],columnId:'',documentLinks:[]});
     let retained:Partial<CardDraft>|null=null;
-    let value={base:cardToDraft(card),draft:cardToDraft(card),version:card.version,conflict:false,fieldInput:null as UpdateCardInput|null,moveInput:null as MoveCardInput|null,movingTo:null as string|null};const listeners=new Set<()=>void>();
-    const fields=createRetainedCommand<UpdateCardInput>();const move=createRetainedCommand<MoveCardInput>();
-    const hasUnsaved = () => cardFieldsDirty(value.draft, value.base) || !!value.fieldInput || (!!value.moveInput && !value.movingTo);
+    let value={base:cardToDraft(card),draft:cardToDraft(card),version:card.version,conflict:false,fieldInput:null as UpdateCardInput|null,moveInput:null as MoveCardInput|null,movingTo:null as string|null,duplicatePending:false};const listeners=new Set<()=>void>();
+    const fields=createRetainedCommand<UpdateCardInput>();const move=createRetainedCommand<MoveCardInput>();const duplicate=createRetainedCommand<UpdateCardInput>();
+    const hasUnsaved = () => cardFieldsDirty(value.draft, value.base) || !!value.fieldInput || (!!value.moveInput && !value.movingTo) || (duplicate.unresolved() && !value.duplicatePending);
     const emit = (edited = false) => {
       const dirty = hasUnsaved();
-      setUnsaved(key, dirty || value.movingTo !== null, edited, dirty);
+      setUnsaved(key, dirty || value.movingTo !== null || value.duplicatePending, edited, dirty);
       listeners.forEach((fn) => fn());
     };
     registerProtectedDraft(Symbol(key),{actorId,projectId:card.projectId,boardId:card.boardId,cardId:card.id},()=>{
       if(retained===null){retained={};for(const field of Object.keys(value.draft) as Array<keyof CardDraft>)if(!same(value.draft[field],value.base[field]))Object.assign(retained,{[field]:structuredClone(value.draft[field])});}
       value={...value,base:empty(),draft:{...empty(),...retained},version:0,conflict:Object.keys(retained).length>0||fields.unresolved()||move.unresolved(),fieldInput:fields.unresolved()?value.fieldInput:null,moveInput:move.unresolved()?value.moveInput:null};emit();
     });
-    return {fields,move,hasUnsaved,get:()=>value,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},
+    return {fields,move,duplicate,hasUnsaved,
+      setDuplicatePending(duplicatePending:boolean){
+        value={...value,duplicatePending};
+        emit(!duplicatePending && duplicate.unresolved());
+      },get:()=>value,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},
       edit(patch:Partial<Omit<CardDraft, 'columnId'>>){const next={...value.draft,...structuredClone(patch)};const edited=cardFieldsDirty(value.draft,next);value={...value,draft:next};emit(edited);},
       observe(next:Card){if(retained!==null){const base=cardToDraft(next);value={...value,base,draft:{...base,...retained},version:next.version,conflict:Object.keys(retained).length>0||fields.unresolved()||move.unresolved()};retained=null;emit();return;}if(next.version<=value.version)return;const base=cardToDraft(next);const merged=reconcileDraft(value.base,base,value.draft);value={...value,base,draft:merged.draft,version:next.version,conflict:(value.conflict||merged.conflict)&&cardFieldsDirty(merged.draft,base)};emit();},
       review(){value={...value,conflict:false};emit();},
@@ -56,7 +60,7 @@ export function createCardDraftSessions(){
         value = { ...value, movingTo: null, moveInput: move.unresolved() ? value.moveInput : null };
         emit(move.unresolved());
       },
-      discard(){if(fields.unresolved()||move.unresolved())return;value={...value,draft:structuredClone(value.base),conflict:false,fieldInput:null,moveInput:null};emit();},
+      discard(){if(fields.unresolved()||move.unresolved()||duplicate.unresolved()||value.duplicatePending)return;value={...value,draft:structuredClone(value.base),conflict:false,fieldInput:null,moveInput:null};emit();},
     };
   }
   return {
