@@ -13,7 +13,7 @@ A later improvement could let a Member undo their own recent creation, provided 
 | Order | Feature | Flowboard status | Customer outcome and source |
 |---|---|---|---|
 | Delivered | Personal saved views | Verified in UAT at `f23e335`. Views are stored in the current browser. | Reapply a named filter like “My cards due this week.” [Jira filters](https://support.atlassian.com/jira-software-cloud/docs/save-your-search-as-a-filter/) |
-| 1 | Duplicate recovery | In progress. | Remove accidental clutter and keep the original easy to find. [Linear Triage](https://linear.app/docs/triage) · [Jira work item links](https://support.atlassian.com/jira-software-cloud/docs/link-issues/) |
+| 1 | Duplicate recovery | Locally verified. Hosted UAT pending. | Remove accidental clutter and keep the original easy to find. [Linear Triage](https://linear.app/docs/triage) · [Jira work item links](https://support.atlassian.com/jira-software-cloud/docs/link-issues/) |
 | 2 | Board insights | Proposed. | See weekly completions, aging work and typical versus slower cycle times, with links to underlying cards. [Azure flow metrics](https://learn.microsoft.com/en-us/azure/devops/report/dashboards/cumulative-flow-cycle-lead-time-guidance?view=azure-devops) |
 | 3 | Work-in-progress warnings | Proposed. | Flag busy columns while keeping card moves possible. [Jira column constraints](https://support.atlassian.com/jira-software-cloud/docs/configure-columns/) |
 | 4 | Templates and recurring cards | Proposed. | Set up weekly reviews and other repeatable tasks. [Linear templates](https://linear.app/docs/issue-templates) · [Linear recurring issues](https://linear.app/docs/creating-issues) |
