@@ -1,0 +1,16 @@
+{
+  "criteriaVersion": "backend-review-v1",
+  "featureIds": ["CRD-13"],
+  "mandatoryCriteria": [
+    "Owner or board-granted Project Manager may mark and reopen a card through the session API. Member and Viewer writes are refused.",
+    "Only a distinct active canonical card on the same board is eligible. Serial concurrent writes cannot create chains or cycles.",
+    "A marked card keeps its URL, comments and images. An unavailable original never exposes title or content, and the duplicate can still be reopened.",
+    "Board snapshots, active lists, project search, assigned tasks and project overview exclude duplicates. The board-scoped duplicate list remains available.",
+    "Marking and reopening are versioned and retry-safe with one activity record. Active maintenance and trash rules continue to apply."
+  ],
+  "requiredTests": {
+    "api": "node --test --test-concurrency=1 apps/api/test/card-duplicates.test.ts apps/api/test/crd01-crd11.test.ts",
+    "contracts": "npm test --workspace @flowboard/contracts",
+    "types": "npm run typecheck && npm run openapi:check && npm run migrations:embed:check"
+  }
+}
