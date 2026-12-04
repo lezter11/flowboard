@@ -41,3 +41,28 @@
 .settings-movement .btn { justify-self:start; }
 @media(max-width:700px) { .settings-page { padding:22px 16px 36px; }.settings-page .page-head { align-items:start; }.settings-page .panel-head { padding:18px 16px; }.settings-page .panel-body { padding:0 16px 20px; }.settings-page .page-actions { flex-wrap:wrap; }.settings-movement { grid-template-columns:1fr; }.settings-pending { justify-self:start; }.settings-movement-note { grid-column:auto; } }
 @media(prefers-reduced-motion:reduce) { .settings-page .theme-card { transition:none; }.settings-page .theme-card:hover { transform:none; } }
+
+.release-notes-entry {
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+.release-notes-entry:last-child { padding-bottom: 0; }
+.release-notes-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.release-notes-heading h3, .release-notes-features h4, .release-notes-features p { margin: 0; }
+.release-notes-heading time, .release-notes-features p { color: var(--muted); }
+.release-notes-features {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0 0;
+  padding-inline-start: 18px;
+}
+.release-notes-features p {
+  margin-top: 3px;
+  line-height: 1.5;
+}
