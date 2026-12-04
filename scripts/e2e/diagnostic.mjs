@@ -137,6 +137,20 @@ try {
     await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
     await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toBeVisible();
     observations.results.push({name:'Mark as duplicate hides the card, links the original and reopens from Duplicates',status:'pass'});
+    const updates = await context.newPage();
+    await updates.goto('http://127.0.0.1:44932/settings', { waitUntil: 'networkidle' });
+    const releaseTab = updates.getByRole('tab', { name: 'What’s new', exact: true });
+    await releaseTab.click();
+    await expect(updates).toHaveURL(/tab=releases/);
+    const releasePanel = updates.getByRole('tabpanel', { name: 'What’s new', exact: true });
+    await expect(releasePanel.getByRole('heading', { name: 'Mark as duplicate' })).toBeVisible();
+    await expect(releasePanel.getByText(/select the original on the same board/)).toBeVisible();
+    await updates.reload({ waitUntil: 'networkidle' });
+    await expect(releaseTab).toHaveAttribute('aria-selected', 'true');
+    await expect(releasePanel.getByRole('heading', { name: 'Personal saved views' })).toBeVisible();
+    await updates.close();
+    observations.results.push({name:'Settings What’s new opens, describes how to use features and survives a reload',status:'pass'});
+
 
 
 

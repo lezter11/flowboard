@@ -24,9 +24,10 @@ import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ColumnsDialog } from '@/components/board/columns-dialog';
 import { ConnectionsPanel } from '@/components/integrations/connections-panel';
+import { ReleaseNotesPanel } from '@/components/settings/release-notes-panel';
 
-type Tab = 'project' | 'board' | 'account' | 'connections' | 'workspace' | 'appearance';
-const TABS: Array<[Tab, string]> = [['project', 'Project'], ['board', 'Board and columns'], ['account', 'Account'], ['connections', 'Connections'], ['workspace', 'Workspace'], ['appearance', 'Appearance']];
+type Tab = 'project' | 'board' | 'account' | 'connections' | 'workspace' | 'appearance' | 'releases';
+const TABS: Array<[Tab, string]> = [['project', 'Project'], ['board', 'Board and columns'], ['account', 'Account'], ['connections', 'Connections'], ['workspace', 'Workspace'], ['appearance', 'Appearance'], ['releases', 'What’s new']];
 
 function SettingsScreen() {
   const params = useSearchParams();
@@ -225,12 +226,12 @@ function SettingsScreen() {
         </div>
       </div>
 
-      <div className="review-bar">
+      {tab !== 'releases' && <div className="review-bar">
         <Icon name="lock" />
         <span><strong>{tab === 'connections' ? 'These connections belong to your account.' : editable ? 'Owners and managers can edit.' : 'Read-only for your role.'}</strong> {tab === 'connections' ? 'Project roles and board access still apply.' : 'Theme is saved in this browser.'}</span>
         <span className="spacer" />
         {project && <span className="badge">{ROLE_META[role].label}</span>}
-      </div>
+      </div>}
 
       <div className="tabs settings-tabs" role="tablist" aria-label="Settings sections">
         {TABS.map(([id, label]) => (
@@ -240,6 +241,7 @@ function SettingsScreen() {
 
       <div className="split-layout">
         <div className="settings-panel stack">
+          {tab === 'releases' && <ReleaseNotesPanel />}
           {tab === 'connections' && actor && <ConnectionsPanel key={actor.id} actorId={actor.id} />}
           {tab === 'project' && (
             <section className="panel" id="panel-project" role="tabpanel" aria-labelledby="tab-project">
