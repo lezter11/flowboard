@@ -695,7 +695,7 @@ export async function updateColumn(
 
   // 8. Query active card count for column
   const cardCountRes = await client.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM cards WHERE column_id = $1 AND state = 'active'`,
+    `SELECT COUNT(*)::text AS count FROM cards WHERE column_id = $1 AND state = 'active' AND duplicate_of_card_id IS NULL`,
     [columnId],
   );
   const cardCount = parseInt(cardCountRes.rows[0]?.count ?? '0', 10);

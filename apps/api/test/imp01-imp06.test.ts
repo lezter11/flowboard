@@ -1003,7 +1003,7 @@ test('IMP-01 to IMP-06: Excel Import Engine Integration & Concurrency Test Suite
 
     // 5. Verify created cards in database
     const createdCardsRes = await pool.query<{ id: string; title: string; column_id: string }>(
-      `SELECT id, title, column_id FROM cards WHERE board_id = $1 ORDER BY created_at ASC`,
+      `SELECT id, title, column_id FROM cards WHERE board_id = $1 ORDER BY title`,
       [boardId],
     );
     assert.equal(createdCardsRes.rows.length, 2);
