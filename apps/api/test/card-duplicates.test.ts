@@ -84,6 +84,12 @@ test('duplicate resolution retains card content and uses board-scoped discovery'
   const board = await data<{ columns: { activeCardCount: number; cards: CardSummary[] }[] }>(await f.request('GET', '/boards/brd', 'viewer'));
   assert.equal(board.columns.reduce((count, column) => count + column.activeCardCount, 0), 1);
   assert.equal(board.columns.flatMap((column) => column.cards).some((card) => card.id === 'card'), false);
+  const editedColumn = await data<{ activeCardCount: number; matchingCardCount: number }>(await f.request(
+    'PATCH', '/boards/brd/columns/col2', 'manager',
+    { name: 'Renamed column', expectedBoardVersion: await f.version() },
+  ));
+  assert.equal(editedColumn.activeCardCount, 1);
+  assert.equal(editedColumn.matchingCardCount, 1);
   assert.equal((await f.request('GET', '/boards/brd/cards?duplicates=only', 'outsider')).status, 404);
   assert.equal((await f.request('PATCH', route, 'manager', { expectedVersion: initial.version, duplicateOfCardId: null })).status, 409);
 

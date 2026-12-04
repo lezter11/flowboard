@@ -29029,7 +29029,9 @@
           "DECOMPRESSION_FAILED",
           "DESTINATION_COLUMN_MISSING",
           "DIGEST_MISMATCH",
+          "DUPLICATE_ALREADY_MARKED",
           "DUPLICATE_COLUMN_NAME",
+          "DUPLICATE_HAS_LINKS",
           "DUPLICATE_HEADER",
           "DUPLICATE_IN_BATCH",
           "EMAIL_MISMATCH",
@@ -29062,6 +29064,7 @@
           "INVALID_CURSOR",
           "INVALID_DATE",
           "INVALID_DESTINATION",
+          "INVALID_DUPLICATE_ORIGINAL",
           "INVALID_EMAIL_FORMAT",
           "INVALID_FILE",
           "INVALID_INVITATION",
@@ -30587,7 +30590,15 @@
       "status": 400,
       "hasDetails": true
     },
+    "DUPLICATE_ALREADY_MARKED": {
+      "status": 409,
+      "hasDetails": false
+    },
     "DUPLICATE_COLUMN_NAME": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "DUPLICATE_HAS_LINKS": {
       "status": 409,
       "hasDetails": false
     },
@@ -30716,6 +30727,10 @@
       "hasDetails": false
     },
     "INVALID_DESTINATION": {
+      "status": 400,
+      "hasDetails": false
+    },
+    "INVALID_DUPLICATE_ORIGINAL": {
       "status": 400,
       "hasDetails": false
     },
