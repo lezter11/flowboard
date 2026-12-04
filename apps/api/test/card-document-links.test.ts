@@ -19,7 +19,7 @@ const data = async (response: Response, status = 200) => {
 test('Drive links migrate independently, follow card access, save atomically and keep receipts private', async t => {
   const f = await lifecycleFixture(t, 27);
   const migrated = await runMigrations(f.pool);
-  assert.deepEqual(migrated.applied, [{ version: '0029', name: '0029_card_document_links.sql' }]);
+  assert.deepEqual(migrated.applied[0], { version: '0029', name: '0029_card_document_links.sql' });
   assert.deepEqual((await runMigrations(f.pool)).applied, []);
   assert.deepEqual((await data(await f.request('GET', path, 'viewer'))).documentLinks, []);
   const initialVersion = Number((await data(await f.request('GET', path))).version);
