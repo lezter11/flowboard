@@ -14,6 +14,7 @@ import { describeFailureOf } from '@/lib/error-catalogue';
 import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
 import { NameStep } from '@/components/auth/name-step';
 import { HoverTip } from '@/components/ui/hover-tip';
+import { SearchPalette } from '@/components/search/search-palette';
 
 const BARE_ROUTES = ['/signin', '/invitation', '/invitations/accept', '/all-work', '/connect'];
 
@@ -83,6 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ToastProvider>
         <Frame>{children}</Frame>
         <HoverTip />
+        <SearchPalette />
       </ToastProvider>
     </ShellProvider>
   );
