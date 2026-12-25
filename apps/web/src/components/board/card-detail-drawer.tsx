@@ -625,14 +625,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       {duplicateMarked || !(can(role, 'edit') || can(role, 'move')) ? (
         <footer className="drawer-foot"><div className="readonly-foot"><Icon name="lock" />Read-only</div></footer>
       ) : <>
-        <footer className="drawer-foot is-save" hidden={!saveBar}>
-          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}><span className="dot" /> <span>{saveText}{fieldsDirty && !saveFailed && !save.isPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}</span></span>
-          {(dirty || save.isPending) && <div className="foot-actions">
+        {/* The message element stays in the page while the bar is folded away, so screen readers hear it change. */}
+        <footer className="drawer-foot is-save" data-idle={!saveBar || undefined}>
+          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}>{saveBar && <span className="dot" aria-hidden="true" />}<span role="status">{saveBar ? `${saveText}${fieldsDirty && !saveFailed && !save.isPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}` : ''}</span></span>
+          {saveBar && (dirty || save.isPending) && <div className="foot-actions">
               <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving||duplicateLocked} onClick={() => {session.discard();setClosedEdits((n)=>n+1);setError('');setSaveFailure(null);}}>Discard</button>
               <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Try again' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
           </div>}
         </footer>
-        <span className="sr-only" role="status">{saveBar ? saveText : ''}</span>
       </>}
     </>
   );
