@@ -108,17 +108,36 @@ export async function getUserByEmail(
 }
 
 export function hashSessionToken(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
+  const hash = crypto.createHash('sha256');
+  if (isLegacyGoogleEmailSession(token)) hash.update('flowboard:legacy-google-session:v1\0');
+  return hash.update(token).digest('hex');
+}
+
+const LEGACY_GOOGLE_SESSION_PREFIX = 'legacy_google_';
+
+/** Caller owns the transaction. Serialize email-only credential issuance with the binding UPDATE,
+ * before taking other row locks. The database trigger revokes credentials issued before binding. */
+export async function lockUnconfirmedGoogleAccount(client: pg.ClientBase, userId: string): Promise<boolean> {
+  const result = await client.query(
+    'SELECT 1 FROM users WHERE id = $1 AND google_subject IS NULL FOR NO KEY UPDATE', [userId],
+  );
+  return result.rowCount === 1;
+}
+
+export function isLegacyGoogleEmailSession(token: string): boolean {
+  return token.startsWith(LEGACY_GOOGLE_SESSION_PREFIX);
 }
 
 export async function createSession(
   userId: string,
   ttlHours = 24 * 7,
   clientOrPool?: pg.Pool | pg.ClientBase,
+  legacyGoogleEmail = false,
 ): Promise<SessionRecord> {
   const pool = clientOrPool ?? getPool();
-  // 32 cryptographically secure random bytes as hex string (64 characters)
-  const rawToken = crypto.randomBytes(32).toString('hex');
+  // Older application builds cannot look up the separate digest used for email-only sessions.
+  const randomToken = crypto.randomBytes(32).toString('hex');
+  const rawToken = legacyGoogleEmail ? LEGACY_GOOGLE_SESSION_PREFIX + randomToken : randomToken;
   const tokenHash = hashSessionToken(rawToken);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000);
@@ -154,6 +173,7 @@ export async function getSessionWithUser(
 ): Promise<SessionWithUser | null> {
   const pool = clientOrPool ?? getPool();
   const tokenHash = hashSessionToken(sessionIdOrToken);
+  const legacyEmail = isLegacyGoogleEmailSession(sessionIdOrToken);
   const res = await pool.query<{
     session_id: string;
     user_id: string;
@@ -173,7 +193,8 @@ export async function getSessionWithUser(
        u.avatar_url
      FROM sessions s
      JOIN users u ON s.user_id = u.id
-     WHERE s.id = $1 AND s.expires_at > NOW()`,
+     WHERE s.id = $1 AND s.expires_at > NOW()
+       ${legacyEmail ? 'AND u.google_subject IS NULL' : ''}`,
     [tokenHash],
   );
 
@@ -260,8 +281,8 @@ export async function updateUserProfile(
   clientOrPool?: pg.Pool | pg.ClientBase,
 ): Promise<SessionActor> {
   const pool = clientOrPool ?? getPool();
-  // Only the display name is user-editable. Google sign-in keeps a non-empty name (see the
-  // ON CONFLICT rule in routes/google-auth.ts) and owns the email and avatar.
+  // Users can edit the display name. Google sign-in preserves a saved name and updates
+  // the provider-managed email and avatar.
   const fields = ['display_name = $1', 'updated_at = NOW()'];
   const values: unknown[] = [input.displayName.trim()];
   const idx = 2;
@@ -297,16 +318,24 @@ export interface NameState {
   needsName: boolean;
   suggestedFirstName: string | null;
   suggestedLastName: string | null;
+  googleAccountStatus: 'linked' | 'unlinked' | 'email_conflict';
 }
 
 /**
- * Whether the user still has to save a name (B-16), and Google's suggestions while they do. The
- * suggestions are the stored first and last name while name_confirmed_at is null, and null after.
+ * Name confirmation, optional Google suggestions, and the account's Google binding status.
+ * Suggestions are returned only while name_confirmed_at is null.
  */
 export async function readNameState(userId: string, clientOrPool?: pg.Pool | pg.ClientBase): Promise<NameState> {
   const pool = clientOrPool ?? getPool();
-  const res = await pool.query<{ first_name: string | null; last_name: string | null; name_confirmed_at: Date | null }>(
-    'SELECT first_name, last_name, name_confirmed_at FROM users WHERE id = $1',
+  const res = await pool.query<{
+    first_name: string | null;
+    last_name: string | null;
+    name_confirmed_at: Date | null;
+    google_linked: boolean;
+    google_email_conflict: boolean;
+  }>(
+    `SELECT first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict
+     FROM users WHERE id = $1`,
     [userId],
   );
   const row = res.rows[0];
@@ -315,6 +344,7 @@ export async function readNameState(userId: string, clientOrPool?: pg.Pool | pg.
     needsName: !confirmed,
     suggestedFirstName: confirmed ? null : (row?.first_name ?? null),
     suggestedLastName: confirmed ? null : (row?.last_name ?? null),
+    googleAccountStatus: row?.google_email_conflict ? 'email_conflict' : (row?.google_linked ? 'linked' : 'unlinked'),
   };
 }
 

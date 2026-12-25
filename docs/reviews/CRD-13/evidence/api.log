@@ -1,0 +1,27 @@
+✔ duplicate resolution retains card content and uses board-scoped discovery (439.965917ms)
+✔ opposite marks serialize, and canonical cards cannot be marked while duplicates reference them (268.043625ms)
+▶ CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite
+  ✔ CRD-01: Quick creation, permissions, position ranks & board structure version (246.587667ms)
+  ✔ CRD-02: Compact CardSummary representation and lightweight payload (10.192958ms)
+  ✔ CRD-03: Card detail entity, independent authorization & assignees PersonDisplay (11.530417ms)
+  ✔ CRD-04: Title & description bounds, OCC conflict (409 STALE_VERSION) (18.550916ms)
+  ✔ CRD-05: Priority & Gregorian calendar date validation (leap years & month bounds) (10.564584ms)
+  ✔ CRD-06: Assign active teammates, reject sibling/outsider/removed, max 20 limit (39.354ms)
+  ✔ CRD-07: Card movement, relative neighbor ranking, empty column, dual OCC (50.303958ms)
+  ✔ CRD-08 & CRD-09: Placement query for first, last, before, after and movingCard exclusion (26.541708ms)
+  ✔ CRD-10: Concurrent edit conflict & concurrent move conflict error envelopes (9.537625ms)
+  ✔ CRD-11: Mandatory Idempotency-Key, exact replay, conflict detection & 422 error details (16.102833ms)
+  ✔ Discovery: Search project cards & My Tasks assigned view (20.610333ms)
+  ✔ CRD-11: Receipt replay rechecks current role and stores only a minimal outcome (11.554583ms)
+  ✔ CRD-11: Parallel same-key creates commit one card and replay its identifier (10.153167ms)
+  ✔ CRD-11: Card update and move receipt replay serialize with trash on separate DB connections (59.811083ms)
+  ✔ Browser placement prepends through rank compaction and replays once with assignees (135.866125ms)
+✔ CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite (680.972334ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1856.324917

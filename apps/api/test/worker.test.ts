@@ -12,6 +12,28 @@ import { createDevUserAndSession } from '../src/adapters/session.ts';
 
 const configPath = fileURLToPath(new URL('wrangler.jsonc', import.meta.url));
 
+test('Worker rejects plaintext before reading bindings, regardless of forwarded headers', async () => {
+  const inaccessibleBindings = new Proxy({} as Parameters<typeof worker.fetch>[1], {
+    get() { assert.fail('Insecure request read a Worker binding'); },
+  });
+  const request = new Request('http://localhost/api/v1/session', {
+    headers: {
+      authorization: 'Bearer synthetic-transport-test',
+      cookie: 'flowboard_session=synthetic-transport-test',
+      forwarded: 'proto=https',
+      'x-forwarded-proto': 'https',
+      'cf-visitor': '{"scheme":"https"}',
+    },
+  });
+  const response = await worker.fetch(request, inaccessibleBindings);
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('location'), null);
+  assert.deepEqual(await response.json(), {
+    error: { code: 'HTTPS_REQUIRED', message: 'Use HTTPS to access Flowboard.' },
+  });
+});
+
 test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollback, and authenticated product routes',
   { timeout: 60_000 }, async () => {
     // Ensure migrations are applied to the local test database
@@ -31,38 +53,44 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       await harness.listen();
       const worker = harness.getWorker('flowboard-api-test');
 
-      // 1. Health and readiness probes
+      const insecure = await worker.fetch('http://flowboard-app-uat.pages.dev/api/v1/session', {
+        headers: { authorization: 'Bearer synthetic-transport-test', 'x-forwarded-proto': 'https' },
+      });
+      assert.equal(insecure.status, 400);
+      assert.equal(((await insecure.json()) as { error: { code: string } }).error.code, 'HTTPS_REQUIRED');
+
+      // 1. Health and readiness probes through the scheme and URL supplied by Pages.
       for (const [path, status] of [['/health/live', 'ok'], ['/health/ready', 'ready']]) {
-        const response = await worker.fetch(`http://localhost${path}`);
+        const response = await worker.fetch(`https://flowboard-app-uat.pages.dev${path}`);
         assert.equal(response.status, 200);
         assert.equal(response.headers.get('cache-control'), 'no-store');
         assert.deepEqual(await response.json(), { data: { status } });
       }
 
       // 2. Transaction rollback probe
-      const rollbackResponse = await worker.fetch('http://localhost/__test/rollback');
+      const rollbackResponse = await worker.fetch('https://localhost/__test/rollback');
       assert.equal(rollbackResponse.status, 200);
       assert.deepEqual(await rollbackResponse.json(), { seenInside: 1, afterRollback: 0, afterCommit: 1 });
 
       // 3. 404 handling
-      const missing = await worker.fetch('http://localhost/api/v1/not-implemented');
+      const missing = await worker.fetch('https://localhost/api/v1/not-implemented');
       assert.equal(missing.status, 404);
       assert.equal(((await missing.json()) as { error: { code: string } }).error.code, 'NOT_FOUND');
-      const privateBoard = await worker.fetch('http://localhost/api/v1/boards/not-implemented');
+      const privateBoard = await worker.fetch('https://localhost/api/v1/boards/not-implemented');
       assert.equal(privateBoard.status, 401);
       assert.equal(((await privateBoard.json()) as { error: { code: string } }).error.code, 'UNAUTHORIZED');
 
       // 4. Unauthenticated product routes reject with 401 UNAUTHORIZED
-      const unauthSession = await worker.fetch('http://localhost/api/v1/session');
+      const unauthSession = await worker.fetch('https://localhost/api/v1/session');
       assert.equal(unauthSession.status, 401);
       const unauthSessionBody = (await unauthSession.json()) as { error: { code: string } };
       assert.equal(unauthSessionBody.error.code, 'UNAUTHORIZED');
 
-      const unauthWorkspaces = await worker.fetch('http://localhost/api/v1/workspaces');
+      const unauthWorkspaces = await worker.fetch('https://localhost/api/v1/workspaces');
       assert.equal(unauthWorkspaces.status, 401);
 
       // 5. The deployed Worker entry point cannot issue email-only sessions.
-      const loginRes = await worker.fetch('http://localhost/api/v1/session/dev-login', {
+      const loginRes = await worker.fetch('https://localhost/api/v1/session/dev-login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -82,7 +110,7 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       const userId = seeded.user.id;
 
       // 6. Authenticated GET /api/v1/session via Worker
-      const sessionRes = await worker.fetch('http://localhost/api/v1/session', {
+      const sessionRes = await worker.fetch('https://localhost/api/v1/session', {
         headers: { Cookie: sessionCookie },
       });
       assert.equal(sessionRes.status, 200);
@@ -98,7 +126,7 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       assert.ok(Array.isArray(sessionData.data.ownedWorkspaces));
 
       // 7. B-20: POST /api/v1/workspaces is retired. Authenticated callers get 410 through the Worker.
-      const retiredWsRes = await worker.fetch('http://localhost/api/v1/workspaces', {
+      const retiredWsRes = await worker.fetch('https://localhost/api/v1/workspaces', {
         method: 'POST',
         headers: { Cookie: sessionCookie, 'Content-Type': 'application/json', 'Idempotency-Key': wsKey },
         body: JSON.stringify({ name: 'Worker R4 Cloud Workspace', timezone: 'America/New_York' }),
@@ -111,7 +139,7 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       const workspaceId = fixtureWs.id;
 
       // 9. Authenticated GET /api/v1/workspaces via Worker lists the workspace
-      const listWsRes = await worker.fetch('http://localhost/api/v1/workspaces', {
+      const listWsRes = await worker.fetch('https://localhost/api/v1/workspaces', {
         headers: { Cookie: sessionCookie },
       });
       assert.equal(listWsRes.status, 200);
@@ -124,7 +152,7 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       assert.equal(foundWs.ownerId, userId);
 
       // 10. Authenticated project creation & listing via Worker
-      const createPrjRes = await worker.fetch(`http://localhost/api/v1/workspaces/${workspaceId}/projects`, {
+      const createPrjRes = await worker.fetch(`https://localhost/api/v1/workspaces/${workspaceId}/projects`, {
         method: 'POST',
         headers: {
           Cookie: sessionCookie,
@@ -143,7 +171,7 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       assert.equal(prjBody.data.name, 'Worker Database Pipeline');
       assert.equal(prjBody.data.workspaceId, workspaceId);
 
-      const listPrjRes = await worker.fetch('http://localhost/api/v1/projects', {
+      const listPrjRes = await worker.fetch('https://localhost/api/v1/projects', {
         headers: { Cookie: sessionCookie },
       });
       assert.equal(listPrjRes.status, 200);
@@ -154,14 +182,14 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       assert.ok(foundPrj, 'Expected created project in accessible projects');
 
       // 11. Authenticated POST /api/v1/session/logout via Worker revokes session in DB
-      const logoutRes = await worker.fetch('http://localhost/api/v1/session/logout', {
+      const logoutRes = await worker.fetch('https://localhost/api/v1/session/logout', {
         method: 'POST',
         headers: { Cookie: sessionCookie },
       });
       assert.equal(logoutRes.status, 204);
 
       // 12. Subsequent request with revoked cookie returns 401 UNAUTHORIZED
-      const postRevokeRes = await worker.fetch('http://localhost/api/v1/session', {
+      const postRevokeRes = await worker.fetch('https://localhost/api/v1/session', {
         headers: { Cookie: sessionCookie },
       });
       assert.equal(postRevokeRes.status, 401);
@@ -170,6 +198,58 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       await harness.close();
     }
   });
+
+test('local workerd: Google account linking uses native requests and refuses provider redirects', { timeout: 30_000 }, async () => {
+  const setupPool = getPool();
+  await runMigrations(setupPool);
+  const connection = localDatabaseUrl(process.env['DATABASE_URL']);
+  process.env['CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE'] = connection;
+  const origin = 'https://flowboard-app-uat.pages.dev';
+  const auth = origin + '/api/v1/auth/google';
+  const harness = createTestHarness({ workers: [{ configPath, vars: {
+    GOOGLE_CLIENT_ID: 'synthetic-worker-client', GOOGLE_CLIENT_SECRET: 'synthetic-worker-secret',
+    GOOGLE_REDIRECT_URI: auth + '/callback', FRONTEND_URL: origin, CORS_ORIGIN: origin,
+  } }] });
+  try {
+    await harness.listen();
+    const runtime = harness.getWorker('flowboard-api-test');
+    const id = crypto.randomUUID().replaceAll('-', '');
+    const fixture = await createDevUserAndSession(`worker-google-${id}@flowboard.example`, 'Synthetic Worker', setupPool);
+    const oldSession = `flowboard_session=${fixture.session.id}`;
+    async function callback(mode: string) {
+      const start = await runtime.fetch(auth + '/link', { method: 'POST', headers: { Origin: origin, Cookie: oldSession } });
+      assert.equal(start.status, 200);
+      const { data } = await start.json() as { data: { authorizationUrl: string } };
+      const state = new URL(data.authorizationUrl).searchParams.get('state')!;
+      const attemptCookie = start.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-flowboard_oauth_link='))?.split(';')[0];
+      assert.ok(attemptCookie);
+      return runtime.fetch(auth + '/callback?' + new URLSearchParams({ state, code: `${mode}-${id}` }), {
+        redirect: 'manual', headers: { Cookie: `${oldSession}; ${attemptCookie}` },
+      });
+    }
+    for (const [mode, code] of [['token-redirect', 'TOKEN_EXCHANGE_FAILED'], ['profile-redirect', 'USERINFO_FAILED']] as const) {
+      harness.clearLogs();
+      const result = await callback(mode);
+      assert.equal(result.status, 302);
+      assert.equal(result.headers.get('location'), origin + '/settings?tab=account&google=failed');
+      assert.ok(!result.headers.getSetCookie().some(cookie => cookie.startsWith('flowboard_session=')));
+      assert.ok(JSON.stringify(harness.getLogs()).includes(code), `Provider redirect must fail at ${code}`);
+      assert.equal((await setupPool.query('SELECT google_subject FROM users WHERE id = $1', [fixture.user.id])).rows[0].google_subject, null);
+    }
+    const linked = await callback('success');
+    assert.equal(linked.status, 302);
+    assert.equal(linked.headers.get('location'), origin + '/settings?tab=account&google=linked');
+    const session = linked.headers.getSetCookie().find(cookie => cookie.startsWith('flowboard_session='))?.split(';')[0];
+    assert.ok(session);
+    const me = await runtime.fetch(origin + '/api/v1/session', { headers: { Cookie: session } });
+    assert.equal(me.status, 200);
+    const { data } = await me.json() as { data: { actor: { id: string }; googleAccountStatus: string } };
+    assert.equal(data.actor.id, fixture.user.id);
+    assert.equal(data.googleAccountStatus, 'linked');
+  } finally {
+    await harness.close();
+  }
+});
 
 test('local workerd: scheduled callback runs purge and outbox jobs against the isolated DB binding',
   { timeout: 30_000 }, async () => {

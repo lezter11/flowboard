@@ -72,6 +72,8 @@ sessionRoutes.get('/', authMiddleware, async (c) => {
       needsName: names.needsName,
       suggestedFirstName: names.suggestedFirstName,
       suggestedLastName: names.suggestedLastName,
+      googleAccountStatus: names.googleAccountStatus,
+      googleConfirmationAvailable: names.googleAccountStatus === 'unlinked' && !c.get('legacyGoogleEmailSession'),
     },
   });
 

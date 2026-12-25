@@ -1,0 +1,20 @@
+{
+  "status": "verified",
+  "verificationScope": "local",
+  "hostedAcceptance": "pending",
+  "reviewPath": "docs/reviews/CRD-13/3b0db744045eb1f78cd7d723095926613c3af1dbd135929748d13cd57c27e469-round-1.json",
+  "summary": "Same-board, reversible duplicate resolution verified on disposable PostgreSQL.",
+  "api_contract": "docs/API.md; docs/openapi.json; docs/reviews/CRD-13/backend.md",
+  "limitations": [
+    "GitHub CI and signed-in hosted UAT checks are pending."
+  ],
+  "evidence": [
+    {
+      "path": "docs/reviews/CRD-13/evidence/api.log",
+      "sha256": "e5110d560dc030cd7a9f0264e7e72ec8310c85281b59449601d8a719c13773ed",
+      "command": "node --test --test-concurrency=1 apps/api/test/card-duplicates.test.ts apps/api/test/crd01-crd11.test.ts",
+      "result": "18 passing, zero failures.",
+      "environment": "Node 24, PostgreSQL 17.11 on disposable localhost port 55633."
+    }
+  ]
+}

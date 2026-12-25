@@ -1,0 +1,45 @@
+{
+  "kind": "local synthetic diagnostic, not feature approval",
+  "results": [
+    {
+      "name": "Owner board with actual session and API",
+      "status": "observed",
+      "firstCardVisible": true,
+      "finalSeededCardVisible": 0,
+      "loadMoreControls": 1
+    },
+    {
+      "name": "Column continuation loads the previously off-page 24th card",
+      "status": "pass"
+    },
+    {
+      "name": "Server title search reaches a card beyond the initial page",
+      "status": "pass"
+    },
+    {
+      "name": "Unsent quick-add title and chosen priority survive column filter unmount without POST",
+      "status": "pass"
+    },
+    {
+      "name": "Quick add saves selected assignees and the new card persists at the top after reload",
+      "status": "pass"
+    },
+    {
+      "name": "Personal saved views persist across reload, reapply priority and can be removed",
+      "status": "pass"
+    },
+    {
+      "name": "Mark as duplicate hides the card, links the original and reopens from Duplicates",
+      "status": "pass"
+    },
+    {
+      "name": "Card detail dialog opens",
+      "status": "observed",
+      "dialogs": 1,
+      "assignControls": 4
+    }
+  ],
+  "blockedExternalOrigins": [],
+  "browser": "158.0.8127.91",
+  "runStatus": "passed"
+}

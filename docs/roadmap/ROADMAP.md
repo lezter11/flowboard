@@ -6,7 +6,7 @@ Revision `f23e335` delivered **personal saved views**, top placement for new car
 
 ## Build next — Mark as duplicate
 
-**In progress.** An Owner or Project Manager marks a card as a duplicate of an active original on the same board. The duplicate keeps its own URL, comments, attachments and history, and moves out of active board columns and completion counts. The duplicate remains discoverable in a board-level list. The drawer links to the original while it is available and lets authorized users reopen the duplicate. Existing short-term Undo and 24-hour Trash recovery still serve accidental creation and deletion.
+**Locally verified. Hosted UAT pending.** An Owner or Project Manager marks a card as a duplicate of an active original on the same board. The duplicate keeps its own URL, comments, attachments and history, and moves out of active board columns and completion counts. The duplicate remains discoverable in a board-level list. The drawer links to the original while it is available and lets authorized users reopen the duplicate. Existing short-term Undo and 24-hour Trash recovery still serve accidental creation and deletion.
 
 The backend will verify both cards and board access in a single transaction. It must prevent chains and cycles, preserve history when the original becomes unavailable, and keep duplicate cards out of active boards, search, My Tasks and project metrics. See the [frozen duplicate acceptance criteria](../reviews/CRD-13/criteria.json).
 
