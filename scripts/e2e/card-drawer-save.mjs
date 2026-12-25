@@ -128,6 +128,9 @@ try {
   proof.push('Untouched board with persisted trailing whitespace navigates without a draft warning');
   await page.locator(`a[href="/project?id=${fixture.project.id}"]:visible`).first().click();
   await expect(page.getByRole('button', { name: 'Edit brief' })).toBeVisible();
+  // Settings is under Manage in the sidebar, folded until someone opens it.
+  const manage = page.getByRole('button', { name: 'Manage', exact: true });
+  if (await manage.getAttribute('aria-expanded') === 'false') await manage.click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Board and columns' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Board and columns' }).getByLabel('Description')).toHaveValue(/^Previously saved notes\s+$/);
