@@ -234,7 +234,7 @@ export function BoardColumn(props: Props) {
           )}
         </div>
         {unloaded > 0 && <p className="column-more-note" role="status" style={{ fontSize: 12, color: 'var(--muted)', padding: '2px 4px' }}>Showing {column.cards.length} of {column.matchingCardCount} {filtering ? 'matching cards' : 'cards'}</p>}
-        {props.pagesReset && <p className="hint" role="status">The cards changed, so this list starts from the top again. Anything you typed is kept.</p>}
+        {props.pagesReset && !filtering && <p className="hint" role="status">The cards changed, so this list starts from the top again. Anything you typed is kept.</p>}
         {props.pageSources?.map((source) => {
           const stale = source.error instanceof ApiError && source.error.code === 'STALE_CURSOR';
           return <div key={`${source.boardId}:${source.columnId}`}>

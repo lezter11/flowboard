@@ -216,7 +216,7 @@ function AcceptScreen() {
                     <Link className="btn primary" href="/signin"><Icon name="arrow-left" /> Back to sign in</Link>
                   </div>
                 )}
-                <div className="invite-privacy"><Icon name="lock" /><span>{outcome.kind === 'accepted' ? acceptedCopy(outcome.role).footer : 'Before you accept, this page shows nothing about the project. You will see it once you have joined.'}</span></div>
+                {(view.status === 'valid' || outcome.kind === 'accepted') && <div className="invite-privacy"><Icon name="lock" /><span>{outcome.kind === 'accepted' ? acceptedCopy(outcome.role).footer : 'Before you accept, this page shows nothing about the project. You will see it once you have joined.'}</span></div>}
               </div>
             </article>
           </div>

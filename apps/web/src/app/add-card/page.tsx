@@ -146,13 +146,13 @@ function AddCardScreen() {
                   <div className="field span-2">
                     <label className="field-label" htmlFor="cardTitle">Title <span className="required" aria-hidden="true">*</span></label>
                     <input className="control" id="cardTitle" type="text" maxLength={200} autoComplete="off" placeholder="What needs to be done?" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} aria-invalid={errors.title ? true : undefined} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">1–200 characters. Plain text; no HTML is rendered.</p><span className="char-count">{title.length} / 200</span></div>
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 200 characters.</p><span className="char-count">{title.length} / 200</span></div>
                     <p className="form-error" role="alert" hidden={!errors.title}>{errors.title}</p>
                   </div>
                   <div className="field span-2">
                     <label className="field-label" htmlFor="cardDescription">Description <span className="faint">(optional)</span></label>
                     <textarea className="control textarea" id="cardDescription" maxLength={20000} placeholder="Add context, acceptance notes or a link to the brief." value={description} onChange={(event) => setDescription(event.target.value)} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Plain text, up to 20,000 characters.</p><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 20,000 characters.</p><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="cardColumn">Column</label>
