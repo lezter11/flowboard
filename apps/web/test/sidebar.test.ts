@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { forgetProject, readRememberedProject, REMEMBERED_PROJECT_KEY, rememberProject, sidebarProject } from '../src/lib/remembered-project.ts';
+import { newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP } from '../src/lib/sidebar-items.ts';
+import { isSingleKey, singleKeysOn } from '../src/lib/shortcut-rules.ts';
+
+const memory = () => { const map = new Map<string, string>(); return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); }, removeItem: (k: string) => { map.delete(k); } }; };
+const project = (id: string, role: 'owner' | 'manager' | 'member' | 'viewer', isArchived = false) => ({ id, role, isArchived });
+const mine = project('mine', 'owner');
+const theirs = project('theirs', 'viewer');
+
+test('Manage, New board and New card follow the role held in the shown project only', () => {
+  const all = ['people', 'import', 'settings', 'trash'];
+  assert.deepEqual(sidebarAccess(project('p', 'owner')), { createCard: true, createBoard: true, manage: all });
+  assert.deepEqual(sidebarAccess(project('p', 'manager')), { createCard: true, createBoard: true, manage: all });
+  assert.deepEqual(sidebarAccess(project('p', 'member')), { createCard: true, createBoard: false, manage: [] });
+  assert.deepEqual(sidebarAccess(project('p', 'viewer')), { createCard: false, createBoard: false, manage: [] });
+  assert.deepEqual(sidebarAccess({ role: 'something-new' as 'viewer', isArchived: false }).manage, [], 'an unknown role gets the least');
+});
+
+test('no project means no role-based items, even for someone who owns another project', () => {
+  assert.deepEqual(sidebarAccess(sidebarProject({ kind: 'named', projectId: 'gone' }, [mine], 'mine', 'mine')), { createCard: false, createBoard: false, manage: [] });
+  assert.deepEqual(sidebarAccess(null).manage, []);
+});
+
+test('archived projects and boards take no new cards or boards; the project can still be managed', () => {
+  const archived = sidebarAccess(project('p', 'owner', true));
+  assert.deepEqual([archived.createCard, archived.createBoard, archived.manage.length], [false, false, 4]);
+  assert.equal(sidebarAccess(mine, true).createCard, false);
+});
+
+test('Inbox and other pages keep the last project, checked against the current list', () => {
+  const none = { kind: 'none' } as const;
+  assert.equal(sidebarProject(none, [mine, theirs], 'theirs', 'mine')?.id, 'theirs');
+  assert.equal(sidebarProject(none, [mine, theirs], 'removed-from', 'mine')?.id, 'mine');
+  assert.equal(sidebarProject(none, [mine, theirs], 'removed-from', 'also-gone'), null);
+  assert.equal(sidebarProject(none, [mine, project('old', 'owner', true)], null, null)?.id, 'mine', 'the only open project');
+  assert.equal(sidebarProject(none, [], 'mine', 'mine'), null);
+});
+
+test('a page that names a project never borrows another project or its role', () => {
+  assert.equal(sidebarProject({ kind: 'named', projectId: 'theirs' }, [mine, theirs], 'mine', 'mine')?.role, 'viewer');
+  assert.equal(sidebarProject({ kind: 'named', projectId: 'private' }, [mine, theirs], 'mine', 'mine'), null);
+  assert.equal(sidebarProject({ kind: 'unknown' }, [mine], 'mine', 'mine'), null, 'a board still loading shows no role items');
+});
+
+test('the remembered project belongs to one person and is erased for anyone else', () => {
+  const store = memory();
+  rememberProject('ann', 'p1', store);
+  assert.equal(readRememberedProject('ann', store), 'p1');
+  assert.equal(readRememberedProject('ben', store), null);
+  assert.equal(store.map.has(REMEMBERED_PROJECT_KEY), false, 'a different account removes it');
+  rememberProject('ann', 'p1', store); forgetProject(store);
+  assert.equal(readRememberedProject('ann', store), null);
+  store.setItem(REMEMBERED_PROJECT_KEY, '{broken');
+  assert.equal(readRememberedProject('ann', store), null);
+  assert.equal(readRememberedProject('ann', null), null);
+  assert.ok(REMEMBERED_PROJECT_KEY.startsWith('flowboard'), 'sign-out clears every key with this prefix');
+});
+
+test('a new card goes to the default board, then the last one, then the first open one', () => {
+  const boards = [{ id: 'old', isArchived: true }, { id: 'a', isArchived: false }, { id: 'b', isArchived: false }];
+  assert.equal(newCardBoard(boards, 'b', 'a'), 'b');
+  assert.equal(newCardBoard(boards, 'old', 'b'), 'b');
+  assert.equal(newCardBoard(boards, null, 'other-project'), 'a');
+  assert.equal(newCardBoard([boards[0]!], 'old', 'old'), null);
+});
+
+test('long board lists fold, always keep the board on screen, and count what is hidden', () => {
+  const boards = Array.from({ length: 35 }, (_, i) => ({ id: `b${i}`, isArchived: i === 34 }));
+  const folded = sidebarBoards(boards, ['b30'], false);
+  assert.equal(folded.shown.length, BOARD_LIST_CAP + 1);
+  assert.equal(folded.hidden, 34 - 13);
+  assert.ok(folded.shown.some((b) => b.id === 'b30'));
+  assert.equal(sidebarBoards(boards, [], true).shown.length, 34);
+  assert.equal(sidebarBoards(boards, ['b34'], true).shown.length, 35, 'an archived board shows only while it is open');
+  assert.deepEqual(sidebarBoards(boards.slice(0, 14), [], false).hidden, 0, 'never hides just one or two');
+});
+
+test('counts are exact or absent', () => {
+  const full = Array.from({ length: 50 }, (_, i) => ({ userId: `u${i}`, openCount: 60 - i }));
+  assert.equal(openTaskCount(undefined, 'me'), null);
+  assert.equal(openTaskCount(full.slice(0, 3), 'u1'), 59);
+  assert.equal(openTaskCount(full.slice(0, 3), 'me'), 0);
+  assert.equal(openTaskCount(full, 'me'), null, 'the list was cut off, so the number is unknown');
+  assert.equal(progressSummary({ active: 0, byCategory: { done: 0 }, overdue: 0 }, 2), null);
+  assert.equal(progressSummary({ active: 4, byCategory: { done: 1 }, overdue: 0 }, 0), null);
+  assert.deepEqual(progressSummary({ active: 30, byCategory: { done: 12 }, overdue: 3 }, 2), { done: 12, total: 30, overdue: 3, percent: 40 });
+});
+
+test('one-letter shortcuts stay out of typing, dialogs, menus and key combinations, and can be turned off', () => {
+  const at = (inside: string | null) => ({ closest: (selector: string) => (inside && selector.includes(inside) ? {} : null) });
+  const press = (more = {}, inside: string | null = null) => ({ key: 'n', metaKey: false, ctrlKey: false, altKey: false, target: at(inside), ...more });
+  assert.equal(isSingleKey(press(), 'n', true), true);
+  assert.equal(isSingleKey(press(), 'n', false), false);
+  for (const place of ['input', 'textarea', 'select', '[contenteditable]', '[role="dialog"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]']) assert.equal(isSingleKey(press({}, place), 'n', true), false, place);
+  for (const more of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { defaultPrevented: true }, { key: 'm' }]) assert.equal(isSingleKey(press(more), 'n', true), false, JSON.stringify(more));
+  assert.deepEqual([singleKeysOn(null), singleKeysOn('on'), singleKeysOn('off')], [true, true, false]);
+});

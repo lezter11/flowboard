@@ -18,9 +18,9 @@ const ROWS = '[role="menuitem"]:not([aria-disabled="true"])';
  * returns focus to the button, Tab closes. The highlight glides between rows. For picking a value use SelectMenu instead.
  * `children` is the button's content, `header` sits above the items and is not part of the menu.
  */
-export function MenuButton({ label, menuLabel = label, items, className, triggerRef, header, extra, align = 'end', prefer = 'below', tip, children }: {
+export function MenuButton({ label, menuLabel = label, items, className, triggerRef, header, extra, align = 'end', prefer = 'below', children }: {
   label: string; menuLabel?: string; items: MenuItem[]; className?: string; triggerRef?: Ref<HTMLButtonElement>; header?: ReactNode; extra?: ReactNode;
-  align?: 'start' | 'end'; prefer?: 'above' | 'below'; tip?: string; children: ReactNode;
+  align?: 'start' | 'end'; prefer?: 'above' | 'below'; children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
@@ -62,7 +62,7 @@ export function MenuButton({ label, menuLabel = label, items, className, trigger
   return (
     <>
       <button
-        className={className} type="button" data-tip={tip}
+        className={className} type="button"
         ref={(node) => { button.current = node; if (typeof triggerRef === 'function') triggerRef(node); else if (triggerRef) (triggerRef as { current: HTMLButtonElement | null }).current = node; }}
         aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => (open ? close(true) : show())}

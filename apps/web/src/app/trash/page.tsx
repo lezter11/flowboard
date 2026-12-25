@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TrashRow, TrashListResponse } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
@@ -34,14 +35,16 @@ function timeLeft(remaining: number): string {
   return hours ? `${hours}h ${minutes % 60}m remaining` : `${minutes}m remaining`;
 }
 
-export default function TrashPage() {
+function TrashScreen() {
   const { state } = useSession();
   const actorId=state.status==='ready'?state.session.actor.id:'';
   const toast = useToast();
   const queryClient = useQueryClient();
   const projects = useMemo(() => (state.status === 'ready' ? state.session.accessibleProjects : []).filter((p) => can(normalizeRole(p.role), 'manageBoard')), [state]);
+  const asked = useSearchParams().get('project');
   const [projectId, setProjectId] = useState('');
-  const project = projects.find((p) => p.id === projectId) ?? projects[0];
+  // A project named in the address never falls back to another project's trash.
+  const project = projectId || asked ? projects.find((p) => p.id === (projectId || asked)) : projects[0];
   const [q, setQ] = useState('');
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(id); }, []);
@@ -171,4 +174,8 @@ export default function TrashPage() {
       </DialogLayer>
     </div>
   );
+}
+
+export default function TrashPage() {
+  return <Suspense fallback={<div role="status" className="state-note">Loading trash…</div>}><TrashScreen /></Suspense>;
 }

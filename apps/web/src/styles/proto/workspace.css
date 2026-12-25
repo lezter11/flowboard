@@ -3,7 +3,6 @@
 .board-app .workspace { height: 100dvh; min-height: 0; }
 .board-app .topbar { height: var(--context-height); min-height: var(--context-height); flex: none; padding: 5px 16px; gap: 10px; }
 .board-app .presence-label { display: none; }
-.board-app .rail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .board-app .page {
   height: calc(100dvh - var(--context-height)); min-height: 0; max-width: none;
   padding: 10px 16px 12px; gap: 8px;
@@ -12,7 +11,7 @@
 .board-app .board-title-row { min-width: 0; min-height: 34px; gap: 12px; flex-wrap: nowrap; }
 .board-app .board-heading { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .board-app .board-title-row h1 { min-width: 0; font-size: 21px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.board-app .icon-btn.menu-btn { display: grid; }
+.board-app.board-fullscreen .icon-btn.menu-btn { display: grid; }
 .board-app .board-actions { flex: none; width: auto; gap: 6px; flex-wrap: nowrap; }
 .board-app .board-actions .btn { flex: none; }
 .board-app .board-actions #addCardBtn { min-height: 34px; padding: 6px 12px; flex: 0 0 auto; }
@@ -71,11 +70,6 @@
 .board-app.nav-drawer-open { overflow: hidden; }
 .board-app .rail-scrim { position: fixed; inset: 0; z-index: 85; background: rgba(29, 22, 35, 0.35); }
 
-/* Collapsing the rail changes available layout width without animating width. */
-@media (min-width: 981px) {
-  .board-app.nav-collapsed:not(.board-fullscreen) .app { grid-template-columns: 0 minmax(0, 1fr); }
-  .board-app.nav-collapsed:not(.board-fullscreen) .rail { width: var(--rail-width); visibility: hidden; pointer-events: none; }
-}
 .board-app.board-fullscreen { --context-height: 0px; overflow: hidden; }
 .board-app.board-fullscreen .app { grid-template-columns: minmax(0, 1fr); }
 .board-app.board-fullscreen .topbar { display: none; }
@@ -152,9 +146,3 @@
 .invite-row-main { flex: 1; min-width: 0; display: grid; } .invite-row-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; } .invite-row-main small { color: var(--muted); }
 .invite-past { margin-top: 10px; } .invite-past summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 @media (max-width: 640px) { .invite-form { grid-template-columns: minmax(0, 1fr); } .invite-form .btn { margin-top: 0; } }
-
-/* Sidebar user row (S-16) */
-.rail-user-wrap { width: 100%; border-top: 1px solid var(--line); margin-top: 6px; }
-.rail-user-wrap .rail-user { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
-.rail-user-wrap .rail-user:hover { background: var(--surface-3); }
-.rail-user-wrap .rail-user:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

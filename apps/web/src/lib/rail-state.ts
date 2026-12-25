@@ -24,14 +24,14 @@ export function useRailMini() {
   return [mini, toggle] as const;
 }
 
-/** Open/closed per sidebar group, remembered on this device. */
+/** Closed state per sidebar group, remembered on this device. A group nobody has touched is absent, so the sidebar picks its default. */
 export function useRailGroups() {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   useEffect(() => {
     try { const saved = JSON.parse(read(RAIL_GROUPS_KEY) ?? '{}'); if (saved && typeof saved === 'object') setClosed(saved as Record<string, boolean>); } catch { /* ignore a corrupt value */ }
   }, []);
-  const toggle = useCallback((id: string) => {
-    setClosed((current) => { const next = { ...current, [id]: !current[id] }; write(RAIL_GROUPS_KEY, JSON.stringify(next)); return next; });
+  const set = useCallback((id: string, shut: boolean) => {
+    setClosed((current) => { const next = { ...current, [id]: shut }; write(RAIL_GROUPS_KEY, JSON.stringify(next)); return next; });
   }, []);
-  return [closed, toggle] as const;
+  return [closed as Record<string, boolean | undefined>, set] as const;
 }

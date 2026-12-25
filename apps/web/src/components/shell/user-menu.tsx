@@ -6,14 +6,15 @@ import { MenuButton } from '@/components/ui/action-menu';
 import { useSession } from '@/lib/session';
 
 /** Account menu: who is signed in (read only), Settings, Connections, Sign out. It opens above the sidebar's user row. */
-export function UserMenu({ className, label, tip, children }: { className?: string; label: string; tip?: string; children: ReactNode }) {
+export function UserMenu({ className, label, settingsProject, children }: { className?: string; label: string; /** Keeps Settings on the project the sidebar shows. */ settingsProject?: string | null; children: ReactNode }) {
   const { state, signOut } = useSession();
   const actor = state.status === 'ready' ? state.session.actor : null;
   const [busy, setBusy] = useState(false);
   if (!actor) return null;
+  const settings = (tab: string) => `/settings?tab=${tab}${settingsProject ? `&project=${encodeURIComponent(settingsProject)}` : ''}`;
   return (
     <MenuButton
-      label={label} menuLabel="Account" className={className} tip={tip} align="start" prefer="above"
+      label={label} menuLabel="Account" className={className} align="start" prefer="above"
       header={(
         <div className="user-menu-who">
           <Avatar id={actor.id} name={actor.displayName} avatarUrl={actor.avatarUrl} />
@@ -21,8 +22,8 @@ export function UserMenu({ className, label, tip, children }: { className?: stri
         </div>
       )}
       items={[
-        { kind: 'link', label: 'Settings', icon: 'settings', href: '/settings?tab=account' },
-        { kind: 'link', label: 'Connections', icon: 'lock', href: '/settings?tab=connections' },
+        { kind: 'link', label: 'Settings', icon: 'settings', href: settings('account') },
+        { kind: 'link', label: 'Connections', icon: 'lock', href: settings('connections') },
         { kind: 'separator' },
         { kind: 'button', label: busy ? 'Signing out…' : 'Sign out', icon: 'arrow-right', disabled: busy, stay: true, onSelect: () => { setBusy(true); void signOut(); } },
       ]}

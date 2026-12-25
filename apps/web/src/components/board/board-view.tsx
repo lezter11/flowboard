@@ -10,6 +10,8 @@ import { useRememberLocation } from '@/lib/last-location';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BoardSnapshotData, CardSummary, ColumnSummary, CreateCardInput, PersonDisplay, PlacementInput } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
+import { NEW_CARD_EVENT } from '@/lib/app-events';
+import { singleKeysEnabled } from '@/lib/shortcuts';
 import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
 import { useAssignablePeople } from '@/lib/assignee-people';
@@ -79,11 +81,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [optimistic, setOptimistic] = useState<{ card: CardSummary; boardId: string; toColumnId: string; index: number } | null>(null);
   const filterIdentity = JSON.stringify(queryFilters);
   useEffect(() => () => { pageControllers.current.forEach((controller) => controller.abort()); pageControllers.current.clear(); }, [filterIdentity]);
-  // "/" focuses the card search (same as the rail's Search cards); the rail sends ?search=1 when it opens a board first.
+  // "/" focuses the card search on this board, unless one-letter shortcuts are turned off in Settings.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
+      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
       event.preventDefault();
       document.getElementById('searchInput')?.focus();
     };
@@ -130,6 +132,14 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [dropHint, setDropHint] = useState('');
   const returnFocus = useRef<HTMLElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  // The sidebar's New card button and the N key open the quick add here. Set on each render once the board is usable.
+  const newCard = useRef<(() => void) | null>(null);
+  newCard.current = null;
+  useEffect(() => {
+    const onNewCard = (event: Event) => { if (!newCard.current) return; event.preventDefault(); newCard.current(); };
+    window.addEventListener(NEW_CARD_EVENT, onNewCard);
+    return () => window.removeEventListener(NEW_CARD_EVENT, onNewCard);
+  }, []);
   /** Matching cards in the result on screen; null without filters. It waits for the next result, like the cards do. */
   const settledMatch = useRef<number | null>(null);
   useEffect(() => {
@@ -576,6 +586,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     setComposerColumn(columnId);
   };
 
+  if (canEdit && quickAddFirst) newCard.current = () => { if (filtering) setFilters(EMPTY_FILTERS); openComposer(quickAddFirst, document.activeElement instanceof HTMLElement ? document.activeElement : undefined); };
+
   return (
     <>
       {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
@@ -928,6 +940,8 @@ export function BoardView() {
   useEffect(() => {
     if (!memoryReady || !boards || !selection.length) return;
     const current = parseBoardsParam(boardsParam);
+    // ?boards= with one board is an explicit choice (a board in the sidebar): leave the combined view and forget it.
+    if (current.length === 1 && selection.length === 1) { setRemembered((old) => (old.length ? [] : old)); if (projectId) writeMemory(projectId, selection); write(selection); return; }
     const wantsParam = selection.length > 1;
     const same = wantsParam ? formatBoardsParam(current) === canonical && idParam === selection[0] : !boardsParam && idParam === selection[0];
     if (!same) write(selection);
