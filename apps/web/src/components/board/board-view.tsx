@@ -176,12 +176,12 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       const archived = !!b.data!.board.isArchived || projectArchived;
       const perms = sectionPermissions(can(role, 'edit'), can(role, 'move'), !!b.data!.board.isArchived, projectArchived);
       let snap = applyBoardPages(b.data!, columnPages, queryFilters);
-      if (!filtersActive(filters) && optimistic?.boardId === b.id && snap.columns.find((column) => column.id === optimistic.card.columnId)?.cards.some((card) => card.id === optimistic.card.id && card.version === optimistic.card.version)) snap = optimisticMove(snap, optimistic.card, optimistic.toColumnId, optimistic.index);
+      if (optimistic?.boardId === b.id && snap.columns.find((column) => column.id === optimistic.card.columnId)?.cards.some((card) => card.id === optimistic.card.id && card.version === optimistic.card.version)) snap = optimisticMove(snap, optimistic.card, optimistic.toColumnId, optimistic.index);
       map.set(b.id, { id: b.id, name: snap.board.name, index: b.index, snap, isArchived: archived, ...perms });
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataKey, role, projectArchived, columnPages, queryFilters, optimistic, filters]);
+  }, [dataKey, role, projectArchived, columnPages, queryFilters, optimistic]);
   const infos = [...boardInfo.values()];
   const sources: MergeSource[] = useMemo(() => infos.map((i) => ({ id: i.id, name: i.name, isArchived: i.isArchived, columns: i.snap.columns })), [infos]);
   const columns: MergedColumn[] = useMemo(() => (sources.length ? mergeColumns(sources) : []), [sources]);
@@ -260,7 +260,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     const from = snap?.columns.find((column) => column.id === card.columnId);
     const dest = snap?.columns.find((column) => column.id === toColumnId);
     if (!snap || !from || !dest || filtersPending || undoRequest || undoBusy) throw new Error('Wait for the current board to finish loading.');
-    const moved = await moveMutation.mutateAsync({ card, boardId: id, toColumnId, index, placement: placement ?? placementAtIndex(dest, card.id, index) });
+    const moved = await moveMutation.mutateAsync({ card, boardId: id, toColumnId, index, placement: placement ?? placementAtIndex(dest, card.id, index, filtering) });
     window.setTimeout(() => pickFocusTarget(null, () => document.querySelector<HTMLElement>(`.card[data-card-id="${CSS.escape(card.id)}"] .card-open`), () => document.getElementById('boardTitle'))?.focus({ preventScroll: true }), 100);
     const originalVersion=moved.data.version;
     const undoCommand=createRetainedCommand<{expectedVersion:number;expectedBoardVersion:number}>();
@@ -270,7 +270,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       const input=originalUndoInput(originalVersion,boardVersion)!;
       void retryUndo({cardId:card.id,boardId:id,input,command:undoCommand});
     } : undefined });
-  }, [snapOf, filtersPending, moveMutation, toast, refresh, role, project?.name, retryUndo, undoRequest, undoBusy]);
+  }, [snapOf, filtering, filtersPending, moveMutation, toast, refresh, role, project?.name, retryUndo, undoRequest, undoBusy]);
 
   /** A card dropped on a (merged) column: map it to its own board's column of that name, or say why not. */
   const dropCard = useCallback((cardIdToMove: string, columnId: string, index: number) => {
@@ -282,8 +282,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     const plan = planMove({ card: entry.card, boardId: entry.boardId, boardName: info.name, target, others, index, boardOf: (id) => boardOfCard.get(id) });
     if (!plan.ok) { setDropHint(plan.hint); return; }
     setDropHint('');
+    // Back in the same visible place: saving would move the card past cards the filter hides.
+    const own = displayCards(target, merged).filter((c) => boardOfCard.get(c.id) === entry.boardId);
+    if (filtering && plan.toColumnId === entry.card.columnId && own[plan.index]?.id === cardIdToMove) return;
     void performMove(entry.card, plan.boardId, plan.toColumnId, plan.index).catch(() => undefined);
-  }, [cardIndex, columns, boardInfo, merged, boardOfCard, performMove]);
+  }, [cardIndex, columns, boardInfo, merged, boardOfCard, filtering, performMove]);
 
   const addCard = useCallback(async (columnId: string, title: string, priority: string, assigneeIds: string[]) => {
     const info = boardInfo.get(addBoardId ?? '');
@@ -351,7 +354,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const indexFromPointer = (zone: HTMLElement, event: DragEvent<HTMLElement>) => indexFromY(zone, event.clientY);
   const draggedMovable = () => { const entry = dragRef.current ? cardIndex.get(dragRef.current) : null; return !!entry && canMoveCard(entry.card); };
   const onDragOverZone = (columnId: string, event: DragEvent<HTMLElement>) => {
-    if (!dragRef.current || !draggedMovable() || filtering) return;
+    if (!dragRef.current || !draggedMovable()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const index = indexFromPointer(event.currentTarget, event);
@@ -363,7 +366,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   };
   const onDropZone = (columnId: string, event: DragEvent<HTMLElement>) => {
     const id = dragRef.current;
-    if (!id || !draggedMovable() || filtering) return;
+    if (!id || !draggedMovable()) return;
     event.preventDefault();
     const index = indexFromPointer(event.currentTarget, event);
     clearDrag();
@@ -373,7 +376,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   // Proposed enhancement (docs/UI_PARITY_REPORT.md P-033): long-press drag for touch screens, opt-in with ?touchdrag=1.
   // HTML5 drag-and-drop does not start from touch, so this drives the same drop state from pointer events.
   // The Move dialog stays the default touch path.
-  const touchEnabled = params.get('touchdrag') === '1' && canMove && !filtering && !moveMutation.isPending && !filtersPending && view === 'board';
+  const touchEnabled = params.get('touchdrag') === '1' && canMove && !moveMutation.isPending && !filtersPending && view === 'board';
   const touchRef = useRef<{ cardId: string; x: number; y: number; timer: number | null; active: boolean; ghost: HTMLElement | null; cardEl: HTMLElement } | null>(null);
   const endTouch = useCallback(() => {
     const t = touchRef.current;
@@ -725,7 +728,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
               {soon > 0 && <span className="summary-note" role="img" tabIndex={0} aria-label={`${soon} cards due in the next 7 days`} data-tooltip={`${soon} cards due in the next 7 days`}><Icon name="calendar-clock" /><span>{soon}</span></span>}
             </div>
           </div>
-          <span className={`filter-hint${filtering && canMove && view === 'board' ? ' is-visible' : ''}`}><Icon name="move" className="icon-sm" /> Use Move</span>
           <span className="result-note" aria-live="polite" hidden={!filtering}>{filtersPending ? 'Updating filters…' : <><strong>{visibleCount}</strong> of {total} match · {loadedCount} loaded</>}</span>
         </div>
         <p className="drop-hint" role="status" hidden={!dropHint}>{dropHint}</p>
@@ -815,7 +817,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       <footer className="board-foot">
         <span className="foot-role">{ROLE_META[role].label} · {ROLE_META[role].description}</span>
         <span className="sep" aria-hidden="true" />
-        <span>{!canMove ? 'Open a card to view its details' : view === 'list' ? 'Use Move to change a card’s column' : merged ? 'Drag a card to another column of its own board, or use Move' : 'Drag cards, or use Move for keyboard and filtered views'}</span>
+        <span>{!canMove ? 'Open a card to view its details' : view === 'list' ? 'Use Move to change a card’s column' : merged ? 'Drag a card to another column of its own board, or use Move' : 'Drag cards, or use Move with the keyboard'}</span>
       </footer>
 
       <MoveDialog

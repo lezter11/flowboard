@@ -36,11 +36,14 @@ export function applyBoardPages(snapshot: BoardSnapshotData, pages: ColumnPages,
   }) };
 }
 
-/** A pointer only identifies a visible anchor; the server resolves the real neighbors beyond any loaded page. */
-export function placementAtIndex(column: ColumnSummary, movingCardId: string, index: number): PlacementInput {
+/**
+ * A pointer only identifies a visible anchor; the server resolves the real neighbors beyond any loaded page.
+ * With a filter on, cards may be hidden above the first visible one, so the top means before that card, not first in the column.
+ */
+export function placementAtIndex(column: ColumnSummary, movingCardId: string, index: number, filtering = false): PlacementInput {
   const cards = [...column.cards].filter((card) => card.id !== movingCardId).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-  if (index <= 0) return { movingCardId, at: 'first' };
-  const next = cards[index];
+  if (index <= 0 && !(filtering && cards.length)) return { movingCardId, at: 'first' };
+  const next = cards[Math.max(0, index)];
   if (next) return { movingCardId, at: 'before', anchorCardId: next.id };
   const previous = cards[cards.length - 1];
   return previous ? { movingCardId, at: 'after', anchorCardId: previous.id } : { movingCardId, at: 'last' };

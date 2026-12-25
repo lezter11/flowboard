@@ -150,10 +150,63 @@ try {
     await expect(releasePanel.getByRole('heading', { name: 'Personal saved views' })).toBeVisible();
     await updates.close();
     observations.results.push({name:'Settings What’s new opens, describes how to use features and survives a reload',status:'pass'});
-
-
-
-
+    // CRD-09: dragging with a person selected. "Hidden" belongs to nobody, so the filter hides it.
+    const [fromColumn, toColumn] = [fixture.columns[1], fixture.columns[2]];
+    const seeded = {};
+    for (const [title, column, mine] of [['Drag above', toColumn, true], ['Drag hidden', toColumn, false], ['Drag below', toColumn, true], ['Drag mover', fromColumn, true]]) {
+      const version = Number((await api.pool.query('SELECT structure_version FROM boards WHERE id=$1', [fixture.board.id])).rows[0].structure_version);
+      seeded[title] = (await fixture.call('owner', 'POST', `/api/v1/boards/${fixture.board.id}/cards`, {
+        title, columnId: column.id, priority: 'low', assigneeIds: mine ? [fixture.people.member.user.id] : [], expectedBoardVersion: version,
+      })).data.id;
+    }
+    const orderIn = async (column) => (await api.pool.query(`SELECT title FROM cards WHERE column_id=$1 AND state='active' ORDER BY position,id`, [column.id])).rows.map((row) => row.title);
+    const lane = (column) => page.locator(`[data-column-id="${column.id}"]`);
+    const dragCard = (title, column) => page.locator(`[data-card-id="${seeded[title]}"]`).dragTo(column);
+    const moved = () => page.waitForResponse((r) => r.request().method() === 'POST' && /\/cards\/[^/]+\/move$/.test(new URL(r.url()).pathname));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Filter by assignee' }).click();
+    await page.getByRole('radio', { name: /Synthetic member/ }).check();
+    await expect(lane(toColumn).locator('[data-card-id]')).toHaveCount(2);
+    await page.screenshot({ path: path.join(output, 'filtered-drag.png'), fullPage: true });
+    // Onto the top half of "Drag below": it lands directly above it, and the hidden card keeps its place.
+    let saved = moved();
+    await page.locator(`[data-card-id="${seeded['Drag mover']}"]`).dragTo(page.locator(`[data-card-id="${seeded['Drag below']}"]`), { targetPosition: { x: 40, y: 6 } });
+    assert.equal((await saved).status(), 200);
+    assert.deepEqual(await orderIn(toColumn), ['Drag above', 'Drag hidden', 'Drag mover', 'Drag below']);
+    await expect(lane(toColumn).locator('.card-title')).toHaveText(['Drag above', 'Drag mover', 'Drag below']);
+    // Into a column where nothing matches.
+    saved = moved();
+    await dragCard('Drag mover', lane(fromColumn).locator('.column-body'));
+    assert.equal((await saved).status(), 200);
+    assert.ok((await orderIn(fromColumn)).includes('Drag mover'));
+    await expect(lane(fromColumn).locator('.card-title')).toHaveText(['Drag mover']);
+    // Dropped where it already is: nothing is saved, so hidden cards are not reordered.
+    let moves = 0;
+    const countMoves = (r) => { if (r.method() === 'POST' && r.url().endsWith('/move')) moves++; };
+    page.on('request', countMoves);
+    const settled = page.locator(`[data-card-id="${seeded['Drag below']}"]`);
+    const { height } = await settled.boundingBox();
+    await settled.dragTo(settled, { sourcePosition: { x: 40, y: 6 }, targetPosition: { x: 40, y: height - 6 } });
+    await page.waitForTimeout(700);
+    page.off('request', countMoves);
+    assert.equal(moves, 0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    assert.deepEqual(await orderIn(toColumn), ['Drag above', 'Drag hidden', 'Drag below']);
+    await expect(page.getByRole('radio', { name: /Synthetic member/, includeHidden: true })).toBeChecked();
+    // The same with two boards merged into one view.
+    const boardUrl = page.url();
+    await page.goto(`http://127.0.0.1:44932/board?id=${fixture.board.id}&boards=${fixture.board.id},${fixture.hiddenBoard.id}`, { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { name: '2 boards merged' })).toBeVisible();
+    await page.getByRole('button', { name: 'Filter by assignee' }).click();
+    await page.getByRole('radio', { name: /Synthetic member/ }).check();
+    await expect(lane(toColumn).locator('[data-card-id]')).toHaveCount(2);
+    saved = moved();
+    await page.locator(`[data-card-id="${seeded['Drag mover']}"]`).dragTo(page.locator(`[data-card-id="${seeded['Drag below']}"]`), { targetPosition: { x: 40, y: 6 } });
+    assert.equal((await saved).status(), 200);
+    assert.deepEqual(await orderIn(toColumn), ['Drag above', 'Drag hidden', 'Drag mover', 'Drag below']);
+    await page.goto(boardUrl, { waitUntil: 'networkidle' });
+    await expect(page.getByText('Regression card 01', { exact: true }).first()).toBeVisible();
+    observations.results.push({name:'With a person selected, cards drag between columns on one board and on merged boards, and hidden cards keep their order',status:'pass'});
   }
   await page.getByText('Regression card 01', { exact: true }).first().click();
   const drawer = page.getByRole('dialog').first();

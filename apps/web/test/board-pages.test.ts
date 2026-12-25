@@ -47,6 +47,15 @@ test('dropping after the last loaded card asks after that anchor rather than pre
   assert.deepEqual(placementAtIndex(column, 'moving', 1), { movingCardId: 'moving', at: 'before', anchorCardId: 'middle' });
 });
 
+test('with a filter on, the top of a column means before the first visible card, and an empty view means first', () => {
+  const column = snapshot().columns[0]!;
+  assert.deepEqual(placementAtIndex(column, 'moving', 0, true), { movingCardId: 'moving', at: 'before', anchorCardId: 'first' });
+  assert.deepEqual(placementAtIndex(column, 'moving', 1, true), { movingCardId: 'moving', at: 'before', anchorCardId: 'middle' });
+  assert.deepEqual(placementAtIndex(column, 'moving', 2, true), { movingCardId: 'moving', at: 'after', anchorCardId: 'middle' });
+  assert.deepEqual(placementAtIndex({ ...column, cards: [] }, 'moving', 0, true), { movingCardId: 'moving', at: 'first' });
+  assert.deepEqual(placementAtIndex({ ...column, cards: [card('moving', 4)] }, 'moving', 0, true), { movingCardId: 'moving', at: 'first' });
+});
+
 test('Manager controls cannot promote or change self, peer Manager or Owner, while Owner can administer others', () => {
   assert.deepEqual(memberControls('manager', 'me', 'member', 'other', false).roles, ['member', 'viewer']);
   assert.equal(memberControls('manager', 'me', 'member', 'other', false).remove, true);

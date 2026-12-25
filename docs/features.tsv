@@ -44,7 +44,7 @@ CRD-05	S2	Cards	Priority and due date	Five priority values and optional date-onl
 CRD-06	S2	Cards	Assign project teammates	Assign zero/multiple active eligible project users or owner; removed identities stay labeled historical and cannot be newly assigned.	CRD-04,PRJ-05	yes
 CRD-07	S2	Cards	Drag across and within columns	Server validates neighbors and versions, changes rank/history atomically and returns canonical position; failure restores server order.	CRD-01,BRD-03	yes
 CRD-08	S2	Cards	Click tap and keyboard Move	Visible Move chooses column plus first/last/before/after via bounded placement read; equivalent outcome without dragging.	CRD-07	yes
-CRD-09	S2	Cards	Filtered movement	Explain disabled ambiguous drag while filters apply; Move uses full destination order rather than renumbering visible cards only.	CRD-08	yes
+CRD-09	S2	Cards	Filtered movement	Drag works while filters apply and places the card beside its visible neighbour without reordering hidden cards; Move uses full destination order rather than renumbering visible cards only.	CRD-08	yes
 CRD-10	S2	Cards	Concurrent edits and move conflicts	Stale field/order version returns 409 without partial side effects; preserve draft and allow deliberate refresh/reapply.	CRD-04,CRD-07	yes
 CRD-11	S2	Cards	Save pending errors and unsaved drafts	Save affects fields only; comment/upload actions are independent; retries keep command identity and closing protects unsaved work.	CRD-04	yes
 CRD-12	S6	Cards	Move undo	Undo is a new authorized versioned move; it succeeds once or explains conflict without overwriting intervening work.	CRD-07	yes

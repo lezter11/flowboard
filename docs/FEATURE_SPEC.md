@@ -66,7 +66,7 @@ Columns: stable ID, label, color, category todo/active/done, manual order and to
 
 Cards: title; priority chip; optional due/overdue cue with text; assignees/overflow; comment and finalized-image counts. A compact card does not load its entire discussion/description. Loading a column's next page must clearly disclose unseen cards; full counts are not page length. Snapshot/cursor bounds are specified in API.md.
 
-Drag within/across columns shows destination and pending state. Server owns ranks and validates latest versions and neighbors. Failed save restores canonical state and explains conflict without losing the draft. A visible Move menu supports click/tap and keyboard first/last/before/after placement, including long paginated columns. While filters hide cards, ambiguous relative drag is disabled and Move uses full canonical ordering. Priority never silently changes position.
+Drag within/across columns shows destination and pending state. Server owns ranks and validates latest versions and neighbors. Failed save restores canonical state and explains conflict without losing the draft. A visible Move menu supports click/tap and keyboard first/last/before/after placement, including long paginated columns. Drag also works while filters hide cards: the card lands next to the visible card it was dropped beside, hidden cards keep their order, a column with no visible cards takes it at the top, and dropping it back in the same visible place saves nothing (owner decision, 2026-12-25). Move uses full canonical ordering. Priority never silently changes position.
 
 ### Duplicate resolution
 

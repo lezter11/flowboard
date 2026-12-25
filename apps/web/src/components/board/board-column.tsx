@@ -202,7 +202,7 @@ export function BoardColumn(props: Props) {
                 people={people}
                 canMove={cardMovable(card)}
                 chip={props.cardChip?.(card) ?? null}
-                draggable={cardMovable(card) && !filtering && view === 'board'}
+                draggable={cardMovable(card) && view === 'board'}
                 dragging={dragId === card.id}
                 onOpen={props.onOpenCard}
                 onMove={props.onMoveCard}

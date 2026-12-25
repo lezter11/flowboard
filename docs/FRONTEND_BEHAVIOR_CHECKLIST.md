@@ -141,7 +141,7 @@ Each case has a stable FE ID, contract basis and proposed test priority. **C** =
 - [ ] **FE-MOVE-02** · P/P1 · CRD-07, UX-02 — Clicking card/menu does not accidentally start a drag; completing a drag does not also open details or activate Delete.
 - [ ] **FE-MOVE-03** · C/P1 · CRD-08, UX-02 — Click/tap and keyboard Move can reach first/last/before/after positions, including anchors outside currently loaded pages.
 - [ ] **FE-MOVE-04** · C/P0 · CRD-08 — Placement read excludes the moving card; both neighbors null means empty destination, never guessed append into a populated column.
-- [ ] **FE-MOVE-05** · C/P0 · CRD-09 — Filtering disables ambiguous drag; Move reads full canonical destination boundaries rather than reordering just visible cards.
+- [ ] **FE-MOVE-05** · C/P0 · CRD-09 — Drag works while filtering, lands beside the visible neighbour and leaves hidden cards in order; Move reads full canonical destination boundaries rather than reordering just visible cards.
 - [ ] **FE-MOVE-06** · C/P0 · CRD-10 — Destination/anchor changes after placement read: handle conflict, refresh and preserve intended placement without silently choosing another neighbor.
 - [ ] **FE-MOVE-07** · P/P1 · CRD-07, UX-02 — Escape, outside drop, pointer cancellation or interrupted gesture cleans provisional state; no stray server move or permanently stuck dragging flag.
 - [ ] **FE-MOVE-08** · P/P1 · CRD-07, UX-03 — Native board/column scrolling and touch gestures remain usable during movement; losing pointer capture does not leave a phantom card.
