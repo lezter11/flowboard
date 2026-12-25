@@ -24914,6 +24914,7 @@
             "enum": [
               "mention",
               "assigned",
+              "due",
               "system"
             ]
           },
@@ -24972,6 +24973,7 @@
                   "enum": [
                     "mention",
                     "assigned",
+                    "due",
                     "system"
                   ]
                 },
@@ -25069,6 +25071,7 @@
                 "enum": [
                   "mention",
                   "assigned",
+                  "due",
                   "system"
                 ]
               },
@@ -25117,6 +25120,7 @@
         "enum": [
           "mention",
           "assigned",
+          "due",
           "system"
         ],
         "x-zod-source": "packages/contracts/src/index.ts:notificationTypeSchema",

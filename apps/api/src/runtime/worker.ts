@@ -7,6 +7,7 @@ import { cleanupOrphanUploads } from '../adapters/images.ts';
 import { cleanupExpiredImports } from '../services/import-retention.ts';
 import { processOutboxLease } from '../adapters/notifications.ts';
 import { mailerFromEnv, type MailEnv } from '../services/mailer.ts';
+import { createDueReminders } from '../services/card-notifications.ts';
 import { purgeEndedWindows } from '../adapters/rate-limit-postgres.ts';
 import { purgeSettledOutbox } from '../services/outbox-retention.ts';
 import { cleanupExpiredHostedOAuth } from '../services/hosted-oauth-cleanup.ts';
@@ -128,6 +129,8 @@ export default {
         { name: 'pending-storage', run: () => runWithStorageDriver(storage, () => processPendingStorageDeletions(pool)) },
         // Invitation mail is sent only when the mail configuration is complete (see mailerFromEnv).
         { name: 'outbox', run: () => processOutboxLease(pool, { mailer: mailerFromEnv(env) }) },
+        // One reminder the day before and one on the day, in the workspace's morning.
+        { name: 'due-reminders', run: () => createDueReminders(pool) },
         // Settled outbox rows past the 30-day retention window (B-14, FB-AUD-11).
         { name: 'outbox-retention', run: () => purgeSettledOutbox(pool) },
         { name: 'hosted-oauth-retention', run: () => cleanupExpiredHostedOAuth(pool) },

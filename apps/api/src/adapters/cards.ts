@@ -1,6 +1,7 @@
 import { lockSelectedAssignees, validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
+import { notifyAssigned, settleUnassigned } from '../services/card-notifications.ts';
 import type pg from 'pg';
 import {
   type Card,
@@ -359,6 +360,7 @@ export async function createCard(
       [cardId, uid, board.workspace_id, board.project_id],
     );
   }
+  await notifyAssigned(client, { ...cardRow, title: trimmedTitle }, actorId, assigneeIds);
 
   // 11. Atomically increment board structure_version and snapshot_version
   await client.query(
@@ -619,6 +621,8 @@ export async function updateCard(
       const added = nextAssigneeIds.filter((id) => !oldAssigneeIds.includes(id));
       const removed = oldAssigneeIds.filter((id) => !nextAssigneeIds.includes(id));
       changes.assignees = { added, removed };
+      await settleUnassigned(client, cardId, removed);
+      await notifyAssigned(client, { ...card, title: nextTitle }, actorId, added);
     }
   } else {
     const currentAssignees = await client.query<{ user_id: string }>(

@@ -20,14 +20,15 @@ type Lane = 'all' | 'needs' | 'updates';
 const TYPE: Record<Notification['type'], { icon: string; label: string }> = {
   mention: { icon: 'at', label: 'Mention' },
   assigned: { icon: 'user-check', label: 'Assignment' },
+  due: { icon: 'calendar-clock', label: 'Due date' },
   system: { icon: 'info', label: 'Update' },
 };
 const LANES: Array<{ id: Exclude<Lane, 'all'>; label: string; hint: string }> = [
-  { id: 'needs', label: 'Needs you', hint: 'Unread mentions and assignments' },
+  { id: 'needs', label: 'Needs you', hint: 'Unread mentions, assignments and due dates' },
   { id: 'updates', label: 'Updates', hint: 'Card events you have already read' },
 ];
 
-/** Needs you = unread mentions and assignments; everything else is an update. */
+/** Needs you = unread mentions, assignments and due dates; everything else is an update. */
 const laneOf = (n: Notification): Exclude<Lane, 'all'> => (n.type !== 'system' && !n.read ? 'needs' : 'updates');
 
 export default function InboxPage() {
@@ -75,8 +76,8 @@ export default function InboxPage() {
   const empty = (
     <div className="stream-empty">
       <span className="empty-glyph" aria-hidden="true"><Icon name={needle ? 'search' : 'check-circle'} /></span>
-      <h3>{needle ? `No notifications match “${q.trim()}”` : lane === 'needs' ? 'No unread mentions or assignments loaded' : 'No notifications loaded'}</h3>
-      <p>{needle ? 'Search covers loaded titles and message text. Load more to search further.' : 'New mentions and assignments appear here.'}</p>
+      <h3>{needle ? `No notifications match “${q.trim()}”` : lane === 'needs' ? 'Nothing needs you right now' : 'No notifications loaded'}</h3>
+      <p>{needle ? 'Search covers loaded titles and message text. Load more to search further.' : 'Mentions, new assignments and due dates appear here.'}</p>
       {needle && <div className="empty-actions"><button className="btn soft" type="button" onClick={() => setQ('')}>Clear search</button></div>}
     </div>
   );
@@ -146,7 +147,7 @@ export default function InboxPage() {
             <div className="detail-empty">
               <span className="empty-glyph" aria-hidden="true"><Icon name="inbox" /></span>
               <h3>No notification selected</h3>
-              <p>New mentions and assignments appear here.</p>
+              <p>Mentions, new assignments and due dates appear here.</p>
             </div>
           )}
         </aside>
