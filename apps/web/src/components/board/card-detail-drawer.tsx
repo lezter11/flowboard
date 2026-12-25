@@ -26,6 +26,7 @@ import { ActionMenu, type MenuItem } from '@/components/ui/action-menu';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { CardDescription } from './card-description';
 import { useTickSave } from '@/lib/tick-save';
+import { branchName } from '@/lib/card-copy';
 import { CardImages } from './card-images';
 import { columnDot, priorityDot, PropertyRow, ReadOnlyProperties, UnsavedMark } from './card-properties';
 import { CardDocumentLinks } from './card-document-links';
@@ -435,7 +436,16 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
   /** Only the tick itself is on its way: nothing for the person to save or discard. */
   const tickOnly = tickPending && [...unsaved].every((field) => field === 'description');
   const structureLocked = unresolved || save.isPending || moving || duplicateLocked;
+  const copyText = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied: ${text}`, { icon: 'copy' }); }
+    catch { toast(`Your browser blocked copying. ${what}: ${text}`, { icon: 'alert' }); }
+  };
+  const cardKey = card.key;
   const menu: MenuItem[] = [
+    ...(cardKey ? [
+      { kind: 'button' as const, label: 'Copy card key', icon: 'key', onSelect: () => void copyText(cardKey, 'Card key') },
+      { kind: 'button' as const, label: 'Copy branch name', icon: 'copy', onSelect: () => void copyText(branchName(cardKey, base.title), 'Branch name') },
+    ] : []),
     ...(canResolveDuplicate && !duplicateMarked && !duplicateUnresolved ? [{ kind: 'button' as const, label: 'Mark as duplicate', icon: 'copy', disabled: markBlocked || duplicatePending,
       hint: fieldsDirty || commentDirty ? 'Save or discard your changes first' : undefined, onSelect: () => { duplicateChange.reset(); setDuplicatePickerOpen(true); } }] : []),
     ...(can(role, 'manageBoard') ? [{ kind: 'button' as const, label: 'Delete card', icon: 'trash', disabled: structureLocked, onSelect: requestDelete }] : []),

@@ -32,3 +32,9 @@
   .check-input { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .check-progress b, .check-actions { transition: none; } }
+
+/* Figma preview under a card link: loaded only after a click. */
+.document-link-row:has(.figma-preview) { flex-wrap: wrap; }
+.figma-preview { flex: 1 0 100%; min-width: 0; padding: 0 10px 10px; }
+.figma-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.figma-frame { display: block; width: 100%; height: min(420px, 60dvh); margin: 8px 0 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); }

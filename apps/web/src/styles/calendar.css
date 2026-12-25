@@ -69,3 +69,7 @@ td[data-today] .cal-day > span:first-child { background: var(--accent); color: v
   .cal-card, .cal-card.is-full, .cal-more, .cal-undated summary, .cal-undated > .btn, .cal-more-note .btn { min-height: 44px; }
 }
 @media (forced-colors: active) { .cal-dot { forced-color-adjust: none; } td[data-today] .cal-day > span:first-child { outline: 2px solid Highlight; } }
+/* Small cells keep the room for the name; the priority is still in the accessible name, the day list and the card. */
+.calendar { container-type: inline-size; }
+@container (max-width: 860px) { .cal-grid .cal-flag { display: none; } .cal-grid .cal-card { gap: 5px; padding-inline: 5px; font-size: 12px; } }
+@media (max-width: 767px) { .cal-card.is-full .card-priority { margin-left: 17px; } }
