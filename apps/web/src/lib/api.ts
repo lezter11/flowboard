@@ -411,6 +411,12 @@ export const api = {
     return request(`/api/v1/boards/${encodeURIComponent(boardId)}/cards?${params}`, { signal });
   },
 
+  /** Active cards in one project whose title or description contains the text, on the boards this person can open. */
+  async searchProjectCards(projectId: string, query: string, limit: number, signal?: AbortSignal): Promise<CardListResponse & { matchingCardCount?: number }> {
+    const params = new URLSearchParams({ query, limit: String(limit) });
+    return request(`/api/v1/projects/${encodeURIComponent(projectId)}/cards/search?${params}`, { signal });
+  },
+
   async getCardPlacement(boardId: string, columnId: string, input: PlacementInput): Promise<PlacementResponse> {
     const params = new URLSearchParams({ movingCardId: input.movingCardId, at: input.at });
     if (input.anchorCardId) params.set('anchorCardId', input.anchorCardId);

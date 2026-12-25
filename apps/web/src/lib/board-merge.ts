@@ -11,6 +11,16 @@ export interface MergedColumn extends ColumnSummary {
 
 export const normalizeName = (name: string): string => name.trim().toLowerCase();
 
+// One board: a column that did not change gives the same object back, so it is not drawn again.
+const singles = new WeakMap<ColumnSummary, { boardId: string; column: MergedColumn }>();
+function singleColumn(boardId: string, column: ColumnSummary): MergedColumn {
+  const known = singles.get(column);
+  if (known?.boardId === boardId) return known.column;
+  const made: MergedColumn = { ...column, sources: new Map([[boardId, column]]) };
+  singles.set(column, { boardId, column: made });
+  return made;
+}
+
 const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
 
 /**
@@ -21,7 +31,7 @@ const byPosition = (a: { position: number }, b: { position: number }) => a.posit
 export function mergeColumns(sources: readonly MergeSource[]): MergedColumn[] {
   if (sources.length === 1) {
     const only = sources[0]!;
-    return [...only.columns].sort(byPosition).map((c) => ({ ...c, sources: new Map([[only.id, c]]) }));
+    return [...only.columns].sort(byPosition).map((c) => singleColumn(only.id, c));
   }
   const merged = new Map<string, MergedColumn>();
   for (const source of sources) {

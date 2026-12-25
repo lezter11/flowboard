@@ -163,7 +163,7 @@ export const notificationQuerySchema = z.object({
 }).strict();
 export type NotificationQuery = z.infer<typeof notificationQuerySchema>;
 
-export const NOTIFICATION_TYPES = ['mention', 'assigned', 'system'] as const;
+export const NOTIFICATION_TYPES = ['mention', 'assigned', 'due', 'system'] as const;
 export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 

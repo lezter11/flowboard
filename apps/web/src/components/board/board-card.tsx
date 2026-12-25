@@ -1,7 +1,7 @@
 'use client';
 
 import { formatPersonName } from '@/lib/person-name';
-import type { DragEvent } from 'react';
+import { memo, type DragEvent } from 'react';
 import type { CardSummary, PersonDisplay } from '@flowboard/contracts';
 import { Icon } from '@/components/ui/icon';
 import { Avatar } from '@/components/ui/avatar';
@@ -9,7 +9,7 @@ import { dueInfo } from '@/lib/dates';
 
 export type CardStyle = 'focus' | 'glass';
 
-interface Props {
+export interface BoardCardProps {
   card: CardSummary;
   asOfDate?:string|null;
   done: boolean;
@@ -34,7 +34,7 @@ interface Props {
 const cap = (value: string) => value[0]!.toUpperCase() + value.slice(1);
 
 /** One card; markup and classes follow cardHTML() in design/flowboard-ui/board.js. */
-export function BoardCard({ card, done, view, cardStyle, people, canMove, moveLocked = false, chip = null, draggable, dragging, onOpen, onMove, onDragStart, onDragEnd, preview = false, asOfDate = null }: Props) {
+function Card({ card, done, view, cardStyle, people, canMove, moveLocked = false, chip = null, draggable, dragging, onOpen, onMove, onDragStart, onDragEnd, preview = false, asOfDate = null }: BoardCardProps) {
   const list = view === 'list';
   const glass = !list && cardStyle === 'glass';
   const due = dueInfo(card.dueDate, done,asOfDate);
@@ -114,3 +114,6 @@ export function BoardCard({ card, done, view, cardStyle, people, canMove, moveLo
     </article>
   );
 }
+
+/** Drawn again only when something it shows has changed: callers pass the same card, people and handlers while nothing did. */
+export const BoardCard = memo(Card);

@@ -188,24 +188,25 @@ export function CardImages({ cardId, boardId, role, count }: { cardId: string; b
 
   const shownCount = list.isSuccess ? images.length : count;
   if (list.isSuccess && !canUpload && images.length === 0 && uploads.length === 0) return null;
+  // Until a card has images this is one small button; files can still be dropped on it or pasted anywhere on the card.
+  const bare = images.length === 0 && uploads.length === 0 && !notice && !list.isError && !(list.isPending && count > 0);
+  const addButton = mayUpload && !unavailable && !denied && (
+    <>
+      <button className={bare ? 'detail-add' : 'btn sm'} type="button" disabled={!canUpload || room === 0} onClick={() => input.current?.click()} title={room === 0 ? 'Remove an image before adding another' : 'You can also paste an image or drop one here'}>
+        <Icon name={bare ? 'image' : 'plus'} />Add image
+      </button>
+      <input ref={input} className="sr-only" type="file" accept={ACCEPT} multiple tabIndex={-1} aria-label="Choose images to add" onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+    </>
+  );
   return (
-    <section className="detail-section" aria-labelledby="imagesHeading">
-      <div className="section-head"><h2 id="imagesHeading">Images</h2><span className="count" aria-label={`${shownCount} of ${MAX_IMAGES} images`}>{shownCount} / {MAX_IMAGES}</span></div>
-
-      {canUpload && !unavailable && (
-        <div
-          className={`dropzone image-drop${drag ? ' is-dragover' : ''}`}
-          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={onDrop}
-        >
-          <Icon name="upload" />
-          <strong>Drop images here, paste, or</strong>
-          <button className="btn sm" type="button" disabled={room === 0} onClick={() => input.current?.click()} title={room === 0 ? 'Remove an image before adding another' : undefined}>Choose images</button>
-          <span>PNG, JPEG or WebP, up to 10 per card. Large photos are shrunk and re-saved before upload, which also removes camera and location data.</span>
-          <input ref={input} className="sr-only" type="file" accept={ACCEPT} multiple tabIndex={-1} aria-label="Choose images to add" onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-        </div>
-      )}
+    <section
+      className={`detail-section card-images${bare ? ' is-bare' : ''}${drag ? ' is-dragover' : ''}`} aria-labelledby="imagesHeading"
+      onDragOver={canUpload ? (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDrag(true); } : undefined}
+      onDragLeave={canUpload ? (e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDrag(false); } : undefined}
+      onDrop={canUpload ? onDrop : undefined}
+    >
+      <div className="section-head"><h2 id="imagesHeading">Images</h2>{!bare && <span className="count" aria-label={`${shownCount} of ${MAX_IMAGES} images`}>{shownCount} / {MAX_IMAGES}</span>}{!bare && <div className="section-actions">{addButton}</div>}</div>
+      {bare && addButton}
       <p className="sr-only" role="status">{notice}</p>
       {notice && <p className="hint" aria-hidden="true"><Icon name="info" />{notice}</p>}
 
@@ -215,7 +216,8 @@ export function CardImages({ cardId, boardId, role, count }: { cardId: string; b
         </ul>
       )}
 
-      {list.isPending && <p className="hint" role="status">Loading images…</p>}
+      {uploads.length > 0 && <p className="hint">Photos are made smaller before they are added, and location details are removed.</p>}
+      {list.isPending && count > 0 && <><p className="sr-only" role="status">Loading images…</p><div className="image-grid loading-block" aria-hidden="true">{Array.from({ length: Math.min(count, 3) }, (_, at) => <i key={at} className="bone is-image" />)}</div></>}
       {list.isError && <p className="hint" role="alert"><Icon name="alert" />{unavailable ? 'Image uploads are not available right now.' : describeError(list.error)} {!unavailable && <button className="btn sm" type="button" onClick={() => void list.refetch()}>Try again</button>}</p>}
       {images.length > 0 && (
         <ul className="image-grid" aria-label="Card images">
@@ -251,7 +253,7 @@ function UploadRow({ item, onCancel, onRetry,canRetry }: { canRetry:boolean;item
           <div className="upload-progress"><span className="progress-track" role="progressbar" aria-label={`Uploading ${item.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.progress * 100)}><i style={{ transform: `scaleX(${Math.max(0.02, item.progress)})` }} /></span><span>{Math.round(item.progress * 100)}%</span></div>
         )}
       </div>
-      {failed && item.retryable && <button className="btn sm" type="button" disabled={!canRetry} onClick={onRetry}>{item.needsConfirmation?'Try again':'Try again'}</button>}
+      {failed && item.retryable && <button className="btn sm" type="button" disabled={!canRetry} onClick={onRetry}>Try again</button>}
       <button className="btn sm" type="button" onClick={onCancel} disabled={!item.canCancel} aria-label={failed ? `Dismiss ${item.name}` : `Cancel adding ${item.name}`}>{failed ? 'Dismiss' : 'Cancel'}</button>
     </li>
   );

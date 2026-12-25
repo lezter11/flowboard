@@ -60,27 +60,27 @@ try {
   }
 
   const owner = await open('owner', 320);
-  const section = owner.drawer.getByRole('region', { name: 'Documents' });
+  const section = owner.drawer.getByRole('region', { name: 'Links' });
   const add = section.getByRole('button', { name: 'Add link' });
   await expect(add).toBeVisible({ timeout: 15000 });
-  await expect(owner.drawer.getByRole('button', { name: 'Choose images', exact: true })).toBeVisible();
+  await expect(owner.drawer.getByRole('button', { name: 'Add image', exact: true })).toBeVisible();
   const trigger = owner.drawer.getByRole('button', { name: 'Assign', exact: true });
   await trigger.click();
   await expect(owner.drawer.getByRole('searchbox', { name: 'Search people by name' })).toBeFocused();
   await owner.drawer.getByRole('searchbox', { name: 'Search people by name' }).press('Escape');
   await expect(trigger).toBeFocused();
   await add.click();
-  const name = section.getByLabel('Document name');
-  await expect(name).toBeFocused();
-  await name.press('Escape');
-  await expect(name).toHaveCount(0);
+  const name = section.getByLabel('Name', { exact: true });
+  const url = section.getByLabel('Link', { exact: true });
+  await expect(url).toBeFocused();
+  await url.press('Escape');
+  await expect(url).toHaveCount(0);
   await expect(add).toBeFocused();
   await add.click();
-  const url = section.getByLabel('Google Drive link');
   await name.fill('Quarterly checklist');
-  await url.fill('https://drive.google.com.example.invalid/file/d/check/view');
+  await url.fill('https://user@drive.google.com/file/d/check/view');
   await section.getByRole('button', { name: 'Add to card' }).click();
-  await expect(section.getByRole('alert')).toContainText('Google Drive');
+  await expect(section.getByRole('alert')).toContainText('https://');
   await expect(section.getByRole('list')).toHaveCount(0);
   const sheetUrl = 'https://docs.google.com/spreadsheets/d/synthetic_sheet/edit?usp=sharing#gid=0';
   await url.fill(sheetUrl);
@@ -118,7 +118,7 @@ try {
   proof.push('320 px editor with real API and PostgreSQL: safe input, save/reload, explicit open without opener/referrer, assignment picker and images');
 
   const viewer = await open('viewer', 1024);
-  const readOnly = viewer.drawer.getByRole('region', { name: 'Documents' });
+  const readOnly = viewer.drawer.getByRole('region', { name: 'Links' });
   await expect(readOnly.getByRole('link', { name: /Quarterly checklist/ })).toBeVisible();
   await expect(readOnly.getByRole('button')).toHaveCount(0);
   proof.push('1024 px viewer with actual grant can see saved link and has no controls');
@@ -130,8 +130,8 @@ try {
   await expect(section.getByRole('link')).toHaveCount(0);
   const emptied = await open('viewer', 1024);
   await expect(emptied.drawer.getByRole('textbox', { name: 'Card title' })).toBeVisible();
-  await expect(emptied.drawer.getByRole('region', { name: 'Documents' })).toHaveCount(0);
-  proof.push('Removal persists after reload and empty Documents is hidden for a viewer');
+  await expect(emptied.drawer.getByRole('region', { name: 'Links' })).toHaveCount(0);
+  proof.push('Removal persists after reload and empty Links is hidden for a viewer');
   assert.deepEqual(errors, []);
   assert.equal(nativeUploadRequests, 0);
   await fs.writeFile(evidence, JSON.stringify({ browser: 'Chrome', assertions: proof, runtime: 'Static export with live local Hono API, synthetic sessions and disposable PostgreSQL', unauthorizedExternalRequests: 0, nativeUploadRequests, errors }, null, 2) + '\n');

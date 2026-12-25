@@ -1,0 +1,18 @@
+/* Dragging cards. The line sits in the gap between cards and takes no room, so nothing shifts while a card is carried over a column. */
+.column-card, .column-cards { position: relative; }
+.drop-line { position: absolute; top: -6px; left: 2px; right: 2px; z-index: 2; height: 3px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); pointer-events: none; }
+.column-card:first-child > .drop-line { top: -2px; }
+.drop-line.is-last { top: auto; bottom: -5px; }
+
+/* Press and hold on a touch screen. While a finger rests, no text is selected and no callout opens; the card gives slightly to say it is listening. */
+@media (pointer: coarse) { .board:not(.is-list) .card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
+.card[data-touch-drag="active"] { opacity: 0.4; }
+.board[data-touch-dragging] { scroll-snap-type: none; }
+.board[data-touch-dragging] .column-body { overscroll-behavior: contain; }
+.board .card.touch-ghost {
+  position: fixed; z-index: 120; margin: 0; pointer-events: none; opacity: 0.96;
+  border-color: var(--accent-line); box-shadow: var(--shadow-lg); transition: none; will-change: transform;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .board:not(.is-list) .card[data-touch-drag="pending"] { transform: scale(0.975); transition: transform 260ms ease 120ms; }
+}
