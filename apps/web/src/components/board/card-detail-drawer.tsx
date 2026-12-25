@@ -32,6 +32,9 @@ import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ChooseOriginalDialog } from './duplicate-card-dialogs';
 import { useToast } from '@/components/ui/toasts';
 
+/** How long the drawer takes to slide out; the same as its transition in detail.css. */
+const DRAWER_SLIDE_MS = 260;
+
 interface Props {
   cardId: string;
   expectedBoardId: string;
@@ -88,7 +91,7 @@ export function CardDetailDrawer(props: Props) {
     window.clearTimeout(closeTimer.current);
     commentSession.close();
     setOpen(false);
-    closeTimer.current = window.setTimeout(onClose, 200);
+    closeTimer.current = window.setTimeout(onClose, DRAWER_SLIDE_MS);
   }, [commentSession, onClose]);
   const requestClose = useCallback(() => { if (hasUnsavedFields() || commentSession.hasUnsaved()) setConfirm('discard'); else finishClose(); }, [finishClose, commentSession, hasUnsavedFields]);
 
@@ -287,6 +290,8 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
 
   const [assigneeFailure, setAssigneeFailure] = useState<{ ids: string[]; error: unknown } | null>(null);
   const [saveFailure, setSaveFailure] = useState<unknown>(null);
+  // The open drawer already says “All changes saved”, so a toast would only repeat it.
+  const footerSaysSaved = () => !!document.querySelector('#cardDrawer.is-open') && !session.hasUnsaved();
   const save = useMutation({
     // Status movement is deliberately a separate operation; a field save never performs a hidden move.
     mutationFn: async (override?: string[]) => {
@@ -295,7 +300,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       session.intent({fieldInput:input});
       return session.fields.run(input,(original,key)=>api.updateCard(card.id,original,key));
     },
-    onSuccess: (res) => {session.fieldsSaved(res.data.version, res.data.documentLinks);setError('');setSaveFailure(null);setAssigneeFailure(null);toast('Card fields saved',{icon:'check'});onSaved();},
+    onSuccess: (res) => {session.fieldsSaved(res.data.version, res.data.documentLinks);setError('');setSaveFailure(null);setAssigneeFailure(null);if (!footerSaysSaved()) toast('Card saved',{icon:'check'});onSaved();},
     onError: (err) => {
       if(!session.fields.unresolved())session.intent({fieldInput:null});
       const refused = err instanceof ApiError ? ineligibleFromFailure(err) : null;
@@ -320,10 +325,10 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       session.intent({ moveInput: input });
       return session.move.run(input, (original, key) => api.moveCard(card.id, original, key));
     },
-    onSuccess: (res) => { session.moved(res.data.version); toast('Card status moved', { icon: 'move' }); onSaved(); },
+    onSuccess: (res) => { session.moved(res.data.version); toast('Card moved', { icon: 'move' }); onSaved(); },
     onError: (error) => {
       session.moveFailed();
-      toast(session.move.unresolved() ? 'Check the card to retry the status move.' : describeError(error), { icon: 'alert' });
+      toast(session.move.unresolved() ? 'We could not confirm the move. Open the card to try again.' : describeError(error), { icon: 'alert' });
       onSaved();
     },
   });
@@ -428,12 +433,12 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
               onClick={() => { duplicateChange.reset(); setDuplicatePickerOpen(true); }}>
               <Icon name="copy" />Mark as duplicate
             </button>
-            {(fieldsDirty || commentDirty) && <p className="hint">Finish your draft before marking this card.</p>}
+            {(fieldsDirty || commentDirty) && <p className="hint">Save or discard your changes first.</p>}
           </div>
         )}
         {!duplicatePickerOpen && duplicateUnresolved && <div className="field-note" role="status">
           The duplicate change may have been saved. {canResolveDuplicate && <button className="btn sm" type="button" disabled={duplicatePending}
-            onClick={() => changeDuplicate(undefined)}>Retry original request</button>}
+            onClick={() => changeDuplicate(undefined)}>Try again</button>}
         </div>}
         {!duplicatePickerOpen && duplicateChange.error != null && <ErrorNote error={duplicateChange.error} />}
         {duplicatePickerOpen && <ChooseOriginalDialog actorId={actorId} boardId={card.boardId} cardId={card.id}
@@ -447,7 +452,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
               {!columns.some((c)=>c.id===status)&&<option value={status} disabled>Unavailable column</option>}{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             {moving && <p className="field-help" role="status">Moving card…</p>}
-            {session.move.unresolved() && !moving && !duplicateMarked && !duplicateLocked && can(role, 'move') && <button className="btn sm" type="button" onClick={() => statusMove.mutate(status)}>Retry status move</button>}
+            {session.move.unresolved() && !moving && !duplicateMarked && !duplicateLocked && can(role, 'move') && <button className="btn sm" type="button" onClick={() => statusMove.mutate(status)}>Try the move again</button>}
             {statusMove.error&&<ErrorNote error={statusMove.error} focusOnMount />}
           </div>
           <div className="field">
@@ -534,7 +539,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
               {editable && draft.dueDate && <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => set('dueDate', '')}><Icon name="x" className="icon-sm" /></button>}
             </div>
             <span className={`due-flag${due?.state === 'overdue' ? '' : ' ok'}`}>
-              {!draft.dueDate ? 'No due date' : due?.state === 'overdue' ? due.detail ?? 'Overdue' : due?.state === 'done' ? 'Completed column · date kept for history' : 'Calendar date only · no time zone'}
+              {!draft.dueDate ? 'No due date' : due?.state === 'overdue' ? due.detail ?? 'Overdue' : due?.state === 'done' ? 'Done' : ''}
             </span>
           </div>
         </div>
@@ -579,10 +584,10 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       <footer className="drawer-foot">
         {!duplicateMarked && (editable || can(role, 'move')) ? (
           <>
-            <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`} role="status" aria-live="polite"><span className="dot" /> {session.fields.unresolved() && !save.isPending ? 'Original field save needs retry' : saveBarText({ saving: save.isPending, failed: save.isError && fieldsDirty, dirty:fieldsDirty, reason: save.isError ? describeFailure(save.error, noteCtx).title : undefined })}</span>
+            <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`} role="status" aria-live="polite"><span className="dot" /> {session.fields.unresolved() && !save.isPending ? 'Not sure this saved' : saveBarText({ saving: save.isPending, failed: save.isError && fieldsDirty, dirty:fieldsDirty, reason: save.isError ? describeFailure(save.error, noteCtx).title : undefined })}</span>
             <div className="foot-actions">
               <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving||duplicateLocked} onClick={() => {session.discard();setError('');setSaveFailure(null);}}>Discard</button>
-              <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Retry original field save' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
+              <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Try again' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
             </div>
           </>
         ) : (

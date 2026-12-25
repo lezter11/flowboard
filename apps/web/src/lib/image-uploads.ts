@@ -80,7 +80,7 @@ export function createUploadStore(deps: UploadDeps) {
       if(entry.removed||isAbort(error)){if(entry.uploadId)void deps.cancel(entry.uploadId).catch(()=>undefined);if(!entry.removed)drop(entry);return;}
       const described=deps.describe(error);const needsConfirmation=entry.stage==='finalize'&&entry.finalize.unresolved();
       // Unknown create/content/finalize replies may follow commit. Keep the immutable prepared bytes, upload id and keys.
-      patch(entry,{status:'failed',error:needsConfirmation?`${described.message} Finalization may have completed. Retry its original confirmation.`:described.message,retryable:needsConfirmation||described.retryable,canCancel:!needsConfirmation,needsConfirmation});
+      patch(entry,{status:'failed',error:needsConfirmation?`${described.message} The image may already be saved. Try again to check.`:described.message,retryable:needsConfirmation||described.retryable,canCancel:!needsConfirmation,needsConfirmation});
     }
   }
 

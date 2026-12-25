@@ -1,0 +1,46 @@
+/* The board keeps its place: buttons and notes hold their space instead of appearing and pushing cards. */
+.board-app .clear-filters[data-idle], .board-busy[data-idle] { visibility: hidden; }
+.board-app .board-status { min-height: 24px; }
+.board-busy { flex: none; color: var(--muted); font-size: 12px; line-height: 1.2; }
+/* Most saves finish before this shows, so quick ones do not flicker. */
+.board-busy:not([data-idle]) { animation: steady-in 120ms ease 250ms both; }
+.board .card-move[aria-disabled="true"] { cursor: default; opacity: 0.45; transition-delay: 250ms; }
+.board .card-move[aria-disabled="true"]:hover { background: transparent; color: var(--muted); }
+.board .card-move[aria-disabled="true"] .icon { transform: none; }
+@keyframes steady-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Empty columns: one quiet drop area holding the only add action. */
+.board-app .column-head { min-height: 38px; }
+.board-app .board.is-list .column-head { min-height: 34px; }
+.board-app .column-empty { position: relative; min-height: 76px; color: var(--muted); }
+.board-app .column-empty.no-match { gap: 2px; }
+.board-app .column-empty-add {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px;
+  border-radius: inherit; color: var(--muted); font-size: 12.5px; font-weight: 560;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.board-app .column-empty-add .icon { width: 14px; height: 14px; margin: 0; opacity: 1; }
+.board-app .column-empty-add:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--ink); }
+.board-app .column-empty-action { min-height: 28px; padding: 4px 9px; border-radius: 7px; color: var(--ink-soft); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.board-app .column-empty-action:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--ink); }
+.board-app .column-empty-action:disabled { opacity: 0.45; cursor: not-allowed; }
+.board-app .column-empty.is-over { border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); }
+.board-app .column-empty.is-over > * { visibility: hidden; }
+
+/* Nothing matches anywhere: one message over the board. It takes no height, so nothing moves. */
+.board-no-match { position: relative; z-index: 5; flex: none; height: 0; margin-bottom: -8px; pointer-events: none; }
+.board-no-match > div {
+  position: absolute; top: 132px; left: 50%; transform: translateX(-50%); pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px);
+  padding: 16px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-md);
+  font-size: 14px; text-align: center;
+}
+@media (pointer: coarse) { .board-app .column-empty-action, .board-no-match .btn { min-height: 44px; padding-inline: 14px; } }
+@media (prefers-reduced-motion: reduce) { .board-busy:not([data-idle]) { animation-duration: 1ms; } }
+.board-app .board.is-list .column-empty:not(.is-over) { border-color: transparent; }
+
+/* Narrow columns: the date gets its own line, so Move always stays at the top right instead of dropping below. */
+@container (max-width: 290px) {
+  .board-app .board:not(.is-list) .card-head { row-gap: 2px; }
+  .board-app .board:not(.is-list) .card-head > .due { order: 1; flex-basis: 100%; }
+}

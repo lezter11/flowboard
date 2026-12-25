@@ -28,9 +28,9 @@ export function BoardLifecycleDialog({ board, open, onClose, onChanged, projectA
     <div className="dialog-body">
       <p id="boardLifecycleCopy">{archive ? 'This board becomes read-only. Cards, comments, images and history remain. Deleted cards keep their existing 24-hour restore deadline.' : 'People with current access can work on this board again. Deleted cards keep their existing restore deadline.'}</p>
       {projectArchived && <p role="status">Reopen the project before changing its boards.</p>}
-      {command.current.unresolved() && !busy && <p role="status">The earlier request may have finished. Retry that original request to confirm its outcome.</p>}
+      {command.current.unresolved() && !busy && <p role="status">This may already be done. Try again to check.</p>}
       {error != null && <ErrorNote error={error} focusOnMount />}
     </div>
-    <footer className="dialog-foot"><button className="btn" type="button" data-autofocus disabled={busy} onClick={onClose}>Cancel</button><button className={`btn ${archive ? 'danger' : 'primary'}`} type="button" disabled={busy || projectArchived} onClick={() => void submit()}>{busy ? 'Working…' : command.current.unresolved() ? 'Retry original request' : archive ? 'Archive board' : 'Reopen board'}</button></footer>
+    <footer className="dialog-foot"><button className="btn" type="button" data-autofocus disabled={busy} onClick={onClose}>Cancel</button><button className={`btn ${archive ? 'danger' : 'primary'}`} type="button" disabled={busy || projectArchived} onClick={() => void submit()}>{busy ? 'Working…' : command.current.unresolved() ? 'Try again' : archive ? 'Archive board' : 'Reopen board'}</button></footer>
   </DialogLayer>;
 }

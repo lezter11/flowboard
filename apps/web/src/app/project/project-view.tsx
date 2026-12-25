@@ -86,7 +86,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <div className="project-overview-copy">
             <p className="project-path"><Link href="/projects">Projects</Link><span aria-hidden="true">/</span><span>{p.name}</span></p>
             <h1 id="projectTitle">{p.name}</h1>
-            <p className="project-overview-description">{p.description || 'No description added.'}</p>
+            <p className="project-overview-description">{p.description}</p>
           </div>
         </div>
       </div>
@@ -131,7 +131,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                     <span className="ph-board-empty-icon" aria-hidden="true"><Icon name="board" /></span>
                     <div>
                       <h3>{includeArchived ? 'No archived boards available' : canCreate ? 'No active boards in this project' : 'No boards available'}</h3>
-                      <p>{includeArchived ? 'Archived boards you are permitted to manage appear here for reopening.' : canCreate ? 'A project can exist before its first board. Create the first team board to start separating work and access.' : 'You have no board grants for this project, or the project has no boards. Boards without a grant stay hidden from this list.'}</p>
+                      <p>{includeArchived ? 'Archived boards appear here so you can reopen them.' : canCreate ? 'Create the first board to start adding cards.' : 'Either there are no boards yet, or nobody has given you access to one. Ask the project Owner.'}</p>
                       {canCreate && !includeArchived && <button className="btn primary" type="button" onClick={() => setCreating(true)}>Create first board</button>}
                     </div>
                   </div>
@@ -149,7 +149,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                               <span className="ph-board-pill">{s?.total ?? '—'} {s?.total === 1 ? 'card' : 'cards'}</span>
                               <span className="ph-board-pill">{s?.open ?? '—'} open</span>
                             </div>
-                            <p>{b.description || 'No description added.'}</p>
+                            {b.description && <p>{b.description}</p>}
                             <div className="ph-board-progress">{s ? <><span className="ph-board-progress-bar" role="img" aria-label={`${s.done} of ${s.total} cards completed`}><i style={{ width: `${s.percent}%` }} /></span><span>{s.total ? `${s.percent}% complete` : 'No cards yet'}</span></> : <span>{stats.isPending ? 'Loading counts…' : 'Counts unavailable'}</span>}</div>
                           </div>
                           <div className="ph-board-side">
@@ -163,13 +163,13 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 )}
               </div>
               <div className="project-boards-foot">
-                <span>{p.isArchived ? 'Archived projects are read-only until the Owner reopens them.' : can(role, 'manageBoard') ? 'Owner access covers every board. Everyone else needs a grant per board.' : 'Only boards you can open appear here. Project membership alone does not reveal a board.'}</span>
+                <span>{p.isArchived ? 'Archived projects are read-only until the Owner reopens them.' : can(role, 'manageBoard') ? 'The Owner can open every board. Everyone else is given access board by board.' : 'Only boards you can open appear here. The project Owner can give you access to more.'}</span>
               </div>
             </section>
             <ProjectOverviewSection projectId={projectId} canManage={can(role, 'manageBoard')} isMember={role === 'member'} boardsExist={allBoards.some((board) => !board.isArchived)} part="details" />
           </div>
 
-          <p className="access-hint"><Icon name="lock" /><span>Project access is not board access: a non-owner also needs a grant for each board, and hidden boards never show in names, tabs, counts or work lists.</span></p>
+          <p className="access-hint"><Icon name="lock" /><span>People see only the boards they have been given access to.</span></p>
         </div>
       </section>
 

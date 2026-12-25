@@ -51,7 +51,7 @@ const releases: readonly Release[] = [
       },
       {
         title: 'Create cards from Claude',
-        instructions: 'Open Settings → Connections and follow the steps to connect Claude. In Claude, name the target board and column and give the card a title. Add the priority, due date, assignee, or description when needed.',
+        instructions: 'Open Settings → Connections and follow the steps to connect Claude. In Claude, name the target board and column and give the card a title. Add a priority, due date, or description when needed. Claude cannot assign people yet: open the card in Flowboard to choose an assignee.',
       },
       {
         title: 'Images, comments, and activity',

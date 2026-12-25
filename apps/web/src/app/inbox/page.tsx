@@ -76,8 +76,8 @@ export default function InboxPage() {
   const empty = (
     <div className="stream-empty">
       <span className="empty-glyph" aria-hidden="true"><Icon name={needle ? 'search' : 'check-circle'} /></span>
-      <h3>{needle ? `No notifications match “${q.trim()}”` : lane === 'needs' ? 'Nothing needs you right now' : 'No notifications loaded'}</h3>
-      <p>{needle ? 'Search covers loaded titles and message text. Load more to search further.' : 'Mentions, new assignments and due dates appear here.'}</p>
+      <h3>{needle ? `No notifications match “${q.trim()}”` : lane === 'needs' ? 'Nothing needs you right now' : 'No notifications yet'}</h3>
+      <p>{needle ? 'Search looks at the notifications shown here. Load more to look further back.' : 'Mentions, new assignments and due dates appear here.'}</p>
       {needle && <div className="empty-actions"><button className="btn soft" type="button" onClick={() => setQ('')}>Clear search</button></div>}
     </div>
   );
@@ -88,7 +88,7 @@ export default function InboxPage() {
       <div className="page-head inbox-head">
         <div className="page-head-copy">
           <h1>Inbox</h1>
-          <p className="page-sub"><span>{feed.isPending ? 'Loading notifications…' : unread ? `${unread} unread in ${items.length} loaded` : `${items.length} loaded · none unread in this page set`}</span></p>
+          <p className="page-sub"><span>{feed.isPending ? 'Loading notifications…' : unread ? `${unread} unread` : `Nothing unread here`}</span></p>
         </div>
         <div className="page-actions">
           <button className="btn" type="button" disabled={unread === 0 || markAll.isPending} onClick={() => markAll.mutate()}><Icon name="check-circle" />Mark all read</button>
@@ -103,7 +103,7 @@ export default function InboxPage() {
         </div>
         <label className="inbox-search" htmlFor="inboxSearch">
           <Icon name="search" />
-          <input id="inboxSearch" type="search" autoComplete="off" placeholder="Search loaded notifications" aria-label="Search loaded notifications" value={q} onChange={(event) => setQ(event.target.value)} />
+          <input id="inboxSearch" type="search" autoComplete="off" placeholder="Search notifications" aria-label="Search notifications" value={q} onChange={(event) => setQ(event.target.value)} />
         </label>
       </div>
 
