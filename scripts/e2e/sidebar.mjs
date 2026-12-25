@@ -37,11 +37,14 @@ export async function sidebarFlow({ page, expect, fixture, base }) {
   await rail.getByRole('link', { name: 'Trash', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/trash\\?project=${fixture.project.id}`));
 
-  // Search asks whichever palette is listening to open.
-  await page.evaluate(() => { window.__searches = 0; window.addEventListener('flowboard:open-search', () => { window.__searches += 1; }); });
-  await rail.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.__searches)).toBe(1);
+  // The Search row opens the same palette as Cmd or Ctrl K, and gives focus back.
+  const search = rail.getByRole('button', { name: 'Search', exact: true });
+  const palette = page.getByRole('dialog', { name: 'Search Flowboard', exact: true });
+  await search.click();
+  await expect(palette).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  await expect(search).toBeFocused();
 
   // One-letter keys can be turned off.
   await page.goto(`${base}/settings?tab=appearance`, { waitUntil: 'networkidle' });

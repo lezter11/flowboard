@@ -104,3 +104,6 @@
 .shortcut-pref small { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .shortcut-pref kbd { padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); color: var(--ink); font: 500 12px/1.4 var(--font-mono); }
 @media (pointer: coarse) { .shortcut-pref input { width: 24px; height: 24px; } }
+
+/* Comments and Activity in the card drawer */
+.discussion-tabs { width: min(280px, 100%); margin-bottom: 12px; }
