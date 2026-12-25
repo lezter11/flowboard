@@ -149,7 +149,7 @@ function AcceptScreen() {
 
   const view = (() => {
     if (outcome.kind === 'accepted') return { status: 'accepted', title: acceptedCopy(outcome.role).title, copy: acceptedCopy(outcome.role).lead };
-    if (outcome.kind === 'expired') return { status: 'expired', title: 'This invitation expired.', copy: 'Invitation links have a fixed server deadline. Ask an Owner or Manager to send a new invitation if you still need access.' };
+    if (outcome.kind === 'expired') return { status: 'expired', title: 'This invitation expired.', copy: 'Invitation links stop working after a while. Ask the person who invited you to send a new one.' };
     if (outcome.kind === 'mismatch') return { status: 'mismatch', title: 'This invitation is for a different account.', copy: 'You are signed in with a different email than the one that was invited. Switch accounts and we will bring you straight back to this invitation.' };
     if (outcome.kind === 'readonly') return { status: 'invalid', title: 'This project is archived.', copy: 'Archived projects are read-only, so no new members can join.' };
     if (outcome.kind === 'invalid' || hasToken === false) return { status: 'invalid', title: 'This invitation link is not valid.', copy: 'The link may be incomplete, already used, or replaced by a newer invitation. Ask an Owner or Manager for a new one.' };
@@ -183,7 +183,6 @@ function AcceptScreen() {
               </div>
               <div className="invite-body">
                 {outcome.kind === 'accepted' && <div className="auth-note success invite-state-note"><Icon name="info" /><span><strong>{acceptedCopy(outcome.role).noteTitle}</strong> {acceptedCopy(outcome.role).note}</span></div>}
-                {outcome.kind === 'expired' && <div className="auth-note warn invite-state-note"><Icon name="clock" /><span><strong>Expired on the server clock</strong> The browser cannot extend or refresh the deadline.</span></div>}
                 {outcome.kind === 'mismatch' && signedInAs && <div className="invite-who"><Icon name="users" /><span>{signedInAs}</span></div>}
                 {outcome.kind === 'mismatch' && <div className="auth-note warn invite-state-note"><Icon name="clock" /><span><strong>Why this happened</strong> An invitation can only be accepted by the email it was sent to. Nothing was changed on either account.</span></div>}
                 {outcome.kind === 'mismatch' && (
@@ -192,7 +191,7 @@ function AcceptScreen() {
                     <Link className="btn" href="/projects">Not now</Link>
                   </div>
                 )}
-                {(outcome.kind === 'invalid' || hasToken === false) && <div className="auth-note danger invite-state-note"><Icon name="x-circle" /><span><strong>No invitation preview</strong> For privacy, an invalid token does not reveal whether a project exists or who was invited.</span></div>}
+                {(outcome.kind === 'invalid' || hasToken === false) && <div className="auth-note danger invite-state-note"><Icon name="x-circle" /><span><strong>Nothing was changed.</strong> To keep projects private, we cannot say which project this link was for.</span></div>}
                 {outcome.kind === 'error' && <div className="auth-note danger invite-state-note" role="alert"><Icon name="x-circle" /><span><strong>Could not accept</strong> {outcome.message}</span></div>}
 
                 {view.status === 'valid' && (
@@ -217,7 +216,7 @@ function AcceptScreen() {
                     <Link className="btn primary" href="/signin"><Icon name="arrow-left" /> Back to sign in</Link>
                   </div>
                 )}
-                <div className="invite-privacy"><Icon name="lock" /><span>{outcome.kind === 'accepted' ? acceptedCopy(outcome.role).footer : 'Before you accept, this page shows nothing about the project. Member lists, card content and the project description stay private until the grant exists.'}</span></div>
+                <div className="invite-privacy"><Icon name="lock" /><span>{outcome.kind === 'accepted' ? acceptedCopy(outcome.role).footer : 'Before you accept, this page shows nothing about the project. You will see it once you have joined.'}</span></div>
               </div>
             </article>
           </div>

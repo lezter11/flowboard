@@ -5,6 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startSyntheticApi } from './server.mjs';
+import { boardSteadyFlow } from './board-steady.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = process.env.FLOWBOARD_BROWSER_REPORT_DIR ?? path.join(root, 'artifacts/browser');
@@ -65,6 +66,8 @@ try {
     observations.results.push({name:'Server title search reaches a card beyond the initial page',status:'pass'});
     await page.getByRole('button',{name:'Clear search',exact:true}).click();
     await expect(page.getByText('Regression card 01',{exact:true})).toBeVisible();
+    await boardSteadyFlow({ page, expect, fixture });
+    observations.results.push({name:'The board keeps its place while filters load, Move waits, and Clear filters works where nothing matches',status:'pass'});
     let creates=0;
     const recordCreate=r=>{if(r.method()==='POST' && new URL(r.url()).pathname===cardsPath)creates++;};page.on('request',recordCreate);
     const originalColumn=page.locator(`[data-column-id="${fixture.columns[0].id}"]`);
@@ -257,7 +260,7 @@ try {
     await drawer.getByRole('combobox', { name: 'Write a comment', exact: true }).fill(text);
     await drawer.getByRole('button', { name: 'Post comment', exact: true }).click();
     const replayResponse = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === commentPath);
-    await drawer.getByRole('button', { name: 'Retry original request', exact: true }).click({ timeout: 15_000 });
+    await drawer.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 15_000 });
     assert.equal((await replayResponse).status(), 201);
     await expect(drawer.getByRole('button', { name: 'Post comment', exact: true })).toBeVisible();
     await expect(drawer.getByText(text, { exact: true })).toBeVisible({ timeout: 15_000 });

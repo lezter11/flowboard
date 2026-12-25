@@ -164,7 +164,7 @@ try {
   failedComment.release(true);
   await openCard();
   await expect(composer).toHaveValue('Retry this comment after a failed response');
-  await drawer.getByRole('button', { name: 'Retry original request' }).click();
+  await drawer.getByRole('button', { name: 'Try again' }).click();
   await expect(drawer.getByText('Retry this comment after a failed response', { exact: true })).toBeVisible();
   await expect(composer).toHaveValue('');
   proof.push('Failed background comment restores its text on reopen and can retry the original operation');

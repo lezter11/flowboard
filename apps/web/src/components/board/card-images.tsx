@@ -251,7 +251,7 @@ function UploadRow({ item, onCancel, onRetry,canRetry }: { canRetry:boolean;item
           <div className="upload-progress"><span className="progress-track" role="progressbar" aria-label={`Uploading ${item.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.progress * 100)}><i style={{ transform: `scaleX(${Math.max(0.02, item.progress)})` }} /></span><span>{Math.round(item.progress * 100)}%</span></div>
         )}
       </div>
-      {failed && item.retryable && <button className="btn sm" type="button" disabled={!canRetry} onClick={onRetry}>{item.needsConfirmation?'Retry original confirmation':'Try again'}</button>}
+      {failed && item.retryable && <button className="btn sm" type="button" disabled={!canRetry} onClick={onRetry}>{item.needsConfirmation?'Try again':'Try again'}</button>}
       <button className="btn sm" type="button" onClick={onCancel} disabled={!item.canCancel} aria-label={failed ? `Dismiss ${item.name}` : `Cancel adding ${item.name}`}>{failed ? 'Dismiss' : 'Cancel'}</button>
     </li>
   );

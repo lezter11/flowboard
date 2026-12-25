@@ -62,16 +62,16 @@ function MoveDialogBody({ card, boardId, columns, busy, onClose, onConfirm }: Om
         <option value="first">First in column</option><option value="last">Last in column</option><option value="before">Before a card</option><option value="after">After a card</option>
       </select></div>
       {needsAnchor && <div className="dialog-field">
-        <label htmlFor="moveReference">Reference card</label><select className="control" id="moveReference" value={anchor} disabled={busy || !!unavailable} onChange={(event) => { setAnchor(event.target.value); setError(null); }}><option value="">Choose a reference card</option>{cards.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.key ? `${candidate.key} · ` : ''}{candidate.title}</option>)}</select>
-        <p className="hint" role="status">{references.isPending ? 'Loading reference cards…' : `${cards.length} reference cards loaded${references.hasNextPage ? ' · More available' : ''}. This list ignores board filters.`}</p>
-        {references.isError && <ErrorNote text={stale ? 'The destination changed. Reload references; your move choices are kept.' : describeError(references.error)} />}
-        {stale ? <button className="btn sm" type="button" disabled={busy} onClick={() => { setAnchor(''); void queryClient.resetQueries({ queryKey: key, exact: true }); }}>Reload reference cards</button>
-          : references.hasNextPage && <button className="btn sm" type="button" disabled={busy || references.isFetching} onClick={() => void references.fetchNextPage()}>{references.isFetchingNextPage ? 'Loading references…' : 'Load more reference cards'}</button>}
-        {references.isError && !stale && !unavailable && <button className="btn sm" type="button" disabled={busy || references.isFetching} onClick={() => void (references.isFetchNextPageError ? references.fetchNextPage() : references.refetch())}>Retry reference cards</button>}
+        <label htmlFor="moveReference">Which card?</label><select className="control" id="moveReference" value={anchor} disabled={busy || !!unavailable} onChange={(event) => { setAnchor(event.target.value); setError(null); }}><option value="">Choose a card</option>{cards.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.key ? `${candidate.key} · ` : ''}{candidate.title}</option>)}</select>
+        <p className="hint" role="status">{references.isPending ? 'Loading cards…' : `This list shows every card in the column, even ones your filters hide.${references.hasNextPage ? ' Load more to see the rest.' : ''}`}</p>
+        {references.isError && <ErrorNote text={stale ? 'The column changed. Reload the cards; your choices are kept.' : describeError(references.error)} />}
+        {stale ? <button className="btn sm" type="button" disabled={busy} onClick={() => { setAnchor(''); void queryClient.resetQueries({ queryKey: key, exact: true }); }}>Reload cards</button>
+          : references.hasNextPage && <button className="btn sm" type="button" disabled={busy || references.isFetching} onClick={() => void references.fetchNextPage()}>{references.isFetchingNextPage ? 'Loading…' : 'Load more cards'}</button>}
+        {references.isError && !stale && !unavailable && <button className="btn sm" type="button" disabled={busy || references.isFetching} onClick={() => void (references.isFetchNextPageError ? references.fetchNextPage() : references.refetch())}>Try again</button>}
       </div>}
       {error != null && <ErrorNote text={`${describeError(error)} Your choices are kept. If the card changed, close and reopen Move to review its current position before trying again.`} focusOnMount />}
     </div>
-    <div className="dialog-note"><Icon name="info" />Click/tap and keyboard alternative to dragging. The server checks the full column’s actual neighbors.</div>
+    <div className="dialog-note"><Icon name="info" />You can also drag cards on the board.</div>
     <footer className="dialog-foot"><span className="spacer" /><button className="btn" type="button" disabled={busy} onClick={onClose}>Cancel</button><button className="btn primary" type="button" disabled={busy || !!unavailable || (needsAnchor && (!selected || stale || references.isPending))} onClick={() => void submit()}>{busy ? 'Moving…' : 'Move card'}</button></footer>
   </DialogLayer>;
 }

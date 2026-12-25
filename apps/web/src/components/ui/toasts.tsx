@@ -1,8 +1,8 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { Icon } from './icon';
-import { RESUME_MS, toastLifetime, toastRegion } from '@/lib/toast-policy';
+import { resumeAfter, toastLifetime, toastRegion } from '@/lib/toast-policy';
 
 interface ToastOptions { tone?: 'danger' | 'success'; icon?: string; undo?: () => void; /** A remedy button, such as Try again. A toast with one never times out. */ action?: { label: string; onClick: () => void } }
 interface ToastItem extends ToastOptions { id: number; message: string }
@@ -18,24 +18,44 @@ export function useToast(): ToastFn {
 
 function ToastView({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endsAt = useRef(0);
+  const remaining = useRef(0);
+  const holds = useRef(new Set<'pointer' | 'focus'>());
+  const line = useRef<HTMLSpanElement>(null);
   const dismiss = useCallback(() => onDismiss(item.id), [item.id, onDismiss]);
+  const lifetime = toastLifetime(item);
+  /** Starts the real timer and, for Undo, the line that shows it. Both always run for the same time. */
   const start = useCallback((ms: number) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(dismiss, ms);
-  }, [dismiss]);
+    endsAt.current = performance.now() + ms;
+    for (const running of line.current?.getAnimations() ?? []) running.cancel();
+    line.current?.animate([{ transform: `scaleX(${lifetime ? ms / lifetime : 1})` }, { transform: 'scaleX(0)' }], { duration: ms, fill: 'forwards' });
+  }, [dismiss, lifetime]);
   useEffect(() => {
-    const ms = toastLifetime(item);
-    if (ms !== null) start(ms);
+    if (lifetime !== null) start(lifetime);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [item, start]);
-  const pause = () => { if (timer.current) clearTimeout(timer.current); };
-  const resume = () => { if (toastLifetime(item) !== null) start(RESUME_MS); };
+  }, [item, lifetime, start]);
+  const hold = (by: 'pointer' | 'focus') => {
+    if (lifetime === null) return;
+    if (!holds.current.size) {
+      if (timer.current) clearTimeout(timer.current);
+      remaining.current = Math.max(0, endsAt.current - performance.now());
+      for (const running of line.current?.getAnimations() ?? []) running.pause();
+    }
+    holds.current.add(by);
+  };
+  const release = (by: 'pointer' | 'focus') => {
+    if (holds.current.delete(by) && !holds.current.size && lifetime !== null) start(resumeAfter(remaining.current));
+  };
+  const pause = () => hold('focus');
+  const resume = (event: FocusEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget)) release('focus'); };
   return (
     <div
       className={`toast${item.tone ? ` tone-${item.tone}` : ''}`}
       style={{ animation: 'toast-in 180ms cubic-bezier(0.2, 0.75, 0.25, 1) both' }}
-      onMouseEnter={pause}
-      onMouseLeave={resume}
+      onMouseEnter={() => hold('pointer')}
+      onMouseLeave={() => release('pointer')}
       onFocus={pause}
       onBlur={resume}
     >
@@ -44,6 +64,7 @@ function ToastView({ item, onDismiss }: { item: ToastItem; onDismiss: (id: numbe
       {item.action && <button className="toast-undo" type="button" onClick={() => { item.action?.onClick(); dismiss(); }}>{item.action.label}</button>}
       {item.undo && <button className="toast-undo" type="button" onClick={() => { item.undo?.(); dismiss(); }}>Undo</button>}
       <button className="toast-close" type="button" aria-label="Dismiss notification" onClick={dismiss}><Icon name="x" /></button>
+      {item.undo && lifetime !== null && <span className="toast-time" aria-hidden="true"><span ref={line} /></span>}
     </div>
   );
 }

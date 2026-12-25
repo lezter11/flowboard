@@ -30,6 +30,8 @@
 @import "../styles/connections.css";
 @import "../styles/release-banner.css";
 @import "../styles/search-palette.css";
+@import "../styles/board-steady.css";
+@import "../styles/toasts.css";
 
 @tailwind components;
 @tailwind utilities;

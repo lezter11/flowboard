@@ -17,6 +17,8 @@ interface Props {
   cardStyle: CardStyle;
   people: Map<string, PersonDisplay>;
   canMove: boolean;
+  /** The board is saving or updating: Move stays in place (so cards keep their height) but does nothing yet. */
+  moveLocked?: boolean;
   /** Merged view: which board the card belongs to. */
   chip?: { name: string; tone: number } | null;
   draggable: boolean;
@@ -32,7 +34,7 @@ interface Props {
 const cap = (value: string) => value[0]!.toUpperCase() + value.slice(1);
 
 /** One card; markup and classes follow cardHTML() in design/flowboard-ui/board.js. */
-export function BoardCard({ card, done, view, cardStyle, people, canMove, chip = null, draggable, dragging, onOpen, onMove, onDragStart, onDragEnd, preview = false, asOfDate = null }: Props) {
+export function BoardCard({ card, done, view, cardStyle, people, canMove, moveLocked = false, chip = null, draggable, dragging, onOpen, onMove, onDragStart, onDragEnd, preview = false, asOfDate = null }: Props) {
   const list = view === 'list';
   const glass = !list && cardStyle === 'glass';
   const due = dueInfo(card.dueDate, done,asOfDate);
@@ -80,7 +82,7 @@ export function BoardCard({ card, done, view, cardStyle, people, canMove, chip =
   );
 
   const moveButton = canMove ? (
-    <button className="card-move" type="button" aria-label={`Move card: ${card.title}`} title="Move card" onClick={(event) => { event.stopPropagation(); onMove(card, event.currentTarget); }}>
+    <button className="card-move" type="button" aria-label={`Move card: ${card.title}`} aria-disabled={moveLocked || undefined} title={moveLocked ? 'The board is updating. You can move cards again in a moment.' : 'Move card'} onClick={(event) => { event.stopPropagation(); if (!moveLocked) onMove(card, event.currentTarget); }}>
       <Icon name="move" />
     </button>
   ) : null;

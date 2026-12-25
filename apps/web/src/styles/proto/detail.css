@@ -5,7 +5,7 @@
   position: fixed; inset: 0; z-index: 70;
   background: rgba(20, 19, 15, 0.4);
   opacity: 0; pointer-events: none;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.26s ease;
   backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
 }
 .scrim.is-open { opacity: 1; pointer-events: auto; }
@@ -18,10 +18,11 @@
   background: var(--surface); border-left: 1px solid var(--line);
   box-shadow: var(--shadow-lg);
   transform: translateX(103%);
-  transition: transform 0.26s var(--ease);
+  /* Closing: stay visible until the slide ends. The time matches DRAWER_SLIDE_MS in card-detail-drawer.tsx. */
+  transition: transform 0.26s var(--ease), visibility 0s 0.26s;
   visibility: hidden;
 }
-.drawer.is-open { transform: none; visibility: visible; }
+.drawer.is-open { transform: none; visibility: visible; transition-delay: 0s; }
 .drawer-head {
   display: flex; align-items: center; gap: 10px;
   min-height: 54px; padding: 10px 14px 10px 20px;
