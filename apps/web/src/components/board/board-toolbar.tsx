@@ -12,7 +12,9 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { SavedBoardViews } from './saved-board-views';
 import type { CardStyle } from './board-card';
 
-export type BoardLayout = 'board' | 'list';
+export type BoardLayout = 'board' | 'list' | 'calendar';
+export const layoutFrom = (value: string | null): BoardLayout => (value === 'list' || value === 'calendar' ? value : 'board');
+const LAYOUT_NAMES: Record<BoardLayout, string> = { board: 'Board', list: 'List', calendar: 'Calendar' };
 export const columnKey = (column: Pick<ColumnSummary, 'name'>) => column.name.trim().toLowerCase();
 
 /** Pick-one choices drawn as pills. Real radio buttons underneath, so arrow keys and screen readers work as usual. */
@@ -104,11 +106,11 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
         )}
       </Popover>
 
-      <Popover label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={view === 'list' ? 'list' : 'board'} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
+      <Popover label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={view} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
         {(close) => (
           <>
-            <div className="view-row"><span aria-hidden="true">Layout</span>
-              <SegmentedControl label="Layout" value={view} onChange={onView} segments={[{ value: 'board', label: 'Board', icon: 'board' }, { value: 'list', label: 'List', icon: 'list' }]} /></div>
+            <div className="view-row is-layout"><span aria-hidden="true">Layout</span>
+              <SegmentedControl label="Layout" value={view} onChange={onView} segments={[{ value: 'board', label: 'Board', icon: 'board' }, { value: 'list', label: 'List', icon: 'list' }, { value: 'calendar', label: 'Calendar', icon: 'calendar' }]} /></div>
             {view === 'board' && <div className="view-row"><span aria-hidden="true">Cards</span>
               <SegmentedControl label="Card style" value={cardStyle} onChange={onCardStyle} segments={[{ value: 'focus', label: 'Focus' }, { value: 'glass', label: 'Soft glass' }]} /></div>}
             {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters} columnNames={columns.map(columnKey)} disabled={locked}
@@ -116,7 +118,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
           </>
         )}
       </Popover>
-      <span className="sr-only" aria-live="polite">{view === 'list' ? 'List' : 'Board'} view</span>
+      <span className="sr-only" aria-live="polite">{LAYOUT_NAMES[view]} view</span>
 
       {chips.length > 0 && (
         <ul className="filter-chips" aria-label="Filters on">

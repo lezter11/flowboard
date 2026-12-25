@@ -6,7 +6,7 @@ import { redactProtectedDrafts } from './protected-drafts.ts';
 /** A successful empty list is authoritative too: discard copies of boards omitted from the new list. */
 export async function readPortfolioBoards(client:QueryClient,projectId:string,read:()=>Promise<{data:Board[]}>,key:readonly unknown[]=['boards',projectId]) {
   const before=client.getQueryData<Board[]>(key)??[];
-  const remove=async(boards:Board[])=>{for(const board of boards){redactProtectedDrafts({boardId:board.id});const matches=(query:{queryKey:readonly unknown[]})=>['board','board-stats'].includes(String(query.queryKey[0]))&&query.queryKey[1]===board.id;await client.cancelQueries({predicate:matches});client.removeQueries({predicate:matches});}};
+  const remove=async(boards:Board[])=>{for(const board of boards){redactProtectedDrafts({boardId:board.id});const matches=(query:{queryKey:readonly unknown[]})=>['board','board-stats','board-calendar'].includes(String(query.queryKey[0]))&&query.queryKey[1]===board.id;await client.cancelQueries({predicate:matches});client.removeQueries({predicate:matches});}};
   try {
     const next=(await read()).data;
     const visible=new Set(next.map((board)=>board.id));

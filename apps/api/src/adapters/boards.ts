@@ -23,6 +23,7 @@ import { acquireWriteGrantLock, resolveProjectRole } from './rbac.ts';
 import { lockBoardAccess } from './board-grants-foundation.ts';
 import { recordActivity } from './activity.ts';
 import { getPool } from './postgres.ts';
+import { checklistCountsLateral, checklistField, descriptionExcerpt } from '../services/checklist-sql.ts';
 
 async function requireBoardRead(client: pg.Pool | pg.ClientBase, boardId: string, projectId: string, actorId: string): Promise<Role> {
   const role = await resolveProjectRole(projectId, actorId, client);
@@ -73,6 +74,8 @@ export function computeCardFilterHash(filters: {
   due?: string | undefined;
   asOfDate?: string | undefined;
   duplicates?: 'only' | undefined;
+  dueFrom?: string | undefined;
+  dueTo?: string | undefined;
 }): string {
   const norm = [
     filters.columnId ?? '',
@@ -82,6 +85,7 @@ export function computeCardFilterHash(filters: {
     filters.due ?? '',
     filters.asOfDate ?? '',
     ...(filters.duplicates ? [filters.duplicates] : []),
+    ...(filters.dueFrom || filters.dueTo ? [`${filters.dueFrom ?? ''}..${filters.dueTo ?? ''}`] : []),
   ].join('|');
   return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 16);
 }
@@ -1048,6 +1052,8 @@ function buildCardFilterClauses(
     priority?: Priority | undefined;
     assigneeId?: string | undefined;
     due?: string | undefined;
+    dueFrom?: string | undefined;
+    dueTo?: string | undefined;
   },
   asOfDate: string,
   paramStartIndex: number,
@@ -1089,6 +1095,14 @@ function buildCardFilterClauses(
     } else if (filters.due === 'none') {
       clauses.push(`c.due_date IS NULL`);
     }
+  }
+  if (filters.dueFrom) {
+    clauses.push(`c.due_date >= $${paramIdx++}::date`);
+    params.push(filters.dueFrom);
+  }
+  if (filters.dueTo) {
+    clauses.push(`c.due_date <= $${paramIdx++}::date`);
+    params.push(filters.dueTo);
   }
 
   return {
@@ -1240,6 +1254,8 @@ export async function getBoardSnapshot(
       assignee_ids: string[];
       card_key: string;
       description_excerpt: string;
+      checklist_total: number;
+      checklist_done: number;
       row_num: string;
     }>(
       `WITH filtered_cards AS (
@@ -1249,7 +1265,8 @@ export async function getBoardSnapshot(
            c.column_id,
            c.title,
            p.key_prefix || '-' || c.card_number::text AS card_key,
-           LEFT(BTRIM(REGEXP_REPLACE(REGEXP_REPLACE(COALESCE(c.description, ''), '<[^>]*>|[#*_\`~>\\[\\]]', ' ', 'g'), '\\s+', ' ', 'g')), 160) AS description_excerpt,
+           ${descriptionExcerpt('c.description')} AS description_excerpt,
+           c.description,
            c.priority,
            TO_CHAR(c.due_date, 'YYYY-MM-DD') AS due_date,
            c.position,
@@ -1282,9 +1299,12 @@ export async function getBoardSnapshot(
          WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
            ${filterClauses.sql}
        )
-       SELECT * FROM filtered_cards
-       WHERE row_num <= $${cardsParamStart}
-       ORDER BY column_id, row_num ASC`,
+       SELECT f.id, f.board_id, f.column_id, f.title, f.card_key, f.description_excerpt, f.priority, f.due_date, f.position, f.version,
+              f.created_at, f.updated_at, f.comment_count, f.image_count, f.assignee_ids, f.row_num,
+              checklist.checklist_total, checklist.checklist_done
+       FROM (SELECT * FROM filtered_cards WHERE row_num <= $${cardsParamStart}) f
+       ${checklistCountsLateral('f.description')}
+       ORDER BY f.column_id, f.row_num ASC`,
       [boardId, ...filterClauses.params, cardLimit + 1],
     );
 
@@ -1387,6 +1407,7 @@ export async function getBoardSnapshot(
         imageCount: c.image_count,
         key: c.card_key,
         descriptionExcerpt: c.description_excerpt,
+        ...checklistField(c),
         createdAt: new Date(c.created_at).toISOString(),
         updatedAt: new Date(c.updated_at).toISOString(),
       }));
@@ -1517,6 +1538,8 @@ export async function listBoardCards(
     assigneeId: query.assigneeId,
     due: query.due,
     duplicates: query.duplicates,
+    dueFrom: query.dueFrom,
+    dueTo: query.dueTo,
     asOfDate,
   });
 
@@ -1527,6 +1550,8 @@ export async function listBoardCards(
       priority: query.priority,
       assigneeId: query.assigneeId,
       due: query.due,
+      dueFrom: query.dueFrom,
+      dueTo: query.dueTo,
     },
     asOfDate,
     2,
@@ -1559,14 +1584,16 @@ export async function listBoardCards(
   const limitParamIdx = queryParams.length + 1;
   queryParams.push(limit + 1);
 
+  // The page is chosen first; checklist lines are counted only for its cards.
   const sql = `
-    SELECT
+    WITH page AS (SELECT
       c.id,
       c.board_id,
       c.column_id,
       c.title,
       p.key_prefix || '-' || c.card_number::text AS card_key,
-      LEFT(BTRIM(REGEXP_REPLACE(REGEXP_REPLACE(COALESCE(c.description, ''), '<[^>]*>|[#*_\`~>\\[\\]]', ' ', 'g'), '\\s+', ' ', 'g')), 160) AS description_excerpt,
+      ${descriptionExcerpt('c.description')} AS description_excerpt,
+      c.description,
       c.priority,
       TO_CHAR(c.due_date, 'YYYY-MM-DD') AS due_date,
       c.position,
@@ -1600,7 +1627,13 @@ export async function listBoardCards(
       ${filterClauses.sql}
       ${cursorCondition}
     ORDER BY c.position ASC, c.id ASC
-    LIMIT $${limitParamIdx}
+    LIMIT $${limitParamIdx})
+    SELECT page.id, page.board_id, page.column_id, page.title, page.card_key, page.description_excerpt, page.priority, page.due_date, page.position,
+      page.version, page.created_at, page.updated_at, page.comment_count, page.image_count, page.assignee_ids,
+      checklist.checklist_total, checklist.checklist_done
+    FROM page
+    ${checklistCountsLateral('page.description')}
+    ORDER BY page.position ASC, page.id ASC
   `;
 
   const res = await pool.query<{
@@ -1610,6 +1643,8 @@ export async function listBoardCards(
     title: string;
     card_key: string;
     description_excerpt: string;
+    checklist_total: number;
+    checklist_done: number;
     priority: Priority;
     due_date: string | null;
     position: string;
@@ -1631,6 +1666,7 @@ export async function listBoardCards(
     title: c.title,
     key: c.card_key,
     descriptionExcerpt: c.description_excerpt,
+    ...checklistField(c),
     priority: c.priority,
     dueDate: c.due_date,
     assigneeIds: c.assignee_ids,

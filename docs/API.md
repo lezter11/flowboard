@@ -127,8 +127,8 @@ Comment: id,projectId,cardId,authorId,body,mentions:[{userId,start,end}],version
 | GET/POST /projects/:pid/boards | Read granted project; owner/manager creates {name, description?, template?} with the template's columns atomically; without a template, the five default columns (Not started, In progress, Testing, Blocked, Completed; new boards only). description is optional plain text, max 2000, null when omitted |
 | PATCH /boards/:bid | Owner only (B-3): {name?, description?, expectedVersion}, at least one of name/description; null clears description. Manager with a board grant gets 403; grantless user 404; member/viewer 403 |
 | POST /boards/:bid/archive or /reopen | Owner/manager, expectedVersion, read-only archive (S6) |
-| GET /boards/:bid | Consistent bounded snapshot with filter/count contract below |
-| GET /boards/:bid/cards | columnId, title query, priority, assigneeId, due, cursor, limit; canonical active order. Supply `duplicates=only` to page the board’s duplicates. |
+| GET /boards/:bid | Consistent bounded snapshot with filter/count contract below. Cards here and in GET /boards/:bid/cards carry an optional `checklist: {done,total}`: how many description lines are checklist items (`- [ ] item`, `- [x] item`, also `*` and `+`, any indent, not inside a ``` block). It is absent when there are none |
+| GET /boards/:bid/cards | columnId, title query, priority, assigneeId, due, cursor, limit; canonical active order. Supply `duplicates=only` to page the board’s duplicates. `dueFrom` and `dueTo` (YYYY-MM-DD, both included, either may be left out) keep cards due in that range; they combine with every other filter, never match a card without a due date, and belong to the cursor (another range with the same cursor is 409 STALE_CURSOR). The calendar uses them. |
 | POST /boards/:bid/columns | Owner/manager {name,color,category,expectedBoardVersion}; max 12 columns |
 | PATCH /boards/:bid/columns/:cid | Owner/manager field edit + expectedBoardVersion |
 | POST /boards/:bid/columns/reorder | Owner/manager complete column-ID order + expectedBoardVersion |
