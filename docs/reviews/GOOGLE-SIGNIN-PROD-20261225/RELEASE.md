@@ -70,3 +70,16 @@ Both migrations only add things, and the previous Worker's sign-in statement was
 The one API failure is `acc04-workspaces.test.ts`, which writes to the database before its own setup runs. It fails whenever it is the first file on an empty database. With another file first, as in CI, it passes.
 
 Not checked: real Google sign-in, the hosted Supabase databases, and CI on this commit. The linking and drag changes have had no independent review.
+
+## UAT deployment, 2026-12-25
+
+Commit `cd67e0f`, [CI passed every step](https://github.com/lezter11/flowboard/actions/runs/51816774808).
+
+| | Live now | Previous (rollback) |
+|---|---|---|
+| Worker `flowboard-api-uat` | `0195a956-6747-467b-93b8-06f86bfdc173` | `0dabd4f0-8662-4e56-ba6c-0304e7d3d6a9` |
+| Pages `flowboard-app-uat` | `45d9f809-17fb-4c2c-935a-c9c3c2b99149` | `a98ab466-2962-4fd2-8939-36e22e362a38` |
+
+No migration was needed. The first Worker upload was refused with a Cloudflare authentication error while reading the R2 bucket; nothing was uploaded, and one retry succeeded. Signed-out checks passed: health, 401 and redirect behaviour, HSTS, PKCE on Google sign-in, and live files matching the build. Thirteen captured requests had no exceptions.
+
+Not verified: real Google sign-in, a signed-in drag, and a scheduled run on this version.
