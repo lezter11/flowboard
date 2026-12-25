@@ -11,6 +11,7 @@ import { createDueReminders } from '../services/card-notifications.ts';
 import { purgeEndedWindows } from '../adapters/rate-limit-postgres.ts';
 import { purgeSettledOutbox } from '../services/outbox-retention.ts';
 import { cleanupExpiredHostedOAuth } from '../services/hosted-oauth-cleanup.ts';
+import { cleanupGithubRecords } from '../adapters/github.ts';
 import { limitsFromEnv } from '../services/limits.ts';
 import { R2StorageDriver, runWithStorageDriver, type R2BucketBinding } from '../adapters/storage.ts';
 
@@ -134,6 +135,8 @@ export default {
         // Settled outbox rows past the 30-day retention window (B-14, FB-AUD-11).
         { name: 'outbox-retention', run: () => purgeSettledOutbox(pool) },
         { name: 'hosted-oauth-retention', run: () => cleanupExpiredHostedOAuth(pool) },
+        // Replay receipts and records nobody can see any more. Does nothing before migration 0033.
+        { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
       ]);
     } finally {

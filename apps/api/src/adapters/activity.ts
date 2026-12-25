@@ -546,6 +546,8 @@ export async function redactCardActivity(
 /** Trusted server context only. Never a bearer value or caller-supplied actor. */
 export type ActivitySource =
   | { type: 'session' }
+  // A signed GitHub webhook. actorId is then the person who connected the project, not the author.
+  | { type: 'github' }
   | { type: 'personal_access_token' | 'mcp_oauth'; credentialId: string; operationIdHash: string };
 
 export interface RecordActivityOptions {

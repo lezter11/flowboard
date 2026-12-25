@@ -38,6 +38,8 @@ export const WINDOW_BUCKETS = {
   invite: { limit: 10, windowSeconds: 60 },
   import: { limit: 5, windowSeconds: 60 },
   upload: { limit: 10, windowSeconds: 60 },
+  // Signed GitHub deliveries, counted per connection after the signature check.
+  'github-webhook': { limit: 300, windowSeconds: 60 },
   // Invitation scope limits, counted per authenticated inviter and per project on top of the per-IP
   // 'invite' bucket (B-7, FB-AUD-05). Counted only after the actor is shown to hold the grant.
   'invite-inviter': { limit: 20, windowSeconds: 60 },

@@ -63,6 +63,11 @@ export async function routeAuthFixture(t:TestContext){
   async function requestFixture(op:OpenApiOperationDefinition){
     const oauth=op.path.startsWith('/mcp')?await hosted():undefined;
     if(oauth){ids.requestId=oauth.pending.requestId;ids.connectionId=oauth.connectionId;}
+    // One real GitHub connection, only for operations that name it, so creating one stays possible.
+    if(op.path.includes('/github/{connectionId}')){
+      ids.connectionId='ghc_00000000-0000-4000-8000-000000000001';
+      await pool.query(`INSERT INTO project_github_connections(id,workspace_id,project_id,secret_salt,secret_key_id,secret_set_by,created_by)VALUES($1,'ws','prj',repeat('a',64),repeat('b',16),$2,$2)ON CONFLICT DO NOTHING`,[ids.connectionId,actors.owner!.user.id]);
+    }
     let path=(op.basePath??'/api/v1')+op.path;
     path=path.replace(/\{(\w+)\}/g,(_all,param:string)=>{assert.ok(ids[param],`No real parameter fixture for ${param}`);return ids[param]!;});
     if(op.path.endsWith('/restore'))path=path.replace('/cards/card/','/cards/trash/');
@@ -75,6 +80,7 @@ export async function routeAuthFixture(t:TestContext){
       CreateCardInput:{title:'Matrix PAT created',columnId:'col',expectedBoardVersion:version},UpdateCardInput:{title:'Matrix renamed',expectedVersion:1},MoveCardInput:{toColumnId:'col2',previousCardId:null,nextCardId:null,expectedVersion:1,expectedBoardVersion:version},MoveUndoInput:{expectedVersion:1,expectedBoardVersion:version},
       PostCommentInput:{body:'Matrix comment',mentions:[]},EditCommentInput:{body:'Edited matrix',mentions:[],expectedVersion:1},DeleteCommentInput:{expectedVersion:1},DeleteCommentBodyInput:deleteCommentInputSchema.parse({expectedVersion:1}),CreateImageUploadInput:{filename:'matrix.png',byteLength:png.length,contentType:'image/png',sha256:pngHash},DeleteImageInput:{expectedVersion:1},
       SoftDeleteCardInput:{expectedVersion:1,expectedBoardVersion:version},RestoreCardInput:{expectedVersion:1,expectedBoardVersion:version,toColumnId:'col'},UpdateImportMappingsInput:{mappings:{},expectedVersion:1},CommitImportInput:{previewDigest:'matrix_digest',defaultColumnId:'col',expectedVersion:1},CreateTokenInput:{name:'Matrix nested',scopes:['projects:read'],projectId:'prj'},
+      ConnectGithubInput:{repositories:['acme/website']},RotateGithubSecretInput:{expectedVersion:1},GithubWebhookInput:{action:'opened'},
       ...(oauth?{HostedMcpMessageInput:{jsonrpc:'2.0',id:1,method:'tools/list'},HostedOAuthRegisterInput:{client_name:'Matrix public client',redirect_uris:[oauth.callback]},
         HostedOAuthTokenInput:oauth.tokenInput('unknown-synthetic-code'),HostedOAuthRevokeInput:{token:oauth.accessToken,client_id:oauth.clientId},
         HostedMcpDecisionInput:{decision:'allow',projectId:'prj',csrfToken:oauth.pending.csrfToken}}:{}),
@@ -96,6 +102,7 @@ export async function routeAuthFixture(t:TestContext){
     else if(op.requestKind==='image'){headers['Content-Type']='image/png';bytes=new Uint8Array(png).buffer;}
     else if(op.requestKind==='form'&&body!==undefined){headers['Content-Type']='application/x-www-form-urlencoded';bytes=new URLSearchParams(body as Record<string,string>);}
     else if(body!==undefined){headers['Content-Type']='application/json';bytes=JSON.stringify(body);}
+    if(op.auth==='github-signature'){headers['X-GitHub-Event']='pull_request';headers['X-GitHub-Delivery']=crypto.randomUUID();headers['X-Hub-Signature-256']='sha256='+'0'.repeat(64);}
     if(op.path==='/mcp'){headers.Accept='application/json, text/event-stream';headers['MCP-Protocol-Version']='2025-11-25';}
     if(op.querySchema){const input=Object.fromEntries(query);const parsed=OPENAPI_SCHEMAS[op.querySchema]!.schema.safeParse(input);assert.equal(parsed.success,true,`Invalid query fixture for ${op.querySchema}`);}
     return{url:'http://localhost'+path+(query.size?'?'+query:''),init:{method:op.method,headers,...(bytes===undefined?{}:{body:bytes})}as RequestInit,typedBody:op.requestSchema??op.requestKind??'no bound request body',query:op.querySchema??null};

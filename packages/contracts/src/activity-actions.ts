@@ -57,6 +57,16 @@ export const ACTIVITY_ACTIONS = [
   'member_removed',
   'member_reinstated',
   'member_left',
+  // GitHub connection (project scope; never carries the secret)
+  'github_connected',
+  'github_secret_replaced',
+  'github_disconnected',
+  // Pull requests (card scope). GitHub sent the fact; actor_id is the person who connected the project.
+  'pull_request_opened',
+  'pull_request_linked',
+  'pull_request_merged',
+  'pull_request_closed',
+  'pull_request_reopened',
 ] as const;
 
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];

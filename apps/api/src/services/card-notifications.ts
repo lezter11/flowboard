@@ -82,3 +82,25 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
   );
   return { created: result.rowCount ?? 0 };
 }
+
+/**
+ * Tell a card's assignees that its GitHub pull request was merged or closed. GitHub is the source, so nobody
+ * is skipped as "the person who did it". The ID is made from the facts, so a repeat adds nothing. The card
+ * title is the heading, as in the other alerts; the pull request title stays on the card. Runs inside the
+ * caller's transaction and reaches only people who can open the card now.
+ */
+export async function notifyPullRequestFinished(
+  client: pg.ClientBase, card: CardPlace, pr: { id: string; number: number; state: 'merged' | 'closed'; updatedAt: Date },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO notifications (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
+     SELECT 'ntf_pr_' || md5($1 || ':' || ca.user_id || ':' || $5), $2, $3, ca.user_id, 'system', $6, $7, $8, FALSE, NOW(), $1
+     FROM card_assignees ca JOIN workspaces w ON w.id = $2
+     WHERE ca.card_id = $1 AND (w.owner_id = ca.user_id OR (
+       EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = $3 AND pm.user_id = ca.user_id AND pm.status = 'active')
+       AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = $4 AND g.project_id = $3 AND g.workspace_id = $2 AND g.user_id = ca.user_id)))
+     ON CONFLICT (id) DO NOTHING`,
+    [card.id, card.workspace_id, card.project_id, card.board_id, `${pr.id}:${pr.state}:${pr.updatedAt.toISOString()}`, card.title,
+      `Pull request #${pr.number} was ${pr.state === 'merged' ? 'merged' : 'closed without merging'}.`, cardLink(card)],
+  );
+}
