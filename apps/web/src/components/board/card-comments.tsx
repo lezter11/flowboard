@@ -80,7 +80,7 @@ export function CardComments({ cardId, projectId, boardId, people, role, onChang
   return (
     <>
       <div className="comment-list" aria-busy={feed.isFetching}>
-        {feed.isPending && <p className="comment-empty" role="status">Loading comments…</p>}
+        {feed.isPending && <><p className="sr-only" role="status">Loading comments…</p><div className="loading-block" aria-hidden="true"><i className="bone is-half" /><i className="bone" /></div></>}
         {staleCursor ? <ErrorNote text="The comment list changed. Your drafts are kept."><button className="btn sm" type="button" onClick={reload}>Reload comments</button></ErrorNote> : feed.isError && <ErrorNote error={feed.error} onRetry={() => void (feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch())} />}
         {feed.isSuccess && !comments.length && <p className="comment-empty">No comments yet.{writable ? ' Start the discussion below.' : ''}</p>}
         {comments.map((comment) => {

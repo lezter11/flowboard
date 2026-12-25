@@ -1,8 +1,9 @@
 'use client';
 
+import { BoardSkeleton } from '@/components/board/board-skeleton';
 import { Suspense } from 'react';
 import { BoardView } from '@/components/board/board-view';
 
 export default function BoardPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading board…</div>}><BoardView /></Suspense>;
+  return <Suspense fallback={<BoardSkeleton />}><BoardView /></Suspense>;
 }

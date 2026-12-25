@@ -55,7 +55,7 @@ const releases: readonly Release[] = [
       },
       {
         title: 'Images, comments, and activity',
-        instructions: 'Open a card to attach a screenshot with Choose images, post a comment, or mention a teammate with @. Open Activity to see the card’s history.',
+        instructions: 'Open a card to attach a screenshot with Add image, post a comment, or mention a teammate with @. Open Activity to see the card’s history.',
       },
       {
         title: 'Import cards from Excel',

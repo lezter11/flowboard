@@ -28,6 +28,7 @@ import { daysUntil } from '@/lib/dates';
 import { EMPTY_FILTERS, filtersActive, neighbours, optimisticMove, sortedCards, toneFor, type Filters } from '@/lib/board-model';
 import { can, normalizeRole, ROLE_META } from '@/lib/roles';
 import { formatBoardsParam, parseBoardsParam, readMemory, resolveSelection, sectionPermissions, showSwitcher, writeMemory } from '@/lib/board-selection';
+import { BoardSkeleton } from './board-skeleton';
 import { BoardSwitcher } from './board-switcher';
 import { addTarget, addableBoards, boardTone, cardBoardMap, mergeColumns, planMove, type MergeSource, type MergedColumn } from '@/lib/board-merge';
 import { useSession } from '@/lib/session';
@@ -479,7 +480,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     )?.focus({ preventScroll: true }));
   }, [params, pathname, router, cardId]);
 
-  if (boardQueries.every((q) => q.isPending)) return <div role="status" className="state-note">Loading board…</div>;
+  if (boardQueries.every((q) => q.isPending)) return <BoardSkeleton />;
   const lostAccess = boardQuery.error instanceof ApiError && [401, 403, 404].includes(boardQuery.error.status);
   // A failed background poll keeps the board on screen (the status banner explains it); only a lost board or a first-load failure replaces it.
   // The session is polled: removed from the project while looking at its board.
@@ -857,6 +858,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           key={cardId}
           cardId={cardId}
           expectedBoardId={drawerInfo.id}
+          known={cardIndex.get(cardId)?.card ?? null}
           columns={[...drawerInfo.snap.columns].sort((a, b) => a.position - b.position)}
           people={people}
           role={drawerInfo.isArchived ? 'viewer' : role}

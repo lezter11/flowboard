@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { chromium, expect } from '@playwright/test';
 import { startSyntheticApi } from './server.mjs';
+import { pickOption } from './card-controls.mjs';
 
 const proof = [];
 const exported = path.resolve(process.env.FLOWBOARD_DRAWER_WEB_EXPORT ?? fileURLToPath(new URL('../../apps/web/.next-drawer-save', import.meta.url)));
@@ -152,7 +153,7 @@ try {
   assert.equal((await posted).status(), 201);
   await expect(drawer.getByText('Post independently of card fields', { exact: true })).toBeVisible();
   await expect(composer).toHaveValue('');
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await expect(drawer.getByText(/entries loaded/i)).toHaveCount(0);
   proof.push('A delayed comment survives immediate close and reopen, commits once and clears the draft without Save changes');
 
@@ -184,7 +185,7 @@ try {
   await openCard();
   const moveEndpoint = `**/api/v1/cards/${cardId}/move`;
   const pendingMove = await deferPost(moveEndpoint);
-  await status.selectOption(fixture.columns[1].id);
+  await pickOption(drawer, 'Status', fixture.columns[1].name);
   await pendingMove.arrived;
   await expect(drawer.getByText('Moving card…', { exact: true })).toBeVisible();
   await closeCleanly();
@@ -192,12 +193,12 @@ try {
   pendingMove.release();
   assert.equal((await moved).status(), 200);
   await openCard();
-  await expect(status).toHaveValue(fixture.columns[1].id);
-  await expect(save).toBeDisabled();
+  await expect(status).toHaveAttribute('data-value', fixture.columns[1].id);
+  await expect(save).toHaveCount(0);
   assert.equal((await fixture.call('owner', 'GET', `/api/v1/cards/${cardId}`)).data.columnId, fixture.columns[1].id);
   proof.push('Selecting status independently commits a real move even when the drawer closes during the request');
 
-  await expect(drawer.getByRole('button', { name: 'Choose images', exact: true })).toBeEnabled();
+  await expect(drawer.getByRole('button', { name: 'Add image', exact: true })).toBeEnabled();
   const mixedPaste = await composer.evaluate(element => {
     const payload = new DataTransfer();
     payload.setData('text/plain', 'Keep clipboard text');
@@ -217,14 +218,14 @@ try {
   await expect(page.locator(`[data-card-id="${cardId}"] [title="1 private images"]`)).toBeVisible();
   await openCard();
   await expect(drawer.getByRole('button', { name: 'Open image drawer photo' })).toBeVisible();
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await activity();
   await expect(drawer.getByText(/added an image/i)).toBeVisible();
   await expect(drawer.getByText(/entries loaded/i)).toHaveCount(0);
   proof.push('Photo finalizes after close, refreshes the board image badge and activity, and does not intercept mixed text paste');
 
   await title.fill('Unsaved title');
-  await status.selectOption(fixture.columns[2].id);
+  await pickOption(drawer, 'Status', fixture.columns[2].name);
   await expect(status).toBeEnabled();
   await expect(title).toHaveValue('Unsaved title');
   await expect(save).toBeEnabled();

@@ -14,6 +14,7 @@ import { describeFailureOf } from '@/lib/error-catalogue';
 import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
 import { NameStep } from '@/components/auth/name-step';
 import { HoverTip } from '@/components/ui/hover-tip';
+import { BoardSkeleton } from '@/components/board/board-skeleton';
 import { SearchPalette } from '@/components/search/search-palette';
 
 const BARE_ROUTES = ['/signin', '/invitation', '/invitations/accept', '/all-work', '/connect'];
@@ -37,7 +38,7 @@ function Frame({ children }: { children: ReactNode }) {
       </>
     );
   } else if (state.status === 'loading') {
-    content = <div role="status" className="state-note">Loading your session…</div>;
+    content = isBoard ? <BoardSkeleton /> : <div role="status" className="state-note">Loading your session…</div>;
   } else if (state.status === 'signedOut') {
     content = (
       <section className="state-note" aria-labelledby="signedOutTitle">

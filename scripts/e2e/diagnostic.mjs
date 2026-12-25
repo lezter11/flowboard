@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startSyntheticApi } from './server.mjs';
 import { boardSteadyFlow } from './board-steady.mjs';
+import { cardAction, pickOption } from './card-controls.mjs';
+import { cardDrawerFlow } from './card-drawer.mjs';
+import { searchPaletteFlow } from './search-palette.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = process.env.FLOWBOARD_BROWSER_REPORT_DIR ?? path.join(root, 'artifacts/browser');
@@ -68,6 +71,10 @@ try {
     await expect(page.getByText('Regression card 01',{exact:true})).toBeVisible();
     await boardSteadyFlow({ page, expect, fixture });
     observations.results.push({name:'The board keeps its place while filters load, Move waits, and Clear filters works where nothing matches',status:'pass'});
+    await searchPaletteFlow({ page, expect, fixture });
+    observations.results.push({name:'Quick search opens by shortcut and event, finds off-page cards by title and card ID, names what it searched and never covers unsaved work',status:'pass'});
+    await cardDrawerFlow({ page, expect, fixture });
+    observations.results.push({name:'The card opens with known details read-only, then description edits, unsaved markers and kept drafts work',status:'pass'});
     let creates=0;
     const recordCreate=r=>{if(r.method()==='POST' && new URL(r.url()).pathname===cardsPath)creates++;};page.on('request',recordCreate);
     const originalColumn=page.locator(`[data-column-id="${fixture.columns[0].id}"]`);
@@ -125,7 +132,7 @@ try {
     const addedTitle = 'Quick add first with assignee';
     await originalColumn.getByRole('button', { name: addedTitle, exact: true }).click();
     const detail = page.getByRole('dialog', { name: /^Card details: / });
-    await detail.getByRole('button', { name: 'Mark as duplicate', exact: true }).click();
+    await cardAction(detail, 'Mark as duplicate');
     const chooser = page.getByRole('dialog', { name: 'Mark as duplicate', exact: true });
     await chooser.getByRole('radio', { name: /Regression card 01/ }).check();
     await chooser.getByRole('button', { name: 'Mark as duplicate', exact: true }).click();
@@ -136,7 +143,8 @@ try {
     await page.getByRole('dialog', { name: 'Duplicates', exact: true })
       .getByRole('button', { name: new RegExp(addedTitle) }).click();
     await detail.getByRole('button', { name: 'Reopen card', exact: true }).click();
-    await expect(detail.getByRole('button', { name: 'Mark as duplicate', exact: true })).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Reopen card', exact: true })).toHaveCount(0);
+    await expect(detail.getByRole('combobox', { name: 'Priority', exact: true })).toBeEnabled();
     await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
     await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toBeVisible();
     observations.results.push({name:'Mark as duplicate hides the card, links the original and reopens from Duplicates',status:'pass'});
@@ -225,14 +233,14 @@ try {
     await drawer.getByText('Assign', { exact: true }).click();
     await drawer.getByRole('checkbox', { name: /Synthetic owner/ }).check();
     await drawer.getByText('Assign', { exact: true }).click();
-    await drawer.getByLabel('Priority', { exact: true }).selectOption('urgent');
+    await pickOption(drawer, 'Priority', 'Urgent');
     await drawer.getByLabel('Due date', { exact: true }).fill('2026-12-15');
     const save = drawer.getByRole('button', { name: 'Save changes', exact: true });
     await expect(save).toBeEnabled();
     const response = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/v1/cards/${fixture.cards[0].id}`);
     await save.click();
     assert.equal((await response).status(), 200);
-    await expect(save).toBeDisabled({ timeout: 15_000 });
+    await expect(save).toHaveCount(0, { timeout: 15_000 });
     const saved = await api.pool.query('SELECT priority,due_date::text AS due FROM cards WHERE id=$1', [fixture.cards[0].id]);
     const assigned = await api.pool.query('SELECT user_id FROM card_assignees WHERE card_id=$1', [fixture.cards[0].id]);
     assert.equal(saved.rows[0].priority, 'urgent');
