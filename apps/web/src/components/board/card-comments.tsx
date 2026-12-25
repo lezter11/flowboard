@@ -102,16 +102,16 @@ export function CardComments({ cardId, projectId, boardId, people, role, onChang
       </div>
 
       {!drafts.edit && session.edit.unresolved() && <section aria-label="Pending comment edit">
-        <p className="hint" role="status">A previous comment edit may have been saved. Retry the original request to confirm its outcome.</p>
-        {(!writable || !feed.isSuccess || unavailable) && <p className="hint">Reload comments to verify current access before retrying. <button className="btn sm" type="button" disabled={feed.isFetching} onClick={() => void feed.refetch()}>Reload comments</button></p>}
+        <p className="hint" role="status">Your last edit may already be saved. Try again to check.</p>
+        {(!writable || !feed.isSuccess || unavailable) && <p className="hint">Reload the comments before you try again. <button className="btn sm" type="button" disabled={feed.isFetching} onClick={() => void feed.refetch()}>Reload comments</button></p>}
         {edit.error != null && <ErrorNote error={edit.error} />}
-        <button className="btn sm" type="button" disabled={edit.isPending || !writable || !feed.isSuccess || !!unavailable} onClick={() => edit.mutate()}>{edit.isPending ? 'Checking original edit…' : 'Retry original comment edit'}</button>
+        <button className="btn sm" type="button" disabled={edit.isPending || !writable || !feed.isSuccess || !!unavailable} onClick={() => edit.mutate()}>{edit.isPending ? 'Checking…' : 'Try the edit again'}</button>
       </section>}
 
       {drafts.edit && <section aria-label="Edit your comment">
         <h3>Edit your comment</h3>
         {targetEdit && targetEdit.version !== drafts.edit.expectedVersion && !session.edit.unresolved() && <p className="hint" role="status">The saved comment changed. Review the latest version above; your text is kept. {editAllowed && <button className="btn sm" type="button" onClick={() => { const draft = session.get().edit; if (draft) { session.update({ edit: { ...draft, expectedVersion: targetEdit.version } }); edit.reset(); } }}>Use latest version, keep my text</button>}</p>}
-        {!editAllowed && <p className="hint" role="status">This comment is not currently editable. Your draft is kept; reload comments to check access.</p>}
+        {!editAllowed && <p className="hint" role="status">You cannot edit this comment right now. Your text is kept. Reload the comments to check.</p>}
         <CommentComposer key={drafts.edit.commentId} cardId={cardId} projectId={projectId} actorId={actorId} draft={drafts.edit} editing
           onChange={(draft) => { const current = session.get().edit; if (current) { session.update({ edit: { ...current, ...draft } }); edit.reset(); } }}
           onSubmit={() => edit.mutate()} busy={edit.isPending} unresolved={session.edit.unresolved()} writable={writable && (!!editAllowed || session.edit.unresolved()) && !unavailable} error={edit.error}
@@ -126,13 +126,13 @@ export function CardComments({ cardId, projectId, boardId, people, role, onChang
       <DialogLayer open={!!drafts.remove && deleteVisible} onClose={closeDeletion} labelledBy="deleteCommentTitle" describedBy="deleteCommentCopy" role="alertdialog">
         <header className="dialog-head"><h2 id="deleteCommentTitle">Delete this comment?</h2></header>
         <div className="dialog-body">
-          <p id="deleteCommentCopy">The comment body will be hidden. Its author and deletion history remain. This cannot be undone.</p>
-          {session.remove.unresolved() && <p role="status">The server may have deleted it. Retry the original request to confirm.</p>}
+          <p id="deleteCommentCopy">The text will be removed for everyone. Your name and the time stay in the history. This cannot be undone.</p>
+          {session.remove.unresolved() && <p role="status">This comment may already be deleted. Try again to check.</p>}
           {remove.error != null && <ErrorNote error={remove.error} focusOnMount />}
           {!removeAllowed && !session.remove.unresolved() && <p role="status">The comment changed or is no longer available. Cancel and reload comments before trying again.</p>}
         </div>
-        <footer className="dialog-foot"><button className="btn" type="button" data-autofocus disabled={remove.isPending} onClick={closeDeletion}>{session.remove.unresolved() ? 'Close and keep pending request' : 'Keep comment'}</button>
-          <button className="btn danger" type="button" disabled={remove.isPending || (!removeAllowed && !session.remove.unresolved()) || !writable || !!unavailable} onClick={() => remove.mutate()}>{remove.isPending ? 'Deleting…' : session.remove.unresolved() ? 'Retry original deletion' : 'Delete comment'}</button></footer>
+        <footer className="dialog-foot"><button className="btn" type="button" data-autofocus disabled={remove.isPending} onClick={closeDeletion}>{session.remove.unresolved() ? 'Close for now' : 'Keep comment'}</button>
+          <button className="btn danger" type="button" disabled={remove.isPending || (!removeAllowed && !session.remove.unresolved()) || !writable || !!unavailable} onClick={() => remove.mutate()}>{remove.isPending ? 'Deleting…' : session.remove.unresolved() ? 'Try again' : 'Delete comment'}</button></footer>
       </DialogLayer>
     </>
   );

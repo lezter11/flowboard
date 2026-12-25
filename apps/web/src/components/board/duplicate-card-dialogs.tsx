@@ -50,7 +50,7 @@ function CardChoices({ actorId, boardId, mode, except, busy, renderCard }: {
           <button className="btn sm" type="button" onClick={() => void client.resetQueries({ queryKey: key, exact: true })}>Reload list</button>
         </ErrorNote> : feed.isError && <ErrorNote error={feed.error} onRetry={() => void (feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch())} />}
         {feed.isSuccess && cards.length === 0 && !feed.hasNextPage && (
-          <p className="hint" role="status">{search ? 'No cards match this search.' : mode === 'duplicates' ? 'No duplicate cards on this board.' : 'No eligible original cards on this board.'}</p>
+          <p className="hint" role="status">{search ? 'No cards match this search.' : mode === 'duplicates' ? 'No duplicate cards on this board.' : 'There are no other cards to choose on this board.'}</p>
         )}
         {cards.length > 0 && <ul className="duplicate-choices">{cards.map((card) => <li key={card.id}>{renderCard(card)}</li>)}</ul>}
         {feed.hasNextPage && !feed.isError && <button className="btn sm" type="button" disabled={busy || feed.isFetching}
@@ -88,13 +88,13 @@ export function ChooseOriginalDialog({ actorId, boardId, cardId, busy, retry, er
           </label>
         )} />}
         {choice && <p className="hint">Original selected: {choice.title}</p>}
-        {retry && <p className="field-note" role="status">The change may have been saved. Retry the original request to confirm.</p>}
+        {retry && <p className="field-note" role="status">This may already be saved. Try again to check.</p>}
         {error != null && <ErrorNote error={error} focusOnMount />}
       </div>
       <footer className="dialog-foot"><span className="spacer" />
         <button className="btn" type="button" disabled={busy} onClick={onClose}>{retry ? 'Close' : 'Cancel'}</button>
         <button className="btn primary" type="button" disabled={busy || (!choice && !retry)} onClick={() => onConfirm(retry ? undefined : choice?.id)}>
-          {busy ? 'Marking…' : retry ? 'Retry original request' : 'Mark as duplicate'}
+          {busy ? 'Marking…' : retry ? 'Try again' : 'Mark as duplicate'}
         </button>
       </footer>
     </DialogLayer>

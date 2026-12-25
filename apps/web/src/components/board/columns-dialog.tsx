@@ -136,7 +136,7 @@ export function ColumnsDialog({ boardId, open, onClose, readOnly = false }: { re
                 </span>
                 {confirming === column.id && (
                   <p className="col-editor-confirm" role="group" aria-label={`Confirm deleting ${column.name}`}>
-                    <span>Delete <strong>{column.name}</strong>? {column.activeCardCount > 0 ? `It holds ${column.activeCardCount} card${column.activeCardCount === 1 ? '' : 's'}; the server only allows deleting an empty column, so move them first.` : 'This cannot be undone.'}</span>
+                    <span>Delete <strong>{column.name}</strong>? {column.activeCardCount > 0 ? `It holds ${column.activeCardCount} card${column.activeCardCount === 1 ? '' : 's'}; move them to another column first.` : 'This cannot be undone.'}</span>
                     <button className="btn sm danger" type="button" disabled={readOnly || busy} onClick={() => remove(column.id)}>Delete column</button>
                     <button className="btn sm" type="button" onClick={() => setConfirming(null)}>Keep</button>
                   </p>

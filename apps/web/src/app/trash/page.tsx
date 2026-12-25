@@ -103,7 +103,7 @@ function TrashScreen() {
       <header className="recovery-heading"><div><h1>Trash</h1></div><Link className="btn recovery-project-link" href="/projects"><Icon name="folder" />Browse projects</Link></header>
       <section className="recovery-overview" aria-label="Recovery overview">
         <span className="overview-mark"><Icon name="restore" /></span>
-        <div className="overview-copy"><strong>{rows.length}</strong><span>loaded deleted cards</span></div>
+        <div className="overview-copy"><strong>{rows.length}</strong><span>deleted cards</span></div>
         <div className="overview-separator" aria-hidden="true" />
         <div className="overview-metric available"><Icon name="check-circle" /><span><strong>{restorable}</strong> within window</span></div>
         <div className={`overview-metric soon${expiring ? ' is-active' : ''}`}><Icon name="clock" /><span><strong>{expiring}</strong> expiring soon</span></div>
@@ -111,7 +111,7 @@ function TrashScreen() {
       <section className="recovery-queue" aria-labelledby="trashTitle">
         <div className="recovery-queue-head"><div><h2 id="trashTitle">Deleted cards</h2><p>Recovery window: 24 hours</p></div><span className="recovery-count">{filtered.length} {filtered.length === 1 ? 'card' : 'cards'}</span></div>
         <div className="recovery-toolbar">
-          <label className="recovery-search" htmlFor="trashSearch"><Icon name="search" /><span className="sr-only">Search deleted cards</span><input type="search" id="trashSearch" placeholder="Search loaded deleted cards" autoComplete="off" value={q} onChange={(event) => setQ(event.target.value)} /></label>
+          <label className="recovery-search" htmlFor="trashSearch"><Icon name="search" /><span className="sr-only">Search deleted cards</span><input type="search" id="trashSearch" placeholder="Search deleted cards" autoComplete="off" value={q} onChange={(event) => setQ(event.target.value)} /></label>
           <label className="recovery-filter"><span className="sr-only">Project</span>
             <select id="trashProject" aria-label="Filter by project" value={project?.id ?? ''} onChange={(event) => { setProjectId(event.target.value); setQ(''); }}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -119,12 +119,12 @@ function TrashScreen() {
           </label>
           <button className="recovery-clear" type="button" hidden={!needle} onClick={() => setQ('')}>Clear filters</button>
         </div>
-        <div className="recovery-results"><span aria-live="polite">{needle ? `${filtered.length} matching ${filtered.length === 1 ? 'card' : 'cards'}` : 'Loaded deleted cards'}</span><span>Nearest deadline first</span></div>
+        <div className="recovery-results"><span aria-live="polite">{needle ? `${filtered.length} matching ${filtered.length === 1 ? 'card' : 'cards'}` : 'Deleted cards'}</span><span>Nearest deadline first</span></div>
         <div id="trashList">
           {trash.isPending && project && <div className="recovery-empty"><strong>Loading…</strong></div>}
           {trash.isError && <ErrorNote error={trash.error} ctx={{ role: normalizeRole(project?.role) }} onRetry={() => void trash.refetch()} />}
           {trash.isSuccess && filtered.length === 0 && (
-            <div className="recovery-empty"><Icon name="trash" /><strong>{needle ? 'No matching cards' : 'Trash is empty'}</strong><span>{needle ? 'Try a different search.' : 'No deleted cards loaded in this project.'}</span>{needle && <button type="button" onClick={() => setQ('')}>Clear filters</button>}</div>
+            <div className="recovery-empty"><Icon name="trash" /><strong>{needle ? 'No matching cards' : 'Trash is empty'}</strong><span>{needle ? 'Try a different search.' : 'Nothing has been deleted in this project recently.'}</span>{needle && <button type="button" onClick={() => setQ('')}>Clear filters</button>}</div>
           )}
           {filtered.map((row) => {
             const remaining = remainingOf(row);
@@ -147,8 +147,8 @@ function TrashScreen() {
         </div>
         <FeedControls name="deleted cards" queryKey={queryKey} feed={trash} loaded={rows.length} />
       </section>
-      <p className="field-help">Search and counts cover loaded cards. Load more to see further history.</p>
-      <p className="recovery-foot"><Icon name="info" />Restored cards return to their original board. Times use the server clock.</p>
+      <p className="field-help">Search looks at the cards shown here. Load more to see the rest.</p>
+      <p className="recovery-foot"><Icon name="info" />Restored cards return to their original board. </p>
       <DialogLayer open={!!pick && pick.row.projectId===project?.id && !!actorId} onClose={() => { if (!restore.isPending) setPick(null); }} labelledBy="restoreTitle" describedBy="restoreCopy">
         {pick && (
           <>

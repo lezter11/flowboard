@@ -79,3 +79,11 @@
   .invite-card[data-state="accepted"] .invite-state-note { animation: invite-in 420ms 500ms ease-out both; }
   .invite-art[data-art="check"]:hover { transform: rotate(-4deg) scale(1.05); transition: transform 160ms ease; }
 }
+
+/* Centred at every width, and nothing on the card smaller than 13px. */
+.invite-main { grid-template-columns: minmax(0, 1fr); }
+.invite-main > div { width: min(600px, 100%); }
+.invite-card { width: 100%; }
+.invite-card :is(.eyebrow, .badge, .invite-greeting, .invite-banner p, .auth-note, .invite-who, .invite-role strong, .invite-role span, .invite-account, .invite-privacy, .btn) { font-size: 13px; }
+.invite-card .invite-privacy { color: var(--muted); }
+.invite-card :is(.auth-note, .invite-privacy) .icon { width: 15px; height: 15px; margin-top: 2px; }

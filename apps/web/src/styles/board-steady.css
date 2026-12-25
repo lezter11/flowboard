@@ -37,3 +37,10 @@
 }
 @media (pointer: coarse) { .board-app .column-empty-action, .board-no-match .btn { min-height: 44px; padding-inline: 14px; } }
 @media (prefers-reduced-motion: reduce) { .board-busy:not([data-idle]) { animation-duration: 1ms; } }
+.board-app .board.is-list .column-empty:not(.is-over) { border-color: transparent; }
+
+/* Narrow columns: the date gets its own line, so Move always stays at the top right instead of dropping below. */
+@container (max-width: 290px) {
+  .board-app .board:not(.is-list) .card-head { row-gap: 2px; }
+  .board-app .board:not(.is-list) .card-head > .due { order: 1; flex-basis: 100%; }
+}

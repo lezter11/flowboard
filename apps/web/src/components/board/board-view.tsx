@@ -832,16 +832,16 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
         ))}
       </section>
       {columns.length === 0 && <p className="state-note">This board has no columns yet.</p>}
-      {strandedDrafts.map(([id, draft]) => <section key={id} className="state-note" aria-label="Retained new-card draft">
-        <h2>New-card draft kept</h2><p>Its original column is no longer available. Copy the text or choose a current column before creating it.</p>
-        <label>Draft title<textarea className="control" readOnly value={draft.title} /></label><p>Priority: {draft.priority || 'not selected'}</p>
-        {canEdit && columns.length > 0 && <><label>Destination column<select className="control" value={draftRecoveryColumn || columns[0]!.id} onChange={(event) => setDraftRecoveryColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+      {strandedDrafts.map(([id, draft]) => <section key={id} className="state-note" aria-label="Unsaved new card">
+        <h2>Your new card is not saved yet</h2><p>Its column is gone. Choose another column to add it to, or copy the text.</p>
+        <label>Card title<textarea className="control" readOnly value={draft.title} /></label><p>Priority: {draft.priority || 'not selected'}</p>
+        {canEdit && columns.length > 0 && <><label>Column<select className="control" value={draftRecoveryColumn || columns[0]!.id} onChange={(event) => setDraftRecoveryColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
           <button className="btn" type="button" disabled={!!quickAddUnresolved} onClick={(event) => {
             const target = columns.some((column) => column.id === draftRecoveryColumn) ? draftRecoveryColumn : columns[0]!.id;
-            if (quickDrafts[target]?.title || quickDrafts[target]?.priority) { setDropHint('The destination already has a new-card draft. Finish or cancel that draft first.'); return; }
+            if (quickDrafts[target]?.title || quickDrafts[target]?.priority) { setDropHint('You already started a new card in that column. Finish or cancel it first.'); return; }
             setQuickDrafts((all) => { const next = { ...all, [target]: draft }; delete next[id]; return next; });
             setFilters(EMPTY_FILTERS); openComposer(target, event.currentTarget);
-          }}>Use draft in selected column</button></>}
+          }}>Use this column</button></>}
       </section>)}
 
       <footer className="board-foot">

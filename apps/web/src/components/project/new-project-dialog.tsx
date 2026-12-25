@@ -98,12 +98,12 @@ export function NewProjectDialog({ open, onClose, usage }: { open: boolean; onCl
             </div>
             {advice && <QuotaPanel advice={advice} role="alert" onNavigate={onClose} archivedLink />}
             {error && <ErrorNote text={error} />}
-            <p className="field-help">Closing keeps this draft in this tab. {command.unresolved()?'The earlier request may have succeeded; retry its original request before editing.':''}</p>{failure != null && <ErrorNote error={failure} ctx={{ doing: 'creating projects' }} focusOnMount onRetry={() => void submit()} />}
+            <p className="field-help">Closing keeps this draft in this tab. {command.unresolved()?'Your project may already be created. Try again before you edit; you will not get a second one.':''}</p>{failure != null && <ErrorNote error={failure} ctx={{ doing: 'creating projects' }} focusOnMount onRetry={() => void submit()} />}
           </div>
           <footer className="dialog-foot">
             <span className="spacer" />
             <button className="btn" type="button" onClick={onClose}>Close and keep draft</button><button className="btn" type="button" disabled={busy||command.unresolved()} onClick={()=>{setName('');setDescription('');clearDirty();onClose();}}>Discard draft</button>
-            <button className="btn primary" type="submit" disabled={busy||!actorId}>{busy ? 'Creating…' : command.unresolved()?'Retry original project request':'Create project'}</button>
+            <button className="btn primary" type="submit" disabled={busy||!actorId}>{busy ? 'Creating…' : command.unresolved()?'Try again':'Create project'}</button>
           </footer>
         </form>
       )}

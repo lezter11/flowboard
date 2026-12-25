@@ -1,0 +1,19 @@
+/* Undo shows how long it stays: a thin line that shrinks with the real timer (see toasts.tsx). */
+.toast { position: relative; font-size: 13px; }
+.toast .toast-undo { font-size: 13px; }
+.toast-time { position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; overflow: hidden; border-radius: 999px; pointer-events: none; }
+.toast-time > span { display: block; height: 100%; border-radius: inherit; background: currentColor; opacity: 0.55; transform-origin: left center; }
+@media (prefers-reduced-motion: reduce) { .toast-time { display: none; } }
+@media (pointer: coarse) { .toast { padding-block: 1px; } .toast .toast-undo, .toast .toast-close { min-width: 44px; min-height: 44px; } }
+
+/* While a card is open its comment box and Save stay clear: messages sit in the space beside the drawer. */
+@media (min-width: 1061px) {
+  body:has(.drawer.is-open) .toasts { left: calc((100vw - 620px) / 2); width: min(440px, calc(100vw - 644px)); }
+}
+/* No room beside it: messages go to the top, just under the Close button. Phone dialogs sit at the bottom, so the same applies. */
+@media (max-width: 1060px) {
+  body:has(.drawer.is-open) .toasts { top: calc(var(--release-banner-height) + 62px); bottom: auto; }
+}
+@media (max-width: 720px) {
+  body:has(.dialog-layer) .toasts { top: calc(var(--release-banner-height) + 12px); bottom: auto; }
+}

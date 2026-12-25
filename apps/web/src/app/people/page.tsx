@@ -82,7 +82,7 @@ function PeopleScreen() {
       <div id="peopleUnavailable" className="people-unavailable">
         <span className="empty-symbol"><Icon name="lock" /></span>
         <h2>People unavailable</h2>
-        <p>The full People directory is for the project Owner and Project Manager. Board-scoped assignee and mention pickers remain available where you have permission.</p>
+        <p>Only the project Owner and Managers can see everyone in the project. You can still assign and mention people on boards you can edit.</p>
         <Link className="btn" href="/projects">Browse projects</Link>
       </div>
     );

@@ -86,26 +86,26 @@ function AddCardScreen() {
     return <section className="state-note"><h1>You cannot create cards here</h1><p>Viewers, archived boards and archived projects are read-only.</p><Link className="btn" href={backHref}>Back to board</Link></section>;
   }
 
-  if(formState.createdId&&!saved)return <section className="panel"><div className="panel-body stack"><h1>Card created</h1><p>The server confirmed this card. Its current details {created.isPending?'are loading.':'could not be loaded.'} Saving again will not create another card.</p>{created.error&&<ErrorNote error={created.error} onRetry={()=>void created.refetch()} />}<Link className="btn primary" href={`/board?id=${encodeURIComponent(boardId)}&card=${encodeURIComponent(formState.createdId)}`}>Open created card</Link><Link className="btn" href={backHref}>Back to board</Link><button className="btn primary" type="button" onClick={startAnother}>Create another card</button></div></section>;
+  if(formState.createdId&&!saved)return <section className="panel"><div className="panel-body stack"><h1>Card created</h1><p>Your card is saved. Its details {created.isPending?'are loading.':'could not be loaded.'} Saving again will not create another card.</p>{created.error&&<ErrorNote error={created.error} onRetry={()=>void created.refetch()} />}<Link className="btn primary" href={`/board?id=${encodeURIComponent(boardId)}&card=${encodeURIComponent(formState.createdId)}`}>Open created card</Link><Link className="btn" href={backHref}>Back to board</Link><button className="btn primary" type="button" onClick={startAnother}>Create another card</button></div></section>;
   return (
     <div id="addContent">
       <div className="page-head">
         <div className="page-head-copy">
           <p className="eyebrow">{project?.name} <span className="badge">{snapshot.board.name}</span></p>
           <h1>New card</h1>
-          <p className="page-sub"><span>Create the card first, then attach images and comments</span><span className="dot" aria-hidden="true" /><span>Card ID exists before any attachment</span></p>
+          <p className="page-sub"><span>Start with a title</span><span className="dot" aria-hidden="true" /><span>Images and comments come next</span></p>
         </div>
         <div className="page-actions"><Link className="btn" href={backHref}><Icon name="arrow-left" />Back to board</Link></div>
       </div>
       <div className="review-bar">
         <Icon name="info" />
-        <span><strong>Save-first contract.</strong> A title creates the card and returns a real card ID. Images and comments attach only after that ID exists.</span>
+        <span><strong>Save the card first.</strong> Then you can add images and comments.</span>
         <span className="spacer" />
       </div>
       <div className="steps" aria-label="Creation stages">
         <div className={`step${saved ? ' is-done' : ' is-active'}`}><span className="step-num">1</span><span className="step-copy"><strong>Card details</strong><span>Title, column and optional fields</span></span></div>
-        <div className={`step${saved ? ' is-done' : ''}`}><span className="step-num">2</span><span className="step-copy"><strong>Save card</strong><span>Server returns the card ID</span></span></div>
-        <div className={`step${saved ? ' is-active' : ''}`}><span className="step-num">3</span><span className="step-copy"><strong>Images and comments</strong><span>Attach to the saved card</span></span></div>
+        <div className={`step${saved ? ' is-done' : ''}`}><span className="step-num">2</span><span className="step-copy"><strong>Save card</strong><span>Create it on the board</span></span></div>
+        <div className={`step${saved ? ' is-active' : ''}`}><span className="step-num">3</span><span className="step-copy"><strong>Images and comments</strong><span>Add them to the saved card</span></span></div>
       </div>
 
       {saved ? (
@@ -116,7 +116,7 @@ function AddCardScreen() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <p className="eyebrow" style={{ marginBottom: 4 }}>Card saved {saved.key && <span className="badge accent">{saved.key}</span>}</p>
                 <h2>{saved.title}</h2>
-                <p>The card exists now. The server returned its ID, so images and comments can attach to a real record.</p>
+                <p>The card is on the board. You can add images and comments now.</p>
                 <div className="success-meta">
                   <span className="badge">{columns.find((c) => c.id === saved.columnId)?.name}</span>
                   <span className="badge">{saved.priority === 'none' ? 'No priority' : saved.priority}</span>
@@ -136,7 +136,7 @@ function AddCardScreen() {
       ) : (
         <form id="addCardForm" noValidate onSubmit={submit}>
           {formState.receipts.length>0&&<p className="note">Previously created: {formState.receipts.map((id,index)=><Link key={id} href={`/board?id=${encodeURIComponent(boardId??'')}&card=${encodeURIComponent(id)}`}>Card {index+1}{index<formState.receipts.length-1?', ':''}</Link>)}</p>}
-          {form.command.unresolved()&&<p className="note" role="status">The card may already exist. Retry the original request; fields stay locked until its outcome is confirmed.</p>}
+          {form.command.unresolved()&&<p className="note" role="status">This card may already be saved. Try again to check; you will not get a second copy.</p>}
           <fieldset disabled={locked} style={{border:0,padding:0,margin:0,minWidth:0}}>
           <div className="split-layout">
             <div className="stack">
@@ -146,13 +146,13 @@ function AddCardScreen() {
                   <div className="field span-2">
                     <label className="field-label" htmlFor="cardTitle">Title <span className="required" aria-hidden="true">*</span></label>
                     <input className="control" id="cardTitle" type="text" maxLength={200} autoComplete="off" placeholder="What needs to be done?" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} aria-invalid={errors.title ? true : undefined} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">1–200 characters. Plain text; no HTML is rendered.</p><span className="char-count">{title.length} / 200</span></div>
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 200 characters.</p><span className="char-count">{title.length} / 200</span></div>
                     <p className="form-error" role="alert" hidden={!errors.title}>{errors.title}</p>
                   </div>
                   <div className="field span-2">
                     <label className="field-label" htmlFor="cardDescription">Description <span className="faint">(optional)</span></label>
                     <textarea className="control textarea" id="cardDescription" maxLength={20000} placeholder="Add context, acceptance notes or a link to the brief." value={description} onChange={(event) => setDescription(event.target.value)} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Plain text, up to 20,000 characters.</p><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 20,000 characters.</p><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="cardColumn">Column</label>
@@ -172,7 +172,6 @@ function AddCardScreen() {
                       <input className="control" id="cardDue" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
                       <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => setDue('')}><Icon name="x" /></button>
                     </div>
-                    <p className="field-help">A calendar date with no time or timezone.</p>
                   </div>
                 </div>
               </section>
@@ -198,7 +197,7 @@ function AddCardScreen() {
                 )}
                 <div className="selection-summary" style={{ marginTop: 8 }}>{assignees.length ? `${assignees.length} assigned` : 'Unassigned'}</div>
               </section>
-              <div className="note"><Icon name="lock" /><span>Images and comments are added on the next step, after the card is saved. They are never staged against a temporary or client-only card.</span></div>
+              <div className="note"><Icon name="lock" /><span>You can add images and comments after the card is saved.</span></div>
             </div>
             <aside className="stack">
               <section className="panel">
@@ -207,14 +206,12 @@ function AddCardScreen() {
                   <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Project</span><span className="small">{project?.name}</span></div>
                   <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Board</span><span className="small">{snapshot.board.name}</span></div>
                   <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Created by</span><span className="small">{state.status === 'ready' ? state.session.actor.displayName : '—'}</span></div>
-                  <div className="note"><Icon name="info" /><span>The card key is assigned by the server when the card is created.</span></div>
                 </div>
               </section>
               <section className="panel">
                 <div className="panel-head"><div className="panel-head-copy"><h2 className="panel-title">Private by default</h2></div></div>
                 <div className="panel-body stack-sm">
-                  <p className="small muted" style={{ lineHeight: 1.55 }}>The card is visible only to people with a grant on {project?.name}. Adding an image does not make it public.</p>
-                  <div className="note"><Icon name="image" /><span>Images use authenticated delivery. A copied image URL is not a public link.</span></div>
+                  <p className="small muted" style={{ lineHeight: 1.55 }}>Only people who can open this board can see the card and its images.</p>
                 </div>
               </section>
             </aside>
@@ -226,7 +223,7 @@ function AddCardScreen() {
             <span className={`dirty-note${dirty ? ' is-dirty' : ''}`}><span className="dot" />{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>
             <span className="spacer" />
             <Link className="btn" href={backHref}>Cancel</Link>
-            <button className="btn primary" type="submit" disabled={busy}><Icon name="plus" />{busy ? 'Saving…' : form.command.unresolved()?'Retry original card request':'Save card'}</button>
+            <button className="btn primary" type="submit" disabled={busy}><Icon name="plus" />{busy ? 'Saving…' : form.command.unresolved()?'Try again':'Save card'}</button>
           </div>
         </form>
       )}

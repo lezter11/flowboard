@@ -189,7 +189,7 @@ export function BoardColumn(props: Props) {
               <div className="quick-add-actions">
                 <span className="hint">Choose a priority · Enter to add · Esc to cancel</span>
                 <button className="btn ghost sm" type="button" disabled={props.quickAddBusy || props.quickAddUnresolved} onClick={reset}>Cancel</button>
-                <button className="btn primary sm" type="submit" disabled={props.quickAddBusy}>{props.quickAddBusy ? 'Adding…' : props.quickAddUnresolved ? 'Retry original request' : 'Add card'}</button>
+                <button className="btn primary sm" type="submit" disabled={props.quickAddBusy}>{props.quickAddBusy ? 'Adding…' : props.quickAddUnresolved ? 'Try again' : 'Add card'}</button>
               </div>
             </form>
           </div>
@@ -234,7 +234,7 @@ export function BoardColumn(props: Props) {
           )}
         </div>
         {unloaded > 0 && <p className="column-more-note" role="status" style={{ fontSize: 12, color: 'var(--muted)', padding: '2px 4px' }}>Showing {column.cards.length} of {column.matchingCardCount} {filtering ? 'matching cards' : 'cards'}</p>}
-        {props.pagesReset && <p className="hint" role="status">The cards changed, so this list starts from the top again. Anything you typed is kept.</p>}
+        {props.pagesReset && !filtering && <p className="hint" role="status">The cards changed, so this list starts from the top again. Anything you typed is kept.</p>}
         {props.pageSources?.map((source) => {
           const stale = source.error instanceof ApiError && source.error.code === 'STALE_CURSOR';
           return <div key={`${source.boardId}:${source.columnId}`}>

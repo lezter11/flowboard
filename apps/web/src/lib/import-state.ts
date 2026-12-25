@@ -4,7 +4,7 @@ import { ApiError } from './api.ts';
 import { createRetainedCommand } from './retained-command.ts';
 import { setUnsaved } from './unsaved.ts';
 export const importProcessing = (state:ImportState) => ['uploaded','validating','committing'].includes(state);
-export function importStateText(state:ImportState) {return {uploaded:'Workbook uploaded. Waiting for validation.',validating:'Validating workbook. No cards created yet.',invalid:'Preview needs correction. No cards created.',ready:'Preview ready. Confirm explicitly to create new cards.',committing:'Import is being committed. Waiting for its actual result.',committed:'Import committed.',failed:'Import failed. Review its outcome before trying again.',cancelled:'Preview cancelled.',expired:'Preview expired. Upload the workbook again.'}[state];}
+export function importStateText(state:ImportState) {return {uploaded:'File uploaded. Waiting to be checked.',validating:'Checking your file. No cards added yet.',invalid:'Some rows need fixing. No cards added.',ready:'Preview ready. Confirm to add the cards.',committing:'Adding your cards. Waiting for the result.',committed:'Import finished.',failed:'Import failed. Check the rows below before you try again.',cancelled:'Preview cancelled.',expired:'Preview expired. Upload the file again.'}[state];}
 export function importRowsPage(status:ImportStatus,expected:Pick<ImportStatus,'id'|'version'|'state'|'previewDigest'>) {
   if(status.id!==expected.id || status.version!==expected.version || status.state!==expected.state || status.previewDigest!==expected.previewDigest) throw new ApiError(409,'STALE_CURSOR','The import changed. Reload its current preview.');
   return {data:status.rows.map((row)=>({...row,id:String(row.rowNumber)})),nextCursor:status.nextCursor};
