@@ -31,7 +31,9 @@ export async function sidebarFlow({ page, expect, fixture, base }) {
   await rail.getByRole('link', { name: /^Inbox/ }).click();
   await expect(page).toHaveURL(/\/inbox/);
   await expect(board(fixture.board.name)).toBeVisible();
-  await rail.getByRole('button', { name: 'Manage', exact: true }).click();
+  // Whether Manage is open is remembered on this device, so only open it when it is folded.
+  const manage = rail.getByRole('button', { name: 'Manage', exact: true });
+  if (await manage.getAttribute('aria-expanded') === 'false') await manage.click();
   await rail.getByRole('link', { name: 'Trash', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/trash\\?project=${fixture.project.id}`));
 

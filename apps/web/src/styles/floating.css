@@ -2,20 +2,25 @@
    Never on cards, columns, the card drawer, forms or the desktop sidebar. 86% fill keeps muted text at AA over any background (DESIGN.md). */
 :root { --glass-fill: 86%; --glass-blur: blur(14px) saturate(1.4); --glass-edge: inset 0 1px 0 rgb(255 255 255 / .35); }
 [data-theme="dark"] { --glass-edge: inset 0 1px 0 rgb(255 255 255 / .07); }
-.glass { background: var(--glass-tint, var(--surface)); border: 1px solid var(--line); box-shadow: var(--shadow-md); }
+.glass.glass { background: var(--glass-tint, var(--surface)); border: 1px solid var(--line); box-shadow: var(--shadow-md); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass {
+  .glass.glass {
     background: color-mix(in srgb, var(--glass-tint, var(--surface)) var(--glass-fill), transparent);
     -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
     box-shadow: var(--glass-edge), var(--shadow-md);
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  .glass { background: var(--glass-tint, var(--surface)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shadow-md); }
+  .glass.glass { background: var(--glass-tint, var(--surface)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shadow-md); }
 }
-@media (prefers-contrast: more) { .glass { border-color: var(--ink-soft); } }
+@media (prefers-contrast: more) { .glass.glass { border-color: var(--ink-soft); } }
 
 .topbar.glass { border-width: 0 0 1px; box-shadow: none; }
+.rail.glass { border-width: 0 1px 0 0; box-shadow: var(--shadow-lg); }
+.toast { --glass-tint: var(--ink); }
+.toast.tone-danger { --glass-tint: var(--danger); }
+.toast.tone-success { --glass-tint: var(--accent); }
+.toast.glass { border-color: transparent; }
 /* Inside a dialog or the card drawer the scrim would tint the glass grey, so menus there stay solid. */
 :is(.dialog-layer, .drawer) .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 

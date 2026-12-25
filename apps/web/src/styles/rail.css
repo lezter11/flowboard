@@ -1,7 +1,6 @@
 /* Sidebar (DESIGN.md, 26 Dec 2026): one plum action, quiet 34px rows, boards on curved branches, one highlight that slides between rows.
    Icon-only mode is html[data-rail="mini"] on wide screens. The phone sidebar is the same markup on glass. */
 .rail { gap: 12px; padding: 16px 12px 10px; --glass-tint: var(--rail); font-size: 13.5px; }
-.rail.glass { border-width: 0 1px 0 0; }
 .rail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding-left: 4px; }
 .rail-collapse { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--muted); cursor: pointer; }
 .rail-collapse:hover { background: color-mix(in srgb, var(--surface) 75%, transparent); color: var(--ink); }
