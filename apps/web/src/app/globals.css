@@ -30,6 +30,9 @@
 @import "../styles/boards-stack.css";
 @import "../styles/connections.css";
 @import "../styles/release-banner.css";
+@import "../styles/search-palette.css";
+@import "../styles/loading.css";
+@import "../styles/board-drag.css";
 @import "../styles/board-steady.css";
 @import "../styles/toasts.css";
 @import "../styles/floating.css";
@@ -43,5 +46,5 @@
 .drawer { max-width: 100vw; }
 .drawer-foot { flex-wrap: wrap; gap: 8px; }
 .drawer-foot .foot-actions { flex-wrap: wrap; }
-.drawer-scroll, .detail-meta > .field { min-width: 0; }
+.drawer-scroll { min-width: 0; }
 @media (max-width: 480px) { .drawer-foot .save-state { flex: 1 1 100%; } .drawer-foot .foot-actions { margin-left: 0; width: 100%; justify-content: flex-end; } }

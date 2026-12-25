@@ -113,7 +113,7 @@ export default function InboxPage() {
           <div className="stream-scroll" tabIndex={0} role="region" aria-label="Notification threads">
             <div className="stream-inner">
               {feed.isError ? <div className="stream-empty" role="alert"><h3>{describeError(feed.error)}</h3></div>
-                : feed.isPending ? <p role="status">Loading notifications…</p> : visible.length === 0 ? empty
+                : feed.isPending ? <><p className="sr-only" role="status">Loading notifications…</p><div className="inbox-loading loading-block" aria-hidden="true">{[0, 1, 2, 3].map((at) => <div key={at}><i className="bone" /><i className="bone is-half" /><i className="bone" /></div>)}</div></> : visible.length === 0 ? empty
                 : lane === 'all' ? LANES.map((l) => {
                     const inLane = visible.filter((n) => laneOf(n) === l.id);
                     return inLane.length ? (

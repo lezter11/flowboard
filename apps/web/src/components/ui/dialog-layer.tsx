@@ -39,7 +39,7 @@ export function DialogLayer({ open, onClose, labelledBy, describedBy, className,
     const first = layer?.querySelector<HTMLElement>('[data-autofocus]') ?? layer?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
-      if(!stackEntry.isTop())return;
+      if(!stackEntry.isTop()||event.isComposing)return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); closeRef.current(); return; }
       if (event.key !== 'Tab' || !layer) return;
       const items = Array.from(layer.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);

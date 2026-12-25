@@ -1,0 +1,15 @@
+/* Outlines of the board and the inbox while they load. The shapes themselves (.bone, .loading-block) are in proto/detail.css. */
+.board-loading { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+.board-loading-head { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.board-loading-head .bone { width: 110px; height: 28px; margin: 0; }
+.board-loading-head .bone:first-child { width: min(240px, 50%); }
+.board-loading-columns { display: flex; flex: 1; gap: 14px; min-height: 0; }
+.board-loading-column { flex: 1 0 240px; min-width: 0; padding: 12px; border-radius: 16px; background: color-mix(in srgb, var(--surface-3) 60%, transparent); }
+.board-loading-column > .bone { margin: 4px 0 14px; }
+.board-loading-card { margin-bottom: 8px; padding: 6px 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+@media (max-width: 720px) { .board-loading-column { flex-basis: min(86vw, 400px); } .board-loading-head .bone:last-child { display: none; } }
+.inbox-loading { display: grid; gap: 4px; padding: 6px 4px; }
+.inbox-loading > div { display: grid; grid-template-columns: 34px 1fr; column-gap: 12px; padding: 12px 10px; }
+.inbox-loading > div > .bone:first-child { grid-row: span 2; width: 34px; height: 34px; margin: 0; border-radius: 50%; }
+.inbox-loading > div > .bone + .bone { margin-top: 2px; }
+.inbox-loading > div > .bone:last-child { margin-top: 8px; }
