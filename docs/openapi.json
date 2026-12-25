@@ -3089,8 +3089,8 @@
     "/api/v1/cards/{cardId}": {
       "get": {
         "operationId": "get_api_v1_cards_cardId",
-        "summary": "Read card detail and public referenced people under current project/board access; Drive document links require a browser session",
-        "description": "Read card detail and public referenced people under current project/board access; Drive document links require a browser session",
+        "summary": "Read card detail and public referenced people under current project/board access; card links require a browser session",
+        "description": "Read card detail and public referenced people under current project/board access; card links require a browser session",
         "security": [
           {
             "sessionCookie": []
@@ -3112,7 +3112,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read card detail and public referenced people under current project/board access; Drive document links require a browser session",
+            "description": "Read card detail and public referenced people under current project/board access; card links require a browser session",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -16079,7 +16079,7 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "apps/api/src/http/routes/cards.ts; routes/trash.ts",
-        "description": "Create, move, undo, trash and restore do not return Drive document links.",
+        "description": "Create, move, undo, trash and restore do not return card links.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "CardResponseWithReplayFlag": {
@@ -16331,7 +16331,7 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "apps/api/src/http/routes/cards.ts; routes/trash.ts; apps/api/src/http/routes/*:optional replayed envelope flag",
-        "description": "Create, move, undo, trash and restore do not return Drive document links.",
+        "description": "Create, move, undo, trash and restore do not return card links.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "CardSearchResponse": {
@@ -25607,7 +25607,7 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "apps/api/src/http/routes/cards.ts:GET cards/:cardId PAT projection",
-        "description": "Machine responses omit Drive document links.",
+        "description": "Machine responses omit card links.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "PersonDisplay": {
@@ -30045,7 +30045,7 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "packages/contracts/src/index.ts:updateCardInputSchema",
-        "description": "Optional documentLinks replaces the ordered list of up to 10 unique HTTPS Drive, Docs or Sheets sharing links. Omit to preserve the list or send [] to clear it. Runtime validation checks hosts, sharing paths and supported parameters.",
+        "description": "Optional documentLinks replaces the ordered list of up to 10 unique HTTPS web links, such as a GitHub pull request, a Figma file or a Google Doc. Omit to preserve the list or send [] to clear it. Runtime validation rejects other schemes, sign-in details, ports, IP addresses and private host names. Flowboard never fetches these links.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "UpdateColumnInput": {
