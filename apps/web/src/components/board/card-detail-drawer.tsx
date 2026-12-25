@@ -425,14 +425,15 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
 
   const mayEdit = !!actorId && can(role, 'edit') && !duplicateMarked;
   const unsaved = unsavedFields(draft, base);
-  const saveFailed = save.isError && fieldsDirty;
+  // A refused tick leaves its error in saveFailure; Save changes has its own.
+  const saveFailed = (save.isError || saveFailure != null) && fieldsDirty;
   const saveBar = !duplicateMarked && (fieldsDirty || session.fields.unresolved() || save.isPending || justSaved);
   // Save, Discard and the notes above them go away once used. When that takes the focus with it, keep the keyboard inside the drawer.
   useEffect(() => { if (document.activeElement === document.body && !dialogStack.top()) document.querySelector<HTMLElement>('#cardDrawer.is-open')?.focus({ preventScroll: true }); });
   // Once the newer version is on screen, the conflict note says it all; the refused save underneath would only repeat it.
   const showSaveFailure = saveFailure != null && !(conflict && isStale(saveFailure));
   const fieldsLocked = !editable;
-  const saveText = session.fields.unresolved() && !save.isPending && !tickPending ? 'Not sure this saved' : saveBarText({ saving: save.isPending || tickPending, failed: save.isError && fieldsDirty, dirty:fieldsDirty, reason: save.isError ? describeFailure(save.error, noteCtx).title : undefined });
+  const saveText = session.fields.unresolved() && !save.isPending && !tickPending ? 'Not sure this saved' : saveBarText({ saving: save.isPending || tickPending, failed: saveFailed, dirty:fieldsDirty, reason: saveFailed ? describeFailure(save.error ?? saveFailure, noteCtx).title : undefined });
   /** Only the tick itself is on its way: nothing for the person to save or discard. */
   const tickOnly = tickPending && [...unsaved].every((field) => field === 'description');
   const structureLocked = unresolved || save.isPending || moving || duplicateLocked;
