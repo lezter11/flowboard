@@ -13,7 +13,7 @@ export async function cardDrawerFlow({ page, expect, fixture }) {
   await expect(drawer).toHaveAccessibleName('Card details: Regression card 01');
   await expect(drawer.getByText('High', { exact: true })).toBeVisible();
   assert.equal(await drawer.locator('input, textarea, select, [role="combobox"]').count(), 0, 'no field exists before the saved card arrives');
-  await expect(drawer.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^(Save changes|Saving…|Try again)$/ })).toHaveCount(0);
   release();
   await expect(drawer.getByRole('textbox', { name: 'Card title', exact: true })).toHaveValue('Regression card 01');
   await page.unroute(path);
@@ -41,7 +41,7 @@ export async function cardDrawerFlow({ page, expect, fixture }) {
   await expect(drawer.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Edited description https://example.invalid/brief.');
   await drawer.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(drawer.getByText('Synthetic full card description', { exact: true })).toBeVisible();
-  await expect(drawer.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^(Save changes|Saving…|Try again)$/ })).toHaveCount(0);
   assert.equal(await drawer.evaluate((element) => element.contains(document.activeElement)), true, 'focus stays in the drawer when the save bar goes');
   await drawer.getByRole('button', { name: 'Close card details', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

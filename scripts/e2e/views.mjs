@@ -59,7 +59,7 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   // Changing the date in the drawer moves the card on the calendar.
   await drawer.getByLabel('Due date', { exact: true }).fill(`${current}-16`);
   await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(drawer.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^(Save changes|Saving…|Try again)$/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Close card details', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(more.or(day(`${current}-15`).getByRole('button', { name: /^2 more on / }))).toBeFocused();
@@ -126,7 +126,7 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   assert.equal(patches.length, 0, 'changing items waits for Save changes');
   await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect.poll(async () => (await saved()).description).toBe('- [ ] Buy blue paint\n- [ ] Call the printer');
-  await expect(drawer.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^(Save changes|Saving…|Try again)$/ })).toHaveCount(0);
   // A tick saves at once and alone: the unsaved title stays unsaved.
   const heading = drawer.getByRole('textbox', { name: 'Card title', exact: true });
   await heading.fill('Unsaved title');
@@ -149,6 +149,8 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   assert.equal((await saved()).description, 'Rewritten by a colleague');
   await expect(drawer.getByRole('checkbox', { name: 'Call the printer', exact: true })).toBeChecked();
   await drawer.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(drawer.getByText('Someone else changed this card.', { exact: true })).toHaveCount(0);
+  await expect(drawer.getByText('Rewritten by a colleague', { exact: true })).toHaveCount(1);
   await expect(drawer.getByText('Rewritten by a colleague', { exact: true })).toBeVisible();
   observations.results.push({ name: 'Checklist items are added, edited, removed and ticked; a tick saves the description alone, keeps other unsaved edits and never overwrites a colleague', status: 'pass' });
 
