@@ -191,9 +191,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       onPointerMove={(event) => { if (event.pointerType === 'mouse' && active?.id !== option.id) setActiveId(option.id); }}
       onMouseDown={(event) => event.preventDefault()} onClick={option.run}>
       <span className="palette-icon" aria-hidden="true"><Icon name={option.icon} /></span>
-      <span className="palette-label"><Highlight text={option.label} query={option.quiet ? '' : query} /></span>
-      {option.detail && <span className="palette-detail">{option.detail}</span>}
-      {option.tag && <span className="palette-tag">{option.tag}</span>}
+      <span className="palette-text">
+        <span className="palette-label"><Highlight text={option.label} query={option.quiet ? '' : query} /></span>
+        {option.detail && <><span className="sr-only">, </span><span className="palette-detail">{option.detail}</span></>}
+      </span>
+      {option.tag && <span className={`palette-tag${option.id.startsWith('card-') ? ' is-key' : ''}`}>{option.tag}</span>}
       <Icon name="arrow-right" className="palette-go" />
     </div>
   );
