@@ -46,6 +46,13 @@ export async function searchPaletteFlow({ page, expect, fixture }) {
   await expect(palette.getByRole('option', { name: /Regression card 23/ })).toBeVisible();
   await box.fill('zzz no such card');
   await expect(palette.getByText('Nothing found for “zzz no such card”.')).toBeVisible();
+  // Add a card opens this board's own form, with the title ready to type.
+  await box.fill('add a card');
+  await palette.getByRole('option', { name: /^Add a card/ }).click();
+  const form = page.getByRole('textbox', { name: /^New card title in / });
+  await expect(palette).toHaveCount(0);
+  await expect(form).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
   page.off('request', record);
 }

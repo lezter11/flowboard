@@ -1,7 +1,5 @@
-import { OPEN_SEARCH_EVENT } from './search-palette';
-
 /** Small messages between the sidebar and whatever page is open. */
-export { OPEN_SEARCH_EVENT } from './search-palette';
+export const OPEN_SEARCH_EVENT = 'flowboard:open-search';
 /** Cancelable: the open board calls preventDefault() when it has opened its own new-card form. */
 export const NEW_CARD_EVENT = 'flowboard:new-card';
 

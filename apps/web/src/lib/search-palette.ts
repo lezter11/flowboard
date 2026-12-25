@@ -1,7 +1,5 @@
 import type { CardSummary, SessionProjectSummary } from '@flowboard/contracts';
 
-/** The sidebar's Search row (and anything else) opens the palette with this window event. */
-export const OPEN_SEARCH_EVENT = 'flowboard:open-search';
 /** Cards are searched project by project, one request each. Never more than this many projects per step. */
 export const PROJECTS_PER_STEP = 5;
 /** The server returns this many matches per project; the best few are shown. */

@@ -14,7 +14,7 @@ import { toastFailure } from '@/lib/toast-failure';
 import { describeError, describeFailure, isStale } from '@/lib/errors';
 import { ErrorNote } from '@/components/ui/error-note';
 import { usePollKeys } from '@/components/polling';
-import { dueInfo, relativeTime } from '@/lib/dates';
+import { dueInfo, formatShort, relativeTime } from '@/lib/dates';
 import { describeActivity } from '@/lib/activity';
 import { ActivityDetails } from './activity-details';
 import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
@@ -621,7 +621,22 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       </div>
 
       {(conflict || error || showSaveFailure) && <div className="drawer-alerts">
-        {conflict && <div role="status" className="field-note conflict-note"><p>Updated by someone else. Your edits are kept; review the current values before saving.</p><p>Current title: {base.title} · priority: {base.priority} · due: {base.dueDate||'none'} · status: {columns.find((c)=>c.id===base.columnId)?.name??'unavailable'}</p><details><summary>Current saved description, assignees and documents</summary><p style={{whiteSpace:'pre-wrap'}}>{base.description||'No description'}</p><p>{base.assigneeIds.map((id)=>formatPersonName(names.get(id),'Unknown member')).join(', ')||'Unassigned'}</p><p>{base.documentLinks.map((link) => link.title).join(', ') || 'No document links'}</p></details><button className="btn sm" type="button" disabled={unresolved} onClick={()=>session.review()}>Use latest version, keep my edits</button></div>}
+        {conflict && <div role="status" className="field-note conflict-note">
+          <p><strong>Someone else changed this card.</strong> Your edits are kept. Check what is saved now before you save.</p>
+          <details open>
+            <summary>See what is saved now</summary>
+            <dl>
+              <dt>Title</dt><dd>{base.title}</dd>
+              <dt>Status</dt><dd>{columns.find((c)=>c.id===base.columnId)?.name??'Unavailable column'}</dd>
+              <dt>Priority</dt><dd>{PRIORITIES.find((option)=>option.value===base.priority)?.label}</dd>
+              <dt>Assignees</dt><dd>{base.assigneeIds.map((id)=>formatPersonName(names.get(id),'Unknown member')).join(', ')||'Unassigned'}</dd>
+              <dt>Due date</dt><dd>{base.dueDate?formatShort(base.dueDate):'No due date'}</dd>
+              <dt>Description</dt><dd>{base.description||'No description'}</dd>
+              <dt>Links</dt><dd>{base.documentLinks.map((link) => link.title).join(', ') || 'No links'}</dd>
+            </dl>
+          </details>
+          <button className="btn sm" type="button" disabled={unresolved} onClick={()=>session.review()}>Use latest version, keep my edits</button>
+        </div>}
         {error && <ErrorNote text={error} />}
         {showSaveFailure && <ErrorNote error={saveFailure} ctx={noteCtx} focusOnMount onRetry={() => submit()} />}
       </div>}
@@ -629,14 +644,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       {duplicateMarked || !(can(role, 'edit') || can(role, 'move')) ? (
         <footer className="drawer-foot"><div className="readonly-foot"><Icon name="lock" />Read-only</div></footer>
       ) : <>
-        <footer className="drawer-foot is-save" hidden={!saveBar}>
-          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}><span className="dot" /> <span>{saveText}{fieldsDirty && !saveFailed && !save.isPending && !tickPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}</span></span>
-          {(dirty || save.isPending) && !tickOnly && <div className="foot-actions">
+        {/* The message element stays in the page while the bar is folded away, so screen readers hear it change. */}
+        <footer className="drawer-foot is-save" data-idle={!saveBar || undefined}>
+          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}>{saveBar && <span className="dot" aria-hidden="true" />}<span role="status">{saveBar ? `${saveText}${fieldsDirty && !saveFailed && !save.isPending && !tickPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}` : ''}</span></span>
+          {saveBar && (dirty || save.isPending) && !tickOnly && <div className="foot-actions">
               <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving||duplicateLocked} onClick={() => {session.discard();setClosedEdits((n)=>n+1);setError('');setSaveFailure(null);}}>Discard</button>
               <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||tickPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Try again' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
           </div>}
         </footer>
-        <span className="sr-only" role="status">{saveBar ? saveText : ''}</span>
       </>}
     </>
   );
