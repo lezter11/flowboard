@@ -95,8 +95,10 @@ test('counting stays fast on the largest and most awkward descriptions', async (
   const f = await lifecycleFixture(t);
   const texts = ['```a\n'.repeat(3999), '- [ ] x\n'.repeat(2499), ' '.repeat(19_000) + '[', '\t \n'.repeat(6000) + '- [x] a', '- [ ]  '.repeat(2800), '`'.repeat(19_990) + '['];
   for (const [at, description] of texts.entries()) await seed(f, `big${at}`, { description, position: 2000 + at });
+  // A full page of the largest checklists, not just one of them.
+  for (let at = 0; at < 60; at++) await seed(f, `full${at}`, { description: '- [ ] a\n'.repeat(2499), position: 3000 + at });
   const started = performance.now();
-  const response = await f.request('GET', '/boards/brd?cardLimitPerColumn=15', 'owner');
+  const response = await f.request('GET', '/boards/brd?cardLimitPerColumn=100', 'owner');
   assert.equal(response.status, 200);
   assert.ok(performance.now() - started < 2000);
 });

@@ -78,7 +78,7 @@ test('due reminders arrive the day before and on the day, once each, in the work
   assert.equal((await at('2026-12-27T17:00:00Z')).created, 0, 'the same day again');
   assert.deepEqual((await alerts(f, 'member', 'due')).map(n => [n.title, n.body]), [['Discussion', 'This card is due tomorrow.']]);
   assert.equal((await at('2026-12-28T03:00:00Z')).created, 2);
-  assert.deepEqual((await alerts(f, 'member', 'due')).map(n => n.body), ['This card is due tomorrow.', 'This card is due today.']);
+  assert.deepEqual((await alerts(f, 'member', 'due')).map(n => [n.body, n.read]), [['This card is due tomorrow.', true], ['This card is due today.', false]], 'today replaces tomorrow');
   assert.equal((await at('2026-12-29T06:00:00Z')).created, 0, 'overdue cards do not nag');
   assert.deepEqual((await inbox(f, 'member')).map(n => n.type), ['due', 'due']);
 
@@ -106,4 +106,22 @@ test('due reminders skip finished, hidden, archived and inaccessible work', asyn
     await f.pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES('brd','prj','ws',$1,$2) ON CONFLICT DO NOTHING`, [id(f, 'member'), id(f, 'owner')]);
   }
   assert.equal((await createDueReminders(f.pool, { now })).created, 1);
+});
+
+test('moving the due date or finishing the card clears due alerts that are no longer true', async t => {
+  const f = await lifecycleFixture(t);
+  await f.pool.query("UPDATE cards SET due_date='2026-12-28' WHERE id='card'");
+  await f.pool.query("UPDATE columns SET category='done' WHERE id='col'");
+  await f.pool.query("INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',NOW())", [id(f, 'member')]);
+  const remind = (iso: string) => createDueReminders(f.pool, { now: new Date(iso) });
+  const unread = async () => (await alerts(f, 'member', 'due')).filter(n => !n.read).length;
+  await remind('2026-12-27T10:00:00Z');
+  await data(await f.request('PATCH', '/cards/card', 'member', { expectedVersion: 1, title: 'Same date' }));
+  assert.equal(await unread(), 1, 'other edits leave the alert alone');
+  await data(await f.request('PATCH', '/cards/card', 'member', { expectedVersion: 2, dueDate: '2027-02-10' }));
+  assert.equal(await unread(), 0);
+  await remind('2027-02-09T10:00:00Z');
+  assert.equal(await unread(), 1);
+  await data(await f.request('POST', '/cards/card/move', 'member', { toColumnId: 'col', previousCardId: null, nextCardId: null, expectedVersion: 3, expectedBoardVersion: await f.version() }));
+  assert.equal(await unread(), 0);
 });

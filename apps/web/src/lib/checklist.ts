@@ -87,6 +87,13 @@ const replace = (text: string, from: number, to: number, value: string) => text.
 export const itemText = (value: string) => value.replace(/\s+/g, ' ').trim();
 const itemAt = (text: string, index: number) => checklistItems(text)[index];
 
+/** Where an item is now: the same place if its words still match, else the one item with those words, else nowhere. */
+export function findItem(items: readonly ChecklistItem[], was: { index: number; text: string }): number | null {
+  if (items[was.index]?.text === was.text) return was.index;
+  const same = items.filter((item) => item.text === was.text);
+  return same.length === 1 ? same[0]!.index : null;
+}
+
 export function setItemDone(text: string, index: number, done: boolean): string {
   const item = itemAt(text, index);
   return !item || item.done === done ? text : replace(text, item.mark, item.mark + 1, done ? 'x' : ' ');

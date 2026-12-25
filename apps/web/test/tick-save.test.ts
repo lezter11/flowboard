@@ -111,3 +111,15 @@ test('a lost answer keeps the original request for Try again and does not guess'
   assert.equal(session.get().base.description, A);
   assert.equal(session.get().draft.description, AB, 'the later tick is still there, unsaved');
 });
+
+test('a tick on a card with a due date keeps the date, now and in the next save', async () => {
+  const session = createCardDraftSessions().forCard('actor', { ...card, dueDate: '2026-12-31' });
+  const tick = createTickSave(session, async () => ({ data: { version: 3 } }), { pending: () => undefined, saved: () => undefined, failed: () => undefined });
+  tick(A);
+  await settle();
+  assert.equal(session.get().base.dueDate, '2026-12-31');
+  assert.equal(session.get().draft.dueDate, '2026-12-31');
+  assert.equal(session.hasUnsaved(), false);
+  session.discard();
+  assert.equal(session.get().draft.dueDate, '2026-12-31');
+});

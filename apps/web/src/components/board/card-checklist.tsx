@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { addItem, checklistCount, checklistItems, descriptionParts, itemText, MAX_DESCRIPTION, removeItem, setItemDone, setItemText, type ChecklistItem } from '@/lib/checklist';
+import { addItem, checklistCount, checklistItems, descriptionParts, findItem, itemText, MAX_DESCRIPTION, removeItem, setItemDone, setItemText, type ChecklistItem } from '@/lib/checklist';
 import { textWithLinks } from '@/lib/card-fields';
 import { isComposingInput } from '@/lib/comment-state';
 import { Icon } from '@/components/ui/icon';
@@ -43,7 +43,7 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
   const items = checklistItems(value);
   const parts = descriptionParts(value);
   const { done, total } = checklistCount(items);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
   const [error, setError] = useState('');
   const [said, setSaid] = useState('');
   const root = useRef<HTMLDivElement>(null);
@@ -56,6 +56,13 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
     setError('');
     if (next !== value) onChange(next);
     return true;
+  };
+  /** The list can change while a box is open. The words go to the item they were typed for, or nowhere. */
+  const keepEdit = (text: string) => {
+    if (!editing) return false;
+    const index = findItem(items, editing);
+    if (index === null) { setError('Someone changed this item. Copy your words, press Escape and try again.'); return false; }
+    return keep(setItemText(value, index, text));
   };
   const remove = (item: ChecklistItem) => {
     if (!keep(removeItem(value, item.index))) return;
@@ -81,8 +88,8 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
           <ul className="check-list" aria-label="Checklist">
             {part.items.map((item) => (
               <li key={item.index} data-check={item.index} data-done={item.done || undefined} style={{ marginInlineStart: `${item.level * 20}px` }}>
-                {editing === item.index ? (
-                  <LineInput label={`Edit item: ${item.text}`} initial={item.text} onKeep={(text) => keep(setItemText(value, item.index, text))}
+                {editing?.index === item.index ? (
+                  <LineInput label={`Edit item: ${editing.text}`} initial={editing.text} onKeep={keepEdit}
                     onClose={(byKeyboard) => { setEditing(null); setError(''); if (byKeyboard) focusLater(`[data-check="${item.index}"] [data-check-edit]`); }} />
                 ) : <>
                   <label>
@@ -90,7 +97,7 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
                     <span>{linked(item.text)}</span>
                   </label>
                   {mayEdit && <span className="check-actions">
-                    <button className="icon-btn" data-check-edit type="button" aria-label={`Edit item: ${item.text}`} title="Edit item" aria-disabled={locked || undefined} onClick={() => { if (!locked) setEditing(item.index); }}><Icon name="edit" /></button>
+                    <button className="icon-btn" data-check-edit type="button" aria-label={`Edit item: ${item.text}`} title="Edit item" aria-disabled={locked || undefined} onClick={() => { if (!locked) setEditing({ index: item.index, text: item.text }); }}><Icon name="edit" /></button>
                     <button className="icon-btn" type="button" aria-label={`Remove item: ${item.text}`} title="Remove item" aria-disabled={locked || undefined} onClick={() => remove(item)}><Icon name="x" /></button>
                   </span>}
                 </>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addItem, checklistCount, checklistItems, descriptionParts, removeItem, setItemDone, setItemText } from '../src/lib/checklist.ts';
+import { findItem, addItem, checklistCount, checklistItems, descriptionParts, removeItem, setItemDone, setItemText } from '../src/lib/checklist.ts';
 
 const seen = (text: string) => checklistItems(text).map((item) => [item.text, item.done, item.level]);
 
@@ -72,4 +72,12 @@ test('parts cover the text and the items in order', () => {
   assert.deepEqual(descriptionParts(text).map((part) => (part.kind === 'text' ? part.text : part.items.map((item) => item.index))), ['Intro', [0, 1], 'Middle', [2], 'End']);
   assert.deepEqual(descriptionParts('  indented first line\nsecond').map((part) => part.kind === 'text' && part.text), ['  indented first line\nsecond']);
   assert.deepEqual(descriptionParts(''), []);
+});
+
+test('words typed for an item follow it when the list changes, and never land on another item', () => {
+  const was = { index: 1, text: 'B' };
+  assert.equal(findItem(checklistItems('- [ ] A\n- [ ] B'), was), 1);
+  assert.equal(findItem(checklistItems('- [ ] New\n- [ ] A\n- [ ] B'), was), 2);
+  assert.equal(findItem(checklistItems('- [ ] A\n- [ ] C'), was), null);
+  assert.equal(findItem(checklistItems('- [ ] B\n- [ ] A\n- [ ] B'), was), null);
 });

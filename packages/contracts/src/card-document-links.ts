@@ -3,11 +3,12 @@ import { z } from 'zod';
 export const MAX_CARD_DOCUMENT_LINKS = 10;
 const MAX_LINK_URL_LENGTH = 2000;
 // The field keeps its original name (documentLinks). It now holds any web link, not only Google files.
-const LINK_HELP = 'Use a full web address that starts with https://.';
+const LINK_HELP = 'Use a full web address that starts with https://, with a plain site name and no port or sign-in details.';
 
 /**
  * A link people can click, never one Flowboard opens by itself. Reject the spellings that hide where
- * a link goes: other schemes, sign-in details, ports, bare IP addresses, private names and look-alike hosts.
+ * a link goes: other schemes, sign-in details, ports, bare IP addresses and private names. Site names must be
+ * plain ASCII, so an international name appears in its raw xn-- form instead of looking like another site.
  */
 export function isSafeLinkUrl(value: string): boolean {
   if (/[\s\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value) || !/^https:\/\/[^/]/i.test(value)) return false;

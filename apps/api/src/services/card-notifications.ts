@@ -37,6 +37,11 @@ export async function settleUnassigned(client: pg.ClientBase, cardId: string, re
   );
 }
 
+/** A new due date, or a finished card, makes earlier due-date alerts wrong. */
+export async function settleDueAlerts(client: pg.ClientBase, cardId: string): Promise<void> {
+  await client.query("UPDATE notifications SET read = TRUE WHERE card_id = $1 AND type = 'due' AND read = FALSE", [cardId]);
+}
+
 /** Reminders wait until the morning in the workspace's own timezone. */
 export const DUE_REMINDER_HOUR = 8;
 
@@ -79,6 +84,13 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
      FROM fresh
      ON CONFLICT (id) DO NOTHING`,
     [now, DUE_REMINDER_HOUR, limit],
+  );
+  // "Due today" replaces "due tomorrow". A separate statement, so it never holds alert rows while waiting for a card.
+  await pool.query(
+    `UPDATE notifications n SET read = TRUE
+     WHERE n.type = 'due' AND n.read = FALSE AND EXISTS (
+       SELECT 1 FROM notifications newer
+       WHERE newer.type = 'due' AND newer.card_id = n.card_id AND newer.user_id = n.user_id AND newer.created_at > n.created_at)`,
   );
   return { created: result.rowCount ?? 0 };
 }
