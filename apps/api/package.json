@@ -13,13 +13,13 @@
     "pretest": "node scripts/dependency-patches.mjs --verify && npm run build --workspace @flowboard/mcp"
   },
   "dependencies": {
+    "@flowboard/mcp": "*",
     "@hono/node-server": "2.1.5",
     "fast-xml-parser": "5.11.2",
-    "hono": "4.13.14",
+    "hono": "4.13.28",
     "kysely": "0.29.7",
     "pg": "8.23.1",
-    "sharp": "0.35.5",
-    "@flowboard/mcp": "*"
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "wrangler": "4.156.2"
