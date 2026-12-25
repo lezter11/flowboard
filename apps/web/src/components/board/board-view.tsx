@@ -31,6 +31,8 @@ import { formatBoardsParam, parseBoardsParam, readMemory, resolveSelection, sect
 import { BoardSkeleton } from './board-skeleton';
 import { BoardSwitcher } from './board-switcher';
 import { addTarget, addableBoards, boardTone, cardBoardMap, mergeColumns, planMove, type MergeSource, type MergedColumn } from '@/lib/board-merge';
+import { createDragStore, dropIndex } from '@/lib/drag-store';
+import { useStableCallback, useStableList, useStableMap } from '@/lib/stable';
 import { useSession } from '@/lib/session';
 import { Icon } from '@/components/ui/icon';
 import { formatPersonName } from '@/lib/person-name';
@@ -44,8 +46,9 @@ import { useToast } from '@/components/ui/toasts';
 import { PollAge, usePolling, usePollHold, usePollKeys } from '@/components/polling';
 import { useShell } from '@/components/shell/shell-context';
 import { CardDetailDrawer } from '@/components/board/card-detail-drawer';
-import { BoardColumn, type DropTarget } from './board-column';
+import { BoardColumn, type ColumnPaging } from './board-column';
 import { MoveDialog } from './move-dialog';
+import { useTouchDrag } from './use-touch-drag';
 import type { CardStyle } from './board-card';
 
 /** Cards in display order. A merged column is already ordered (board, then position); a single board sorts as it always did. */
@@ -120,14 +123,21 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const undoSession=useMemo(()=>undoSessions.forBoards(actorId,boardIds),[actorId,boardIdentity]);
   const undoRequest=useSyncExternalStore(undoSession.subscribe,undoSession.get,undoSession.get);
   const [undoBusy,setUndoBusy]=useState(false);
-  const quickState=useSyncExternalStore(quickSession.subscribe,quickSession.get,quickSession.get);
-  const quickDrafts=quickState.drafts;const quickAddUnresolved=quickState.unresolved;
+  // The open form reads its own draft (QuickAddForm). The board listens only for what it shows itself, so typing a title does not redraw it.
+  const readUnresolved=()=>quickSession.get().unresolved;
+  const quickAddUnresolved=useSyncExternalStore(quickSession.subscribe,readUnresolved,readUnresolved);
+  const readDrafted=()=>JSON.stringify(Object.entries(quickSession.get().drafts).filter(([,draft])=>draft.title||draft.priority).map(([id])=>id));
+  const draftedColumns=useSyncExternalStore(quickSession.subscribe,readDrafted,readDrafted);
+  const readDraftBoard=()=>composerColumn?quickSession.get().drafts[composerColumn]?.assignment?.boardId:undefined;
+  const draftedBoardId=useSyncExternalStore(quickSession.subscribe,readDraftBoard,readDraftBoard);
   const setQuickDrafts=quickSession.setDrafts;const setQuickAddUnresolved=quickSession.setUnresolved;
   const [draftRecoveryColumn,setDraftRecoveryColumn]=useState('');
   const quickAddCommands={current:quickSession.commands};
   const [moveCard, setMoveCard] = useState<CardSummary | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [drop, setDrop] = useState<DropTarget | null>(null);
+  const [drag] = useState(createDragStore);
+  const boardRef = useRef<HTMLElement>(null);
+  const readDragging = () => drag.get().cardId !== null;
+  const dragging = useSyncExternalStore(drag.subscribe, readDragging, readDragging);
   const [dropHint, setDropHint] = useState('');
   const returnFocus = useRef<HTMLElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -172,7 +182,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
 
   // Boards that have data and are still reachable; a board that failed or vanished never blanks the others.
   const live = boardQueries.map((q, i) => ({ id: boardIds[i]!, index: i, query: q, data: q.data, lost: q.isError && lostOf(q) })).filter((b) => state.status==='ready'&&b.data&&!b.lost);
-  const dataKey = live.map((b) => `${b.id}:${b.query.dataUpdatedAt}`).join('|');
+  // A refresh that brought nothing new keeps the same data objects, so nothing below is worked out or drawn again.
+  const liveData = useStableList(live.flatMap((b) => [b.id, b.index, b.data!]));
   const boardInfo = useMemo(() => {
     const map = new Map<string, { id: string; name: string; index: number; snap: BoardSnapshotData; canEdit: boolean; canMove: boolean; isArchived: boolean }>();
     for (const b of live) {
@@ -184,8 +195,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataKey, role, projectArchived, columnPages, queryFilters, optimistic]);
-  const infos = [...boardInfo.values()];
+  }, [liveData, role, projectArchived, columnPages, queryFilters, optimistic]);
+  const infos = useMemo(() => [...boardInfo.values()], [boardInfo]);
   const sources: MergeSource[] = useMemo(() => infos.map((i) => ({ id: i.id, name: i.name, isArchived: i.isArchived, columns: i.snap.columns })), [infos]);
   const columns: MergedColumn[] = useMemo(() => (sources.length ? mergeColumns(sources) : []), [sources]);
   const boardOfCard = useMemo(() => cardBoardMap(sources), [sources]);
@@ -194,27 +205,26 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     for (const column of columns) for (const card of column.cards) map.set(card.id, { card, boardId: boardOfCard.get(card.id) ?? boardId, column });
     return map;
   }, [columns, boardOfCard, boardId]);
-  const people = useMemo(() => {
+  const filterPeople = useStableList(filterPeopleQueries.map((query) => (query.isError ? undefined : query.data)));
+  const people = useStableMap(useMemo(() => {
     const map = new Map<string, PersonDisplay>();
     for (const i of infos) for (const p of i.snap.people) if (!map.has(p.id) || p.activeInProject) map.set(p.id, p);
-    for (const query of filterPeopleQueries) if (!query.isError) for (const p of query.data ?? []) map.set(p.id, p);
+    for (const list of filterPeople) for (const p of list ?? []) map.set(p.id, p);
     return map;
-  }, [infos, filterPeopleQueries]);
+  }, [infos, filterPeople]));
   const canEditCard = useCallback((card: CardSummary) => boardInfo.get(boardOfCard.get(card.id) ?? boardId)?.canEdit ?? false, [boardInfo, boardOfCard, boardId]);
   const canMoveCard = useCallback((card: CardSummary) => boardInfo.get(boardOfCard.get(card.id) ?? boardId)?.canMove ?? false, [boardInfo, boardOfCard, boardId]);
   const addBoards = useMemo(() => addableBoards(infos, (i) => i.canEdit), [infos]);
-  const draftedBoardId = composerColumn ? quickDrafts[composerColumn]?.assignment?.boardId : undefined;
   const addBoardId = addBoards.find((b) => b.id === draftedBoardId)?.id
     ?? addBoards.find((b) => b.id === addBoardPick)?.id ?? addBoards[0]?.id ?? null;
   const canEdit = addBoards.length > 0;
   const quickPeople = useAssignablePeople(snapshot?.board.projectId, addBoardId, canEdit && composerColumn !== null);
   const canMove = infos.some((i) => i.canMove);
   const filtering = filtersActive(filters);
-  const chipFor = (card: CardSummary) => {
-    if (!merged) return null;
-    const info = boardInfo.get(boardOfCard.get(card.id) ?? '');
-    return info ? { name: info.name, tone: boardTone(info.index) } : null;
-  };
+  const chipSource = JSON.stringify(merged ? infos.map((info) => [info.id, info.name, boardTone(info.index)]) : []);
+  const chips = useMemo(() => new Map((JSON.parse(chipSource) as Array<[string, string, number]>).map(([id, name, tone]) => [id, { name, tone }])), [chipSource]);
+  const chipFor = useCallback((card: CardSummary) => (merged ? chips.get(boardOfCard.get(card.id) ?? '') ?? null : null), [merged, chips, boardOfCard]);
+  const asOfDateFor = useCallback((card: CardSummary) => boardInfo.get(card.boardId)?.snap.asOfDate ?? null, [boardInfo]);
 
   useEffect(() => {
     const onDown = (event: MouseEvent) => { if (!(event.target as Element).closest('.filter-wrap')) setMenu(null); };
@@ -253,7 +263,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   });
 
   // Do not swap the board under a drag or an optimistic move; the poll result is applied after the drop.
-  usePollHold(dragId !== null || moveMutation.isPending);
+  usePollHold(dragging || moveMutation.isPending);
 
   const retryUndo=useCallback(async(request:UndoRequest)=>{setUndoBusy(true);try{await request.command.run(request.input,(original,key)=>api.undoCardMove(request.cardId,original,key));undoSession.set(null);toast('Move undone.');refresh(request.boardId);}catch(error){if(request.command.unresolved())undoSession.set(request);else undoSession.set(null);toastFailure(toast,error,{role,projectName:project?.name});refresh(request.boardId);}finally{setUndoBusy(false);}},[undoSession,toast,refresh,role,project?.name]);
 
@@ -285,9 +295,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     const plan = planMove({ card: entry.card, boardId: entry.boardId, boardName: info.name, target, others, index, boardOf: (id) => boardOfCard.get(id) });
     if (!plan.ok) { setDropHint(plan.hint); return; }
     setDropHint('');
-    // Back in the same visible place: saving would move the card past cards the filter hides.
+    // Back in the same visible place: there is nothing to save, and with a filter on it would move the card past hidden ones.
     const own = displayCards(target, merged).filter((c) => boardOfCard.get(c.id) === entry.boardId);
-    if (filtering && plan.toColumnId === entry.card.columnId && own[plan.index]?.id === cardIdToMove) return;
+    if (plan.toColumnId === entry.card.columnId && own[plan.index]?.id === cardIdToMove) return;
     void performMove(entry.card, plan.boardId, plan.toColumnId, plan.index).catch(() => undefined);
   }, [cardIndex, columns, boardInfo, merged, boardOfCard, filtering, performMove]);
 
@@ -336,135 +346,51 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   }, [boardInfo, addBoardId, columns, merged, refresh, toast, snapOf]);
 
   // Drag and drop: the position comes from the pointer; the API receives previous/next neighbours.
-  // The dragged id lives in a ref so dragover/drop work even before React re-renders; state only drives visuals.
+  // The dragged id lives in a ref so dragover/drop work even before anything is drawn; the store only drives visuals.
   const dragRef = useRef<string | null>(null);
-  const onDragStart = (card: CardSummary, event: DragEvent<HTMLElement>) => {
-    if (moveMutation.isPending || filtersPending) { event.preventDefault(); return; }
+  const moveLocked = moveMutation.isPending || filtersPending;
+  const onDragStart = useStableCallback((card: CardSummary, event: DragEvent<HTMLElement>) => {
+    if (moveLocked) { event.preventDefault(); return; }
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', card.id);
     dragRef.current = card.id;
-    requestAnimationFrame(() => setDragId(dragRef.current));
-  };
-  const clearDrag = () => { dragRef.current = null; setDragId(null); setDrop(null); };
-  const indexFromY = (zone: HTMLElement, clientY: number) => {
-    const others = Array.from(zone.querySelectorAll<HTMLElement>('.card')).filter((el) => el.dataset.cardId !== dragRef.current);
-    for (let i = 0; i < others.length; i += 1) {
-      const rect = others[i]!.getBoundingClientRect();
-      if (clientY < rect.top + rect.height / 2) return i;
-    }
-    return others.length;
-  };
-  const indexFromPointer = (zone: HTMLElement, event: DragEvent<HTMLElement>) => indexFromY(zone, event.clientY);
+    requestAnimationFrame(() => { if (dragRef.current) drag.start(dragRef.current); });
+  });
+  const clearDrag = useStableCallback(() => { dragRef.current = null; drag.end(); });
+  const indexFromPointer = (zone: HTMLElement, event: DragEvent<HTMLElement>) => dropIndex(
+    Array.from(zone.querySelectorAll<HTMLElement>('.card')).filter((el) => el.dataset.cardId !== dragRef.current).map((el) => el.getBoundingClientRect()), event.clientY);
   const draggedMovable = () => { const entry = dragRef.current ? cardIndex.get(dragRef.current) : null; return !!entry && canMoveCard(entry.card); };
-  const onDragOverZone = (columnId: string, event: DragEvent<HTMLElement>) => {
+  const onDragOverZone = useStableCallback((columnId: string, event: DragEvent<HTMLElement>) => {
     if (!dragRef.current || !draggedMovable()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    const index = indexFromPointer(event.currentTarget, event);
-    setDrop((current) => (current?.columnId === columnId && current.index === index ? current : { columnId, index }));
-  };
-  const onDragLeaveColumn = (columnId: string, event: DragEvent<HTMLElement>) => {
+    drag.over(columnId, indexFromPointer(event.currentTarget, event));
+  });
+  const onDragLeaveColumn = useStableCallback((columnId: string, event: DragEvent<HTMLElement>) => {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-    setDrop((current) => (current?.columnId === columnId ? null : current));
-  };
-  const onDropZone = (columnId: string, event: DragEvent<HTMLElement>) => {
+    drag.leave(columnId);
+  });
+  const onDropZone = useStableCallback((columnId: string, event: DragEvent<HTMLElement>) => {
     const id = dragRef.current;
     if (!id || !draggedMovable()) return;
     event.preventDefault();
     const index = indexFromPointer(event.currentTarget, event);
     clearDrag();
     dropCard(id, columnId, index);
-  };
+  });
+  // Fingers: press and hold a card, then drag. The Move button and its dialog stay for everyone else.
+  useTouchDrag({
+    board: boardRef, store: drag, enabled: canMove && view === 'board' && state.status === 'ready', onDrop: dropCard,
+    mayDrag: (id) => { const entry = cardIndex.get(id); return !moveLocked && !!entry && canMoveCard(entry.card); },
+  });
 
-  // Proposed enhancement (docs/UI_PARITY_REPORT.md P-033): long-press drag for touch screens, opt-in with ?touchdrag=1.
-  // HTML5 drag-and-drop does not start from touch, so this drives the same drop state from pointer events.
-  // The Move dialog stays the default touch path.
-  const touchEnabled = params.get('touchdrag') === '1' && canMove && !moveMutation.isPending && !filtersPending && view === 'board';
-  const touchRef = useRef<{ cardId: string; x: number; y: number; timer: number | null; active: boolean; ghost: HTMLElement | null; cardEl: HTMLElement } | null>(null);
-  const endTouch = useCallback(() => {
-    const t = touchRef.current;
-    if (!t) return;
-    if (t.timer) window.clearTimeout(t.timer);
-    t.ghost?.remove();
-    t.cardEl.removeAttribute('data-touch-drag');
-    t.cardEl.setAttribute('draggable', 'true');
-    touchRef.current = null;
-    dragRef.current = null;
-    setDragId(null);
-    setDrop(null);
-  }, []);
-  useEffect(() => {
-    if (!touchEnabled) return;
-    // Once a drag is active the page must not scroll under the finger.
-    const block = (event: TouchEvent) => { if (touchRef.current?.active) event.preventDefault(); };
-    document.addEventListener('touchmove', block, { passive: false });
-    return () => { document.removeEventListener('touchmove', block); endTouch(); };
-  }, [touchEnabled, endTouch]);
-  const touchTarget = (x: number, y: number) => {
-    const column = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('section.column');
-    return column ? { column, columnId: column.dataset.columnId ?? '' } : null;
-  };
-  const onBoardPointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (!touchEnabled || event.pointerType !== 'touch') return;
-    const target = event.target as HTMLElement;
-    const cardEl = target.closest<HTMLElement>('.card');
-    if (!cardEl || target.closest('button.card-move')) return;
-    const touchedId = cardEl.dataset.cardId;
-    if (!touchedId) return;
-    const touched = cardIndex.get(touchedId);
-    if (!touched || !canMoveCard(touched.card)) return;
-    cardEl.setAttribute('data-touch-drag', 'pending');
-    cardEl.setAttribute('draggable', 'false'); // keep native drag from competing with the long-press
-    const state = { cardId: touchedId, x: event.clientX, y: event.clientY, timer: null as number | null, active: false, ghost: null as HTMLElement | null, cardEl };
-    touchRef.current = state;
-    state.timer = window.setTimeout(() => {
-      state.active = true;
-      dragRef.current = touchedId;
-      setDragId(touchedId);
-      navigator.vibrate?.(10);
-      const rect = cardEl.getBoundingClientRect();
-      const ghost = cardEl.cloneNode(true) as HTMLElement;
-      Object.assign(ghost.style, { position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, margin: '0', pointerEvents: 'none', zIndex: '120', opacity: '0.92', boxShadow: 'var(--shadow-lg)', transform: 'rotate(1.5deg)' });
-      ghost.removeAttribute('data-card-id');
-      ghost.removeAttribute('draggable');
-      document.body.appendChild(ghost);
-      state.ghost = ghost;
-      cardEl.setAttribute('data-touch-drag', 'active');
-    }, 380);
-  };
-  const onBoardPointerMove = (event: React.PointerEvent<HTMLElement>) => {
-    const t = touchRef.current;
-    if (!t || event.pointerType !== 'touch') return;
-    if (!t.active) {
-      if (Math.hypot(event.clientX - t.x, event.clientY - t.y) > 10) endTouch(); // the finger is scrolling
-      return;
-    }
-    if (t.ghost) {
-      t.ghost.style.transform = `translate(${event.clientX - t.x}px, ${event.clientY - t.y}px) rotate(1.5deg)`;
-    }
-    const hit = touchTarget(event.clientX, event.clientY);
-    if (!hit) { setDrop(null); return; }
-    const index = indexFromY(hit.column, event.clientY);
-    setDrop((current) => (current?.columnId === hit.columnId && current.index === index ? current : { columnId: hit.columnId, index }));
-  };
-  const onBoardPointerUp = (event: React.PointerEvent<HTMLElement>) => {
-    const t = touchRef.current;
-    if (!t || event.pointerType !== 'touch') return;
-    if (!t.active) { endTouch(); return; }
-    const hit = touchTarget(event.clientX, event.clientY);
-    const touchedId = t.cardId;
-    const index = hit ? indexFromY(hit.column, event.clientY) : 0;
-    endTouch();
-    if (hit) dropCard(touchedId, hit.columnId, index);
-  };
-
-  const openCard = (card: CardSummary, trigger: HTMLElement) => {
+  const openCard = useStableCallback((card: CardSummary, trigger: HTMLElement) => {
     returnFocus.current = trigger;
     const next = new URLSearchParams(params.toString());
     next.set('card', card.id);
     if (merged) next.set('cardBoard', card.boardId);
     router.push(`${pathname}?${next.toString()}`, { scroll: false });
-  };
+  });
   const closeCard = useCallback(() => {
     const next = new URLSearchParams(params.toString());
     next.delete('card');
@@ -479,6 +405,31 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       () => document.getElementById('boardTitle'),
     )?.focus({ preventScroll: true }));
   }, [params, pathname, router, cardId]);
+
+  const paging = useMemo(() => {
+    const byColumn = new Map<string, ColumnPaging>();
+    for (const column of columns) {
+      const sources: ColumnPaging['sources'] = [];
+      let reset = false;
+      for (const [id, source] of column.sources) {
+        const info = boardInfo.get(id);
+        if (!info) continue;
+        const page = columnPages[columnPageKey(id, source.id)];
+        const current = page?.generation === boardPageGeneration(info.snap, queryFilters) ? page : undefined;
+        if (page && !current) reset = true;
+        if (source.nextCursor) sources.push({ boardId: id, columnId: source.id, name: info.name, pending: filtersPending || (current?.pending ?? false), error: current?.error });
+      }
+      if (sources.length || reset) byColumn.set(column.id, { sources, reset });
+    }
+    return byColumn;
+  }, [columns, boardInfo, columnPages, queryFilters, filtersPending]);
+  const listKey = useMemo(() => (view === 'list' ? columns.map((column) => column.cards.map((card) => card.id).join()).join('|') : ''), [view, columns]);
+  const startMove = useStableCallback((card: CardSummary, trigger: HTMLElement) => { returnFocus.current = trigger; setMoveCard(card); });
+  const handlers = useRef<{ loadMore: (id: string, columnId: string) => void; reloadBoard: (id: string) => void; openComposer: (columnId: string, trigger?: HTMLElement) => void; clearFilters: () => void } | null>(null);
+  const onLoadMore = useStableCallback((id: string, columnId: string) => handlers.current?.loadMore(id, columnId));
+  const onReloadBoard = useStableCallback((id: string) => handlers.current?.reloadBoard(id));
+  const onOpenComposer = useStableCallback((columnId: string, trigger: HTMLElement) => handlers.current?.openComposer(columnId, trigger));
+  const onClearFilters = useStableCallback(() => handlers.current?.clearFilters());
 
   if (boardQueries.every((q) => q.isPending)) return <BoardSkeleton />;
   const lostAccess = boardQuery.error instanceof ApiError && [401, 403, 404].includes(boardQuery.error.status);
@@ -517,7 +468,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const soon = sumTotal('dueSoonCount', notDone.filter((c) => c.dueDate && (daysUntil(c.dueDate,boardInfo.get(c.boardId)?.snap.asOfDate??null) ?? -1) >= 0 && (daysUntil(c.dueDate,boardInfo.get(c.boardId)?.snap.asOfDate??null) ?? 99) <= 7).length);
   const visibleColumns = columns.filter((column) => !filters.column || column.name.trim().toLowerCase() === filters.column);
   const visibleCount = visibleColumns.reduce((sum, column) => sum + column.matchingCardCount, 0);
-  const strandedDrafts = Object.entries(quickDrafts).filter(([id, draft]) => (draft.title || draft.priority) && !columns.some((column) => column.id === id));
+  const strandedDrafts = (JSON.parse(draftedColumns) as string[]).filter((id) => !columns.some((column) => column.id === id)).map((id) => [id, quickSession.get().drafts[id]!] as const);
   const selectedAssignees = filters.assignees;
   const assignable = [...people.values()].filter((p) => p.activeInProject);
   const quickAddFirst = columns[0]?.id ?? null;
@@ -556,7 +507,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   // The Clear filters buttons disappear once used, so focus goes to the board title instead of being lost.
   const clearFilters = () => { setFilters(EMPTY_FILTERS); document.getElementById('boardTitle')?.focus({ preventScroll: true }); };
   const clearDisabled = quickAddBusy || !!quickAddUnresolved;
-  const moveLocked = moveMutation.isPending || filtersPending;
   if (!filtersPending) settledMatch.current = filtering ? visibleCount : null;
   const matching = settledMatch.current;
   const boardEmpty = filtering && matching === 0 && total > 0 && !composerColumn;
@@ -576,6 +526,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     setQuickAddError('');
     setComposerColumn(columnId);
   };
+  handlers.current = { loadMore: (id, columnId) => void loadMore(id, columnId), reloadBoard, openComposer, clearFilters };
 
   return (
     <>
@@ -619,7 +570,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             </div>
             <span className="sr-only" aria-live="polite">{view === 'list' ? 'List' : 'Board'} view</span>
             {canEdit && (
-              <button className="btn primary" type="button" aria-label="Add card" title="Add card" onClick={(event) => { if (filtering) setFilters(EMPTY_FILTERS); if (quickAddFirst) openComposer(quickAddFirst, event.currentTarget); }}>
+              <button className="btn primary" id="addCardBtn" type="button" aria-label="Add card" title="Add card" onClick={(event) => { if (filtering) setFilters(EMPTY_FILTERS); if (quickAddFirst) openComposer(quickAddFirst, event.currentTarget); }}>
                 <Icon name="plus" /><span className="action-label">Add card</span>
               </button>
             )}
@@ -752,66 +703,52 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       <section
         className={`board${view === 'list' ? ' is-list' : ''}`}
         id="board"
+        ref={boardRef}
         data-card-style={cardStyle}
         aria-label={`${merged ? 'Merged boards' : board.name} ${view === 'list' ? 'list' : 'board'}`}
-        onPointerDown={onBoardPointerDown}
-        onPointerMove={onBoardPointerMove}
-        onPointerUp={onBoardPointerUp}
-        onPointerCancel={endTouch}
       >
         {visibleColumns.map((column) => (
           <BoardColumn
             key={column.id}
             column={column}
-            asOfDateForCard={(card)=>boardInfo.get(card.boardId)?.snap.asOfDate??null}
-            shown={displayCards(column, merged)}
+            merged={merged}
+            asOfDateForCard={asOfDateFor}
             filtering={filtering}
             view={view}
             cardStyle={cardStyle}
             people={people}
             canEdit={canEdit}
-            canMove={canMove}
             canMoveCard={canMoveCard}
             moveLocked={moveLocked}
             boardEmpty={boardEmpty}
             clearDisabled={clearDisabled}
-            onClearFilters={clearFilters}
+            onClearFilters={onClearFilters}
             cardChip={chipFor}
-            addBoards={merged ? addBoards.map((b) => ({ id: b.id, name: b.name })) : undefined}
-            addBoardId={addBoardId ?? undefined}
-            onAddBoard={(id) => {
-              if (id === addBoardId) return;
-              setAddBoardPick(id);
-              setQuickDrafts((all) => {
-                const draft = all[column.id];
-                return draft?.assignment ? { ...all, [column.id]: { ...draft, assignment: undefined } } : all;
-              });
+            paging={paging.get(column.id)}
+            onLoadMore={onLoadMore}
+            onReloadBoard={onReloadBoard}
+            drag={drag}
+            listKey={listKey}
+            composer={composerColumn !== column.id ? null : {
+              column, session: quickSession, people, busy: quickAddBusy, unresolved: quickAddUnresolved === column.id, failure: quickAddError,
+              addBoards: merged ? addBoards.map((b) => ({ id: b.id, name: b.name })) : undefined,
+              addBoardId: addBoardId ?? undefined,
+              onAddBoard: (id) => {
+                if (id === addBoardId) return;
+                setAddBoardPick(id);
+                setQuickDrafts((all) => {
+                  const draft = all[column.id];
+                  return draft?.assignment ? { ...all, [column.id]: { ...draft, assignment: undefined } } : all;
+                });
+              },
+              addNote: addNoteFor(column),
+              quickPeople: quickPeople.data, peoplePending: quickPeople.isPending, peopleError: quickPeople.isError, onRetryPeople: () => void quickPeople.refetch(),
+              onSubmit: (columnId, title, priority, ids) => void addCard(columnId, title, priority, ids),
+              onClose: (columnId) => { setComposerColumn(null); const t = returnFocus.current; requestAnimationFrame(() => (t?.isConnected ? t : document.querySelector<HTMLElement>(`[data-column-id="${CSS.escape(columnId)}"] [data-add-card]`))?.focus({ preventScroll: true })); },
             }}
-            quickPeople={quickPeople.data}
-            quickPeoplePending={quickPeople.isPending}
-            quickPeopleError={quickPeople.isError}
-            onRetryQuickPeople={() => void quickPeople.refetch()}
-            pageSources={[...column.sources.entries()].filter(([, source]) => !!source.nextCursor).map(([id, source]) => {
-              const info = boardInfo.get(id)!; const page = columnPages[columnPageKey(id, source.id)]; const current = page?.generation === boardPageGeneration(info.snap, queryFilters) ? page : undefined;
-              return { boardId: id, columnId: source.id, name: info.name, pending: filtersPending || (current?.pending ?? false), error: current?.error };
-            })}
-            onLoadMore={(id, columnId) => void loadMore(id, columnId)}
-            onReloadBoard={reloadBoard}
-            pagesReset={Array.from(column.sources.keys()).some((id) => { const info = boardInfo.get(id)!; const source = column.sources.get(id)!; const previous = columnPages[columnPageKey(id, source.id)]; return !!previous && previous.generation !== boardPageGeneration(info.snap, queryFilters); })}
-            addNote={addNoteFor(column)}
-            dragId={dragId}
-            drop={drop}
-            composerOpen={composerColumn === column.id}
-            quickAddBusy={quickAddBusy}
-            quickAddUnresolved={quickAddUnresolved === column.id}
-            quickAddError={composerColumn === column.id ? quickAddError : ''}
-            quickAddDraft={quickDrafts[column.id] ?? { title: '', priority: '' }}
-            onQuickAddDraft={(patch) => setQuickDrafts((all) => ({ ...all, [column.id]: { ...(all[column.id] ?? { title: '', priority: '' }), ...patch } }))}
-            onOpenComposer={openComposer}
-            onCloseComposer={() => { setComposerColumn(null); const t = returnFocus.current; requestAnimationFrame(() => (t?.isConnected ? t : document.querySelector<HTMLElement>(`[data-column-id="${CSS.escape(column.id)}"] [data-add-card]`))?.focus({ preventScroll: true })); }}
-            onQuickAdd={(columnId, title, priority, ids) => void addCard(columnId, title, priority, ids)}
+            onOpenComposer={onOpenComposer}
             onOpenCard={openCard}
-            onMoveCard={(card, trigger) => { returnFocus.current = trigger; setMoveCard(card); }}
+            onMoveCard={startMove}
             onDragStart={onDragStart}
             onDragEnd={clearDrag}
             onDragOverZone={onDragOverZone}
@@ -827,7 +764,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
         {canEdit && columns.length > 0 && <><label>Column<select className="control" value={draftRecoveryColumn || columns[0]!.id} onChange={(event) => setDraftRecoveryColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
           <button className="btn" type="button" disabled={!!quickAddUnresolved} onClick={(event) => {
             const target = columns.some((column) => column.id === draftRecoveryColumn) ? draftRecoveryColumn : columns[0]!.id;
-            if (quickDrafts[target]?.title || quickDrafts[target]?.priority) { setDropHint('You already started a new card in that column. Finish or cancel it first.'); return; }
+            const existing = quickSession.get().drafts[target];
+            if (existing?.title || existing?.priority) { setDropHint('You already started a new card in that column. Finish or cancel it first.'); return; }
             setQuickDrafts((all) => { const next = { ...all, [target]: draft }; delete next[id]; return next; });
             setFilters(EMPTY_FILTERS); openComposer(target, event.currentTarget);
           }}>Use this column</button></>}

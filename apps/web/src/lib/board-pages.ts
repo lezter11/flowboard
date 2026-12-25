@@ -23,7 +23,9 @@ export function mergeColumnCards(first: readonly CardSummary[], following: reado
   const cards = new Map<string, CardSummary>();
   for (const card of [...first, ...following]) {
     const previous = cards.get(card.id);
-    if (!previous || card.version >= previous.version) cards.set(card.id, { ...previous, ...card });
+    // A card seen once keeps its identity, so a memoised card is not drawn again.
+    if (!previous) cards.set(card.id, card);
+    else if (card.version >= previous.version) cards.set(card.id, { ...previous, ...card });
   }
   return [...cards.values()].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 }

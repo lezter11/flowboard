@@ -680,7 +680,6 @@ a.btn { text-decoration: none; }
 .board.is-list .assignee-names { display: inline; max-width: 140px; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; }
 .board.is-list + .board-scroll-hint { display: none; }
 
-.drop-line { height: 3px; border-radius: 999px; background: var(--accent); margin: 1px 2px; box-shadow: 0 0 0 2px var(--accent-soft); }
 .drag-ghost { position: fixed; top: -1000px; left: -1000px; }
 
 .board-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 2px; color: var(--faint); font-size: 12px; }

@@ -31,6 +31,7 @@
 @import "../styles/release-banner.css";
 @import "../styles/search-palette.css";
 @import "../styles/loading.css";
+@import "../styles/board-drag.css";
 @import "../styles/board-steady.css";
 @import "../styles/toasts.css";
 @import "../styles/floating.css";
