@@ -27,6 +27,12 @@ interface Props {
   canMove: boolean;
   /** Merged view: each card answers to its own board's permissions. Defaults to `canMove`. */
   canMoveCard?: (card: CardSummary) => boolean;
+  /** Moves wait while a move saves or a filter loads. The Move buttons stay, disabled. */
+  moveLocked?: boolean;
+  /** Nothing matches anywhere: the board shows one Clear filters action, so columns stay quiet. */
+  boardEmpty?: boolean;
+  clearDisabled?: boolean;
+  onClearFilters?: () => void;
   cardChip?: (card: CardSummary) => { name: string; tone: number } | null;
   addBoards?: { id: string; name: string }[];
   addBoardId?: string;
@@ -87,6 +93,10 @@ export function BoardColumn(props: Props) {
   const countLabel = filtering ? `${shown.length} of ${total} cards` : `${total} cards`;
   const unloaded = Math.max(0, column.matchingCardCount - column.cards.length);
   const isDropTarget = drop?.columnId === column.id;
+  const noMatch = filtering && total > 0;
+  const showEmpty = visible.length === 0 && !composerOpen;
+  // An empty column has one add action, inside its drop area; the header and footer ones would only repeat it.
+  const addInside = showEmpty && !noMatch && canEdit;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -127,8 +137,8 @@ export function BoardColumn(props: Props) {
         <h2 className="column-title" id={`colTitle-${column.id}`}>{column.name}</h2>
         <span className="column-count" title={countLabel} aria-label={countLabel}>{filtering ? shown.length : total}</span>
         <div className="column-actions">
-          {canEdit && (
-            <button className="icon-btn" type="button" aria-label={`Add a card to ${column.name}`} title="Add a card" onClick={(event) => props.onOpenComposer(column.id, event.currentTarget)}>
+          {canEdit && !addInside && (
+            <button className="icon-btn" data-add-card type="button" aria-label={`Add a card to ${column.name}`} title="Add a card" onClick={(event) => props.onOpenComposer(column.id, event.currentTarget)}>
               <Icon name="plus" />
             </button>
           )}
@@ -202,7 +212,8 @@ export function BoardColumn(props: Props) {
                 people={people}
                 canMove={cardMovable(card)}
                 chip={props.cardChip?.(card) ?? null}
-                draggable={cardMovable(card) && view === 'board'}
+                moveLocked={props.moveLocked}
+                draggable={cardMovable(card) && !props.moveLocked && view === 'board'}
                 dragging={dragId === card.id}
                 onOpen={props.onOpenCard}
                 onMove={props.onMoveCard}
@@ -211,29 +222,32 @@ export function BoardColumn(props: Props) {
               />
             </m.div>
           ))}
-          {lineAtEnd && line}
-          {visible.length === 0 && !isDropTarget && !composerOpen && (
-            <div className={`column-empty${filtering && total > 0 ? ' no-match' : ''}`}>
-              <Icon name={filtering && total > 0 ? 'search' : 'board'} />
-              {filtering && total > 0 ? <><strong>No cards match</strong><span>Try clearing a filter.</span></> : <><strong>No cards yet</strong><span>Add the first card to this column.</span></>}
+          {lineAtEnd && !showEmpty && line}
+          {showEmpty && (
+            <div className={`column-empty${noMatch ? ' no-match' : ''}${isDropTarget ? ' is-over' : ''}`}>
+              {noMatch ? (
+                <><span>No matches here</span>{!props.boardEmpty && props.onClearFilters && <button className="column-empty-action" type="button" disabled={props.clearDisabled} onClick={props.onClearFilters}>Clear filters</button>}</>
+              ) : canEdit ? (
+                <button className="column-empty-add" type="button" data-add-card aria-label={`Add a card to ${column.name}`} onClick={(event) => props.onOpenComposer(column.id, event.currentTarget)}><Icon name="plus" />Add a card</button>
+              ) : <span>No cards yet</span>}
             </div>
           )}
         </div>
-        {(unloaded > 0 || filtering) && <p className="column-more-note" role="status" style={{ fontSize: 12, color: 'var(--muted)', padding: '2px 4px' }}>{column.cards.length} loaded · {column.matchingCardCount} matching · {total} total.</p>}
-        {props.pagesReset && <p className="hint" role="status">Cards or filters changed. Pages restarted from the current snapshot; unsaved drafts are kept.</p>}
+        {unloaded > 0 && <p className="column-more-note" role="status" style={{ fontSize: 12, color: 'var(--muted)', padding: '2px 4px' }}>Showing {column.cards.length} of {column.matchingCardCount} {filtering ? 'matching cards' : 'cards'}</p>}
+        {props.pagesReset && <p className="hint" role="status">The cards changed, so this list starts from the top again. Anything you typed is kept.</p>}
         {props.pageSources?.map((source) => {
           const stale = source.error instanceof ApiError && source.error.code === 'STALE_CURSOR';
           return <div key={`${source.boardId}:${source.columnId}`}>
-            {source.error != null && <p role="alert" className="field-error">{stale ? 'Cards changed. Reload this board before loading more; your drafts are kept.' : describeError(source.error)}</p>}
-            <button className="btn sm show-more" type="button" disabled={source.pending} onClick={() => stale ? props.onReloadBoard?.(source.boardId) : props.onLoadMore?.(source.boardId, source.columnId)}>{source.pending ? 'Loading cards…' : stale ? 'Reload board cards' : `Load more cards${props.pageSources!.length > 1 ? ` from ${source.name}` : ''}`}</button>
+            {source.error != null && <p role="alert" className="field-error">{stale ? 'The cards changed. Reload them to see more. Anything you typed is kept.' : describeError(source.error)}</p>}
+            <button className="btn sm show-more" type="button" disabled={source.pending} onClick={() => stale ? props.onReloadBoard?.(source.boardId) : props.onLoadMore?.(source.boardId, source.columnId)}>{source.pending ? 'Loading cards…' : stale ? 'Reload cards' : `Load more cards${props.pageSources!.length > 1 ? ` from ${source.name}` : ''}`}</button>
           </div>;
         })}
         {hiddenCount > 0 ? (
-          <button className="show-more" type="button" onClick={() => setExpanded(true)}><Icon name="chevron-down" />Show {hiddenCount} more loaded cards</button>
+          <button className="show-more" type="button" onClick={() => setExpanded(true)}><Icon name="chevron-down" />Show {hiddenCount} more cards</button>
         ) : isCompleted && !filtering && expanded && shown.length > 5 ? (
           <button className="show-more" type="button" onClick={() => setExpanded(false)}><Icon name="chevron-down" />Show less</button>
         ) : null}
-        {canEdit && !composerOpen && (
+        {canEdit && !composerOpen && !addInside && (
           <div className="quick-add">
             <button className="quick-add-trigger" type="button" onClick={(event) => props.onOpenComposer(column.id, event.currentTarget)}><Icon name="plus" />Add a card</button>
           </div>
