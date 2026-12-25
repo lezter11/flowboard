@@ -1,14 +1,4 @@
 /* Two card directions for comparison. Shared task behavior stays in board.js. */
-.card-style-control {
-  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
-  color: var(--muted); font-size: 12px;
-}
-.card-style-control select {
-  min-width: 96px; border: 0; background: transparent; color: var(--ink);
-  font-size: 12px; font-weight: 600; cursor: pointer; accent-color: var(--accent);
-}
-.card-style-control:focus-within { border-color: var(--focus); }
 .board .due.is-done { opacity: 1; }
 .board .card-title { display: block; overflow: visible; }
 .board .card-open {
@@ -100,7 +90,6 @@
   .board[data-card-style="glass"]:not(.is-list) .card-title { font-size: 17px; }
   .board:not(.is-list) .card-desc { -webkit-line-clamp: 2; }
 }
-@media (max-width: 720px) { .card-style-control { order: 2; } }
 @media (pointer: coarse) {
   .board:not(.is-list) .card-move { width: 44px; height: 44px; }
   .board[data-card-style="glass"]:not(.is-list) .card-action-tray .card-move { width: 44px; height: 44px; }

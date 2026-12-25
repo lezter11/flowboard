@@ -16,27 +16,12 @@
 .board-app .board-actions .btn { flex: none; }
 .board-app .board-actions #addCardBtn { min-height: 34px; padding: 6px 12px; flex: 0 0 auto; }
 .board-app .share-control { width: 32px; height: 32px; }
-.board-app .view-switch { padding: 3px; grid-template-columns: repeat(2, 64px); }
-.board-app .view-switch::before { inset: 3px auto 3px 3px; width: calc((100% - 6px) / 2); }
-.board-app .view-switch button { min-height: 28px; padding: 4px 6px; gap: 5px; }
-.board-app .view-switch .icon { width: 14px; height: 14px; }
 .fullscreen-exit { display: none; }
 #fullscreenBtn[aria-pressed="true"] .fullscreen-enter { display: none; }
 #fullscreenBtn[aria-pressed="true"] .fullscreen-exit { display: block; }
 .board-app .toolbar { gap: 8px; padding: 0; }
-.board-app .toolbar-spacer { display: none; }
 .board-app .search-field { min-width: 88px; max-width: 280px; height: 34px; flex: 1 1 180px; padding: 6px 0; order: 0; }
-.board-app .filter-wrap { order: 0; }
 .board-app .filter-btn { height: 34px; min-width: 34px; padding: 6px 8px; gap: 4px; }
-.board-app .filter-btn > .icon:last-child { display: none; }
-.board-app .filter-menu { max-width: calc(100vw - 28px); }
-.board-app .card-display-control { order: 0; flex: none; }
-.board-app .card-display-menu {
-  left: auto; right: 0; max-width: calc(100vw - 24px);
-}
-.board-app .card-style-control { height: 34px; padding: 6px 8px; gap: 0; order: 0; }
-.board-app .card-style-control > span { display: none; }
-.board-app .card-style-control select { min-width: 76px; max-width: 90px; }
 .board-app .board-status {
   display: flex; font-variant-numeric: tabular-nums;
   flex: 0 1 58%; min-width: 0; max-width: none; margin-left: auto;
@@ -49,7 +34,6 @@
 .board-app .distribution { flex: 1 1 auto; min-width: 32px; max-width: none; height: 8px; gap: 3px; }
 .board-app .summary-health { flex: none; gap: 10px; }
 .board-app .summary-note { gap: 4px; font-size: 12px; }
-.board-app .result-note { order: 2; font-size: 12px; }
 .board-app .clear-filters { order: 0; }
 .board-app .board { flex: 1; min-height: 0; padding-bottom: 8px; }
 .board-app .board:not(.is-list) .column { flex: 1 1 240px; width: auto; min-width: 240px; max-width: none; height: 100%; min-height: 0; max-height: none; container-type: inline-size; }
@@ -89,11 +73,8 @@
   .board-app .page { padding: 8px 12px; }
   .board-app .toolbar { gap: 6px; }
   .board-app .search-field { flex-basis: 88px; }
-  .board-app .card-style-control { padding: 6px; }
-  .board-app .card-style-control select { min-width: 70px; max-width: 78px; }
   .board-app .board-status { order: 1; flex-basis: 100%; min-width: 0; max-width: none; margin-left: 0; min-height: 24px; }
   .board-app .distribution { max-width: none; }
-  .board-app .result-note { flex: none; }
   .board-app .board:not(.is-list) .column { flex: 0 0 min(86vw, 400px); width: min(86vw, 400px); }
 }
 @media (max-width: 520px) {
@@ -101,7 +82,6 @@
   .board-app .board-heading { gap: 6px; }
   .board-app .board-title-row h1 { font-size: 17px; }
   .board-app .board-actions { gap: 4px; }
-  .board-app .view-switch { grid-template-columns: repeat(2, 28px); }
   .board-app .view-label, .board-app .action-label { display: none; }
   .board-app .board-actions #addCardBtn { width: 32px; min-width: 32px; min-height: 32px; padding: 7px; }
 }
