@@ -22,6 +22,7 @@
 @import "../styles/signin-preview.css";
 @import "../styles/motion.css";
 @import "../styles/overview.css";
+@import "../styles/board-templates.css";
 @import "../styles/rail.css";
 @import "../styles/invitation.css";
 @import "../styles/identity.css";
@@ -35,6 +36,7 @@
 @import "../styles/board-steady.css";
 @import "../styles/toasts.css";
 @import "../styles/floating.css";
+@import "../styles/board-toolbar.css";
 
 @tailwind components;
 @tailwind utilities;

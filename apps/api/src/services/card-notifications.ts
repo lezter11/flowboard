@@ -1,0 +1,84 @@
+import crypto from 'node:crypto';
+import type pg from 'pg';
+
+interface CardPlace { id: string; workspace_id: string; project_id: string; board_id: string; title: string }
+
+const cardLink = (card: Pick<CardPlace, 'id' | 'project_id' | 'board_id'>) =>
+  `/projects/${card.project_id}/boards/${card.board_id}?cardId=${card.id}`;
+
+/**
+ * Tell people they were given a card. Runs inside the caller's transaction, so an alert exists only
+ * when the assignment itself was saved, and a retried request cannot add a second one. The caller has
+ * already locked and checked every assignee's access. Nobody is told about their own action, and a
+ * second alert is not added while an earlier one for the same card is still unread.
+ */
+export async function notifyAssigned(client: pg.ClientBase, card: CardPlace, actorId: string, addedUserIds: readonly string[]): Promise<void> {
+  const recipients = [...new Set(addedUserIds)].filter((id) => id !== actorId);
+  if (recipients.length === 0) return;
+  await client.query(
+    `INSERT INTO notifications (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
+     SELECT r.id, $3, $4, r.user_id, 'assigned', $5, 'You were assigned to this card.', $6, FALSE, NOW(), $7
+     FROM UNNEST($1::TEXT[], $2::TEXT[]) AS r(id, user_id)
+     WHERE NOT EXISTS (
+       SELECT 1 FROM notifications n
+       WHERE n.card_id = $7 AND n.user_id = r.user_id AND n.type = 'assigned' AND n.read = FALSE
+     )`,
+    [recipients.map(() => 'ntf_' + crypto.randomUUID()), recipients, card.workspace_id, card.project_id, card.title, cardLink(card), card.id],
+  );
+}
+
+/** Someone taken off a card no longer needs to act on its unread assignment or due-date alerts. */
+export async function settleUnassigned(client: pg.ClientBase, cardId: string, removedUserIds: readonly string[]): Promise<void> {
+  if (removedUserIds.length === 0) return;
+  await client.query(
+    `UPDATE notifications SET read = TRUE
+     WHERE card_id = $1 AND user_id = ANY($2::TEXT[]) AND type IN ('assigned', 'due') AND read = FALSE`,
+    [cardId, [...removedUserIds]],
+  );
+}
+
+/** Reminders wait until the morning in the workspace's own timezone. */
+export const DUE_REMINDER_HOUR = 8;
+
+/**
+ * Remind assignees the day before a card is due and again on the day. The ID is made from the card,
+ * person, date and reminder, so overlapping or repeated scheduled runs add each reminder once, and a
+ * changed due date gets its own reminders. Only open cards on active boards the person can still open count.
+ */
+export async function createDueReminders(pool: pg.Pool, options: { now?: Date; limit?: number } = {}): Promise<{ created: number }> {
+  const now = options.now ?? new Date();
+  const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
+  const result = await pool.query(
+    `WITH due AS (
+       SELECT c.id AS card_id, c.title, c.board_id, c.project_id, c.workspace_id, ca.user_id,
+              c.due_date - ($1::timestamptz AT TIME ZONE w.timezone)::date AS days_left,
+              'ntf_due_' || md5(c.id || ':' || ca.user_id || ':' || c.due_date::text || ':'
+                || (c.due_date - ($1::timestamptz AT TIME ZONE w.timezone)::date)::text) AS id
+       FROM cards c
+       JOIN columns col ON col.id = c.column_id AND col.category <> 'done'
+       JOIN boards b ON b.id = c.board_id AND b.archived = FALSE
+       JOIN projects p ON p.id = c.project_id AND p.archived = FALSE
+       JOIN workspaces w ON w.id = c.workspace_id
+       JOIN card_assignees ca ON ca.card_id = c.id
+       WHERE c.state = 'active' AND c.duplicate_of_card_id IS NULL
+         AND c.due_date BETWEEN ($1::timestamptz AT TIME ZONE 'UTC')::date - 1 AND ($1::timestamptz AT TIME ZONE 'UTC')::date + 2
+         AND EXTRACT(HOUR FROM $1::timestamptz AT TIME ZONE w.timezone) >= $2
+         AND (w.owner_id = ca.user_id OR (
+           EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = c.project_id AND pm.user_id = ca.user_id AND pm.status = 'active')
+           AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = c.board_id AND g.project_id = c.project_id
+             AND g.workspace_id = c.workspace_id AND g.user_id = ca.user_id)))
+     ), fresh AS (
+       SELECT * FROM due WHERE days_left IN (0, 1)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.id = due.id)
+       ORDER BY days_left, card_id, user_id LIMIT $3
+     )
+     INSERT INTO notifications (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
+     SELECT id, workspace_id, project_id, user_id, 'due', title,
+            CASE days_left WHEN 0 THEN 'This card is due today.' ELSE 'This card is due tomorrow.' END,
+            '/projects/' || project_id || '/boards/' || board_id || '?cardId=' || card_id, FALSE, $1::timestamptz, card_id
+     FROM fresh
+     ON CONFLICT (id) DO NOTHING`,
+    [now, DUE_REMINDER_HOUR, limit],
+  );
+  return { created: result.rowCount ?? 0 };
+}

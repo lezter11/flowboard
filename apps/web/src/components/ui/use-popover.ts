@@ -3,6 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { placePopover } from '@/lib/popover-position';
 
+/** Open surfaces, newest last. A select inside the filter panel closes before the panel does. */
+const stack: symbol[] = [];
+
 /**
  * Shared behaviour for every floating surface (menus, selects, filter and view panels).
  * The panel stays where it is in the page, so a dialog's focus trap and inert rules still apply, but `popover="manual"` lifts it to
@@ -47,15 +50,17 @@ export function usePopover({ open, anchor, panel, onClose, align = 'start', pref
 
   useEffect(() => {
     if (!open) return;
+    const me = Symbol('popover');
+    stack.push(me);
     const inside = (node: EventTarget | null) => node instanceof Node && (!!panel.current?.contains(node) || !!anchor.current?.contains(node));
     const onDown = (event: PointerEvent) => { if (!inside(event.target)) close.current(false); };
     const onFocus = (event: FocusEvent) => { if (!inside(event.target)) close.current(false); };
     // Window capture runs before the dialog and drawer listeners, so Escape closes this surface first and nothing behind it.
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close.current(true); } };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && stack.at(-1) === me) { event.preventDefault(); event.stopImmediatePropagation(); close.current(true); } };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('focusin', onFocus);
     window.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('focusin', onFocus); window.removeEventListener('keydown', onKey, true); };
+    return () => { stack.splice(stack.indexOf(me), 1); document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('focusin', onFocus); window.removeEventListener('keydown', onKey, true); };
   }, [open, anchor, panel]);
 }
 

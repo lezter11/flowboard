@@ -1,3 +1,4 @@
+import { boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
@@ -149,6 +150,7 @@ export async function createBoard(
   name: string,
   actorId: string,
   description: string | null = null,
+  template?: BoardTemplateId,
 ): Promise<Board> {
   // 1. Verify owner or manager role via grant lock
   await acquireWriteGrantLock(client, projectId, actorId, 'manager');
@@ -193,14 +195,8 @@ export async function createBoard(
     throw new Error('Failed to insert board.');
   }
 
-  // 4. Atomically insert 5 default columns
-  const defaultCols: Array<{ name: string; category: 'todo' | 'active' | 'done'; color: string; position: number }> = [
-    { name: 'Not started', category: 'todo', color: '#64748b', position: 0 },
-    { name: 'In progress', category: 'active', color: '#0ea5e9', position: 1 },
-    { name: 'Testing', category: 'active', color: '#f59e0b', position: 2 },
-    { name: 'Blocked', category: 'active', color: '#ef4444', position: 3 },
-    { name: 'Completed', category: 'done', color: '#10b981', position: 4 },
-  ];
+  // 4. Atomically insert the template's columns (the standard five unless another was chosen)
+  const defaultCols = boardTemplate(template).columns.map((col, position) => ({ ...col, position }));
 
   for (const col of defaultCols) {
     const colId = 'col_' + crypto.randomUUID();

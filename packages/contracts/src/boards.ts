@@ -1,3 +1,4 @@
+import { boardTemplateIdSchema } from './board-templates.ts';
 import { REFUSED_NAME_CHARACTERS, REFUSED_NAME_MESSAGE } from './common.ts';
 import { z } from 'zod';
 
@@ -33,6 +34,8 @@ export const createBoardInputSchema = z.object({
     .trim().min(1, 'Board name cannot be empty').max(100, 'Board name cannot exceed 100 characters'),
   // Optional. Same rule as project descriptions: plain text, up to 2000 characters.
   description: z.string().max(2000, 'Description cannot exceed 2000 characters').optional(),
+  // Optional starting columns. Without it the board gets the standard five.
+  template: boardTemplateIdSchema.optional(),
 });
 export type CreateBoardInput = z.infer<typeof createBoardInputSchema>;
 

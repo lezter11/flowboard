@@ -5,18 +5,19 @@ import { usePathname } from 'next/navigation';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import type { Board, CardSummary } from '@flowboard/contracts';
 import { api } from '@/lib/api';
+import { OPEN_SEARCH_EVENT, requestNewCard } from '@/lib/app-events';
 import { useActiveProject } from '@/lib/active-project';
-import { boardTarget } from '@/lib/board-target';
 import { isComposingInput } from '@/lib/comment-state';
 import { useRouter } from '@/lib/guarded-router';
 import { dialogStack } from '@/lib/inert-lock';
 import { readPortfolioBoards } from '@/lib/portfolio-state';
 import { can, normalizeRole, ROLE_META } from '@/lib/roles';
 import {
-  bestCards, cardKeyOf, describeKeyLookup, describeScope, highlightParts, isSearchShortcut, MIN_CARD_QUERY, OPEN_SEARCH_EVENT, paletteGate,
+  bestCards, cardKeyOf, describeKeyLookup, describeScope, highlightParts, isSearchShortcut, MIN_CARD_QUERY, paletteGate,
   PROJECTS_PER_STEP, rankByName, searchOrder,
 } from '@/lib/search-palette';
 import { useSession } from '@/lib/session';
+import { newCardBoard } from '@/lib/sidebar-items';
 import { hasUnacknowledgedUnsaved } from '@/lib/unsaved';
 import { useCardSearch } from '@/lib/use-card-search';
 import { useShell } from '@/components/shell/shell-context';
@@ -117,13 +118,14 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const addBoardId = (() => {
     if (!current || !can(normalizeRole(current.role), 'edit')) return null;
     if (currentBoards.some((board) => board.id === boardId)) return boardId;
-    const target = boardTarget(current.id, current.defaultBoardId ?? null, last?.projectId === current.id ? last.boardId : null, currentBoards);
-    return target.startsWith('/board?') ? new URLSearchParams(target.split('?')[1]).get('id') : null;
+    return newCardBoard(currentBoards, current.defaultBoardId ?? null, last?.projectId === current.id ? last.boardId : null);
   })();
+  // An open board has its own quick form; it opens once this window has gone and given the focus back.
+  const addCard = (id: string) => { onClose(); window.setTimeout(() => { if (pathname !== '/board' || !requestNewCard()) router.push(`/add-card?board=${encodeURIComponent(id)}`); }, 80); };
   const settingsHref = current ? `/settings?project=${encodeURIComponent(current.id)}${boardId ? `&board=${encodeURIComponent(boardId)}` : ''}` : '/settings';
   const tasksHref = current ? `/my-tasks?project=${encodeURIComponent(current.id)}` : '/my-tasks';
   const actions: Option[] = [
-    ...(addBoardId ? [{ id: 'add-card', icon: 'plus', label: 'Add a card', detail: boardName.get(addBoardId), run: () => go(`/add-card?board=${encodeURIComponent(addBoardId)}`) }] : []),
+    ...(addBoardId ? [{ id: 'add-card', icon: 'plus', label: 'Add a card', detail: boardName.get(addBoardId), run: () => addCard(addBoardId) }] : []),
     { id: 'my-tasks', icon: 'user-check', label: 'My tasks', run: () => go(tasksHref) },
     { id: 'inbox', icon: 'inbox', label: 'Inbox', run: () => go('/inbox') },
     { id: 'settings', icon: 'settings', label: 'Settings', run: () => go(settingsHref) },

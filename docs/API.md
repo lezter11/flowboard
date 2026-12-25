@@ -124,7 +124,7 @@ Comment: id,projectId,cardId,authorId,body,mentions:[{userId,start,end}],version
 
 | Method and route | Behavior |
 |---|---|
-| GET/POST /projects/:pid/boards | Read granted project; owner/manager creates {name, description?} with five default columns atomically (Not started, In progress, Testing, Blocked, Completed; new boards only). description is optional plain text, max 2000, null when omitted |
+| GET/POST /projects/:pid/boards | Read granted project; owner/manager creates {name, description?, template?} with the template's columns atomically; without a template, the five default columns (Not started, In progress, Testing, Blocked, Completed; new boards only). description is optional plain text, max 2000, null when omitted |
 | PATCH /boards/:bid | Owner only (B-3): {name?, description?, expectedVersion}, at least one of name/description; null clears description. Manager with a board grant gets 403; grantless user 404; member/viewer 403 |
 | POST /boards/:bid/archive or /reopen | Owner/manager, expectedVersion, read-only archive (S6) |
 | GET /boards/:bid | Consistent bounded snapshot with filter/count contract below |

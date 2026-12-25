@@ -15,6 +15,7 @@
 }
 @media (prefers-contrast: more) { .glass { border-color: var(--ink-soft); } }
 
+.topbar.glass { border-width: 0 0 1px; box-shadow: none; }
 /* Inside a dialog or the card drawer the scrim would tint the glass grey, so menus there stay solid. */
 :is(.dialog-layer, .drawer) .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
@@ -90,3 +91,11 @@
   .select-option[data-active], .action-menu-item:focus { outline: 2px solid Highlight; outline-offset: -2px; }
   .segmented button[data-on] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* Settings > Appearance: one-letter shortcuts */
+.shortcut-pref { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.shortcut-pref input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+.shortcut-pref span { display: grid; gap: 3px; }
+.shortcut-pref small { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.shortcut-pref kbd { padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); color: var(--ink); font: 500 12px/1.4 var(--font-mono); }
+@media (pointer: coarse) { .shortcut-pref input { width: 24px; height: 24px; } }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { usePopover } from '@/components/ui/use-popover';
 import Link from 'next/link';
 import type { SessionProjectSummary } from '@flowboard/contracts';
 import { Icon } from '@/components/ui/icon';
@@ -19,14 +20,15 @@ function Row({ project, current, onPick }: { project: SessionProjectSummary; cur
 }
 
 /**
- * Rail header: shows the project you are in (or "Projects") and opens a list grouped Yours / Shared with you with a role chip on
+ * The sidebar's project row: shows the project you are in (or "Projects") and opens a list grouped Yours / Shared with you with a role chip on
  * each. A disclosure panel with real links: Tab and Shift+Tab work natively, Up and Down also move, Escape closes and returns focus.
  * It is built from the projects the session already lists, so it can never name something the person cannot open.
  */
-export function ProjectSwitcher({ projects, current, compact, onNavigate }: { projects: SessionProjectSummary[]; current: SessionProjectSummary | null; compact: boolean; onNavigate: () => void }) {
+export function ProjectSwitcher({ projects, current, onNavigate }: { projects: SessionProjectSummary[]; current: SessionProjectSummary | null; onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const label = switcherLabel(current, projects);
   const { yours, shared } = switcherGroups(projects);
@@ -37,20 +39,12 @@ export function ProjectSwitcher({ projects, current, compact, onNavigate }: { pr
   }, []);
   const pick = () => { setOpen(false); onNavigate(); };
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); };
-    const onFocusOut = (event: FocusEvent) => { if (event.relatedTarget instanceof Node && !rootRef.current?.contains(event.relatedTarget)) setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    const root = rootRef.current;
-    root?.addEventListener('focusout', onFocusOut);
-    return () => { document.removeEventListener('mousedown', onDown); root?.removeEventListener('focusout', onFocusOut); };
-  }, [open]);
+  usePopover({ open, anchor: buttonRef, panel: panelRef, onClose: close });
+  useEffect(() => { if (open) panelRef.current?.querySelector<HTMLElement>('[aria-current="true"], a')?.focus({ preventScroll: true }); }, [open]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && open) { event.stopPropagation(); close(true); return; }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('.rail-pswitch-panel a')?? []);
+    const items = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('.rail-pswitch-panel a') ?? []);
     if (!open || !items.length) return;
     event.preventDefault();
     const at = items.indexOf(document.activeElement as HTMLElement);
@@ -66,15 +60,12 @@ export function ProjectSwitcher({ projects, current, compact, onNavigate }: { pr
 
   return (
     <div className="rail-pswitch" ref={rootRef} onKeyDown={onKeyDown}>
-      <button ref={buttonRef} className="workspace-switch" type="button" aria-expanded={open} aria-controls={panelId} aria-haspopup="true" aria-label={`${label.title}, ${label.subtitle}. Switch project`} data-tip={label.title} onClick={() => setOpen((v) => !v)}>
+      <button ref={buttonRef} className="workspace-switch" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-haspopup="true" aria-label={`${label.title}, ${label.subtitle}. Switch project`} data-tooltip={label.title} data-tip-side="right" data-tip-when="cut" onClick={() => setOpen((v) => !v)}>
         <span className="workspace-avatar" aria-hidden="true">{label.mark}</span>
-        <span className="workspace-copy">
-          <strong>{label.title}</strong>
-          <span>{label.subtitle}</span>
-        </span>
+        <span className="nav-text">{label.title}</span>
         <Icon name="chevron-down" />
       </button>
-      <div className={`rail-pswitch-panel${compact ? ' is-compact' : ''}`} id={panelId} hidden={!open} role="group" aria-label="Switch project">
+      {open && <div className="rail-pswitch-panel floating glass menu-surface" popover="manual" ref={panelRef} id={panelId} role="group" aria-label="Switch project">
         {group('Yours', 'yours', yours)}
         {group('Shared with you', 'shared', shared)}
         {yours.length + shared.length === 0 && <p className="rail-pswitch-empty">No open projects yet.</p>}
@@ -82,7 +73,7 @@ export function ProjectSwitcher({ projects, current, compact, onNavigate }: { pr
           <Link className="btn sm" href="/projects" onClick={pick}>All projects</Link>
           <Link className="btn sm primary" href="/projects?new=1" onClick={pick}><Icon name="plus" />New project</Link>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

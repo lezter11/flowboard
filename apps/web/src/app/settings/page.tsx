@@ -15,6 +15,7 @@ import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
 import { Icon } from '@/components/ui/icon';
 import { WorkspacePreferences } from '@/components/ui/workspace-preferences';
+import { ShortcutPreference } from '@/components/settings/shortcut-preference';
 import { Avatar } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/toasts';
 import { useShell } from '@/components/shell/shell-context';
@@ -395,7 +396,8 @@ function SettingsScreen() {
                     </button>
                   ))}
                 </div>
-                <div className="note"><Icon name="palette" /><span>Your choice is saved in this browser.</span></div>
+                <ShortcutPreference />
+                <div className="note"><Icon name="palette" /><span>These choices are saved in this browser.</span></div>
               </div>
             </section>
           )}

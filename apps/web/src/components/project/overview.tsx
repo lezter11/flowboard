@@ -15,8 +15,9 @@ import { Icon } from '@/components/ui/icon';
 
 export const overviewQueryKey = (projectId: string) => ['project-overview', projectId] as const;
 
-export function useProjectOverview(projectId: string) {
+export function useProjectOverview(projectId: string, options: { enabled?: boolean; refetchInterval?: number } = {}) {
   return useQuery({
+    ...options,
     queryKey: overviewQueryKey(projectId),
     queryFn: async () => (await api.getProjectOverview(projectId)).data,
     staleTime: 20_000,

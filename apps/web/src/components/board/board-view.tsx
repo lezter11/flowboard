@@ -10,11 +10,13 @@ import { useRememberLocation } from '@/lib/last-location';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BoardSnapshotData, CardSummary, ColumnSummary, CreateCardInput, PersonDisplay, PlacementInput } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
+import { NEW_CARD_EVENT } from '@/lib/app-events';
+import { singleKeysEnabled } from '@/lib/shortcuts';
 import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
 import { useAssignablePeople } from '@/lib/assignee-people';
 import { BoardDuplicatesDialog } from './duplicate-card-dialogs';
-import { SavedBoardViews } from './saved-board-views';
+import { BoardStatus, BoardToolbar } from './board-toolbar';
 import { savedBoardViewsKey } from '@/lib/saved-board-views';
 import { originalUndoInput } from '@/lib/card-drafts';
 import { discardRefusedRows } from '@/lib/feed-state';
@@ -41,7 +43,6 @@ import { EditBoardDialog } from '@/components/ui/edit-board-dialog';
 import { InviteDialog } from '@/components/ui/invite-dialog';
 import { ColumnsDialog } from './columns-dialog';
 import { ActionMenu } from '@/components/ui/action-menu';
-import { Avatar } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/toasts';
 import { PollAge, usePolling, usePollHold, usePollKeys } from '@/components/polling';
 import { useShell } from '@/components/shell/shell-context';
@@ -83,11 +84,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [optimistic, setOptimistic] = useState<{ card: CardSummary; boardId: string; toColumnId: string; index: number } | null>(null);
   const filterIdentity = JSON.stringify(queryFilters);
   useEffect(() => () => { pageControllers.current.forEach((controller) => controller.abort()); pageControllers.current.clear(); }, [filterIdentity]);
-  // "/" focuses the card search (same as the rail's Search cards); the rail sends ?search=1 when it opens a board first.
+  // "/" focuses the card search on this board, unless one-letter shortcuts are turned off in Settings.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
+      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
       event.preventDefault();
       document.getElementById('searchInput')?.focus();
     };
@@ -104,7 +105,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [wantsSearch, pathname]);
-  const [menu, setMenu] = useState<null | 'assignee' | 'due'>(null);
   const [composerColumn, setComposerColumn] = useState<string | null>(null);
   const [addBoardPick, setAddBoardPick] = useState<string | null>(null);
   const [newBoardOpen, setNewBoardOpen] = useState(false);
@@ -112,7 +112,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
-  const duplicateTrigger = useRef<HTMLButtonElement>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [quickAddError, setQuickAddError] = useState('');
@@ -140,7 +139,14 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const dragging = useSyncExternalStore(drag.subscribe, readDragging, readDragging);
   const [dropHint, setDropHint] = useState('');
   const returnFocus = useRef<HTMLElement | null>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
+  // The sidebar's New card button and the N key open the quick add here. Set on each render once the board is usable.
+  const newCard = useRef<(() => void) | null>(null);
+  newCard.current = null;
+  useEffect(() => {
+    const onNewCard = (event: Event) => { if (!newCard.current) return; event.preventDefault(); newCard.current(); };
+    window.addEventListener(NEW_CARD_EVENT, onNewCard);
+    return () => window.removeEventListener(NEW_CARD_EVENT, onNewCard);
+  }, []);
   /** Matching cards in the result on screen; null without filters. It waits for the next result, like the cards do. */
   const settledMatch = useRef<number | null>(null);
   useEffect(() => {
@@ -150,7 +156,14 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   }, [dropHint]);
 
   const { pokeSoon } = usePolling();
-  const boardQueries = useQueries({ queries: boardIds.map((id) => ({...boardQueryOptions(id, queryFilters),enabled:state.status==='ready'})) });
+  // Changing a filter starts a new query. useQueries does not hand it the previous result, so the last board is kept here; without it the
+  // whole board, the search field being typed in and the open Filter panel would be replaced by a loading note on every change.
+  const lastSnapshots = useRef(new Map<string, BoardSnapshotData>());
+  const boardQueries = useQueries({ queries: boardIds.map((id) => ({...boardQueryOptions(id, queryFilters),enabled:state.status==='ready',placeholderData:lastSnapshots.current.get(id)})) });
+  boardQueries.forEach((query, index) => {
+    if (state.status !== 'ready' || (query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))) lastSnapshots.current.delete(boardIds[index]!);
+    else if (query.data && !query.isPlaceholderData) lastSnapshots.current.set(boardIds[index]!, query.data);
+  });
   const boardQuery = boardQueries[0]!;
   const snapshot = state.status==='ready' && !(boardQuery.error instanceof ApiError&&[401,403,404].includes(boardQuery.error.status)) ? boardQuery.data : undefined;
   const boardId = boardIds[0]!;
@@ -225,12 +238,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const chips = useMemo(() => new Map((JSON.parse(chipSource) as Array<[string, string, number]>).map(([id, name, tone]) => [id, { name, tone }])), [chipSource]);
   const chipFor = useCallback((card: CardSummary) => (merged ? chips.get(boardOfCard.get(card.id) ?? '') ?? null : null), [merged, chips, boardOfCard]);
   const asOfDateFor = useCallback((card: CardSummary) => boardInfo.get(card.boardId)?.snap.asOfDate ?? null, [boardInfo]);
-
-  useEffect(() => {
-    const onDown = (event: MouseEvent) => { if (!(event.target as Element).closest('.filter-wrap')) setMenu(null); };
-    document.addEventListener('click', onDown);
-    return () => document.removeEventListener('click', onDown);
-  }, []);
 
   const setParam = useCallback((key: string, value: string | null) => {
     const next = new URLSearchParams(params.toString());
@@ -469,7 +476,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const visibleColumns = columns.filter((column) => !filters.column || column.name.trim().toLowerCase() === filters.column);
   const visibleCount = visibleColumns.reduce((sum, column) => sum + column.matchingCardCount, 0);
   const strandedDrafts = (JSON.parse(draftedColumns) as string[]).filter((id) => !columns.some((column) => column.id === id)).map((id) => [id, quickSession.get().drafts[id]!] as const);
-  const selectedAssignees = filters.assignees;
   const assignable = [...people.values()].filter((p) => p.activeInProject);
   const quickAddFirst = columns[0]?.id ?? null;
   const unhealthy = boardQueries.map((q, i) => ({ id: boardIds[i]!, name: boardInfo.get(boardIds[i]!)?.name ?? 'A board', lost: q.isError && lostOf(q), error: q.isError })).filter((b) => b.error);
@@ -528,6 +534,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   };
   handlers.current = { loadMore: (id, columnId) => void loadMore(id, columnId), reloadBoard, openComposer, clearFilters };
 
+  if (canEdit && quickAddFirst) newCard.current = () => { if (filtering) setFilters(EMPTY_FILTERS); openComposer(quickAddFirst, document.activeElement instanceof HTMLElement ? document.activeElement : undefined); };
+
   return (
     <>
       {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
@@ -539,7 +547,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       {duplicatesOpen && actorId && infos.length > 0 && <BoardDuplicatesDialog actorId={actorId}
         boards={infos.map((info) => ({ id: info.id, name: info.name }))}
         onClose={() => setDuplicatesOpen(false)} onOpenCard={(card) => {
-          const trigger = duplicateTrigger.current;
+          const trigger = shell.fullscreenRef.current;
           if (!trigger) return;
           setDuplicatesOpen(false);
           openCard(card, trigger);
@@ -560,16 +568,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             )}
           </div>
           <div className="board-actions">
-            <div className="view-switch" role="group" aria-label="Card view" data-view={view}>
-              <button type="button" aria-label="List view" aria-pressed={view === 'list'} aria-controls="board" onClick={() => setParam('view', 'list')}>
-                <Icon name="list" /><span className="view-label">List</span>
-              </button>
-              <button type="button" aria-label="Board view" aria-pressed={view === 'board'} aria-controls="board" onClick={() => setParam('view', null)}>
-                <Icon name="board" /><span className="view-label">Board</span>
-              </button>
-            </div>
-            <span className="sr-only" aria-live="polite">{view === 'list' ? 'List' : 'Board'} view</span>
-            {canEdit && (
+            {/* With the sidebar on screen its New card button does this; one plum button is enough. */}
+            {canEdit && shell.overlay && (
               <button className="btn primary" id="addCardBtn" type="button" aria-label="Add card" title="Add card" onClick={(event) => { if (filtering) setFilters(EMPTY_FILTERS); if (quickAddFirst) openComposer(quickAddFirst, event.currentTarget); }}>
                 <Icon name="plus" /><span className="action-label">Add card</span>
               </button>
@@ -581,6 +581,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 ...(can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'New board', icon: 'plus', onSelect: () => setNewBoardOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'Edit columns', icon: 'columns', onSelect: () => setColumnsOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') ? [{ kind: 'button' as const, label: primarySnap.board.isArchived ? 'Reopen board' : 'Archive board', icon: 'archive', disabled: projectArchived, hint: projectArchived ? 'Reopen the project first.' : undefined, onSelect: () => setLifecycleOpen(true) }] : []),
+                ...(actorId ? [{ kind: 'button' as const, label: 'Duplicates', icon: 'copy', disabled: clearDisabled, onSelect: () => setDuplicatesOpen(true) }] : []),
                 { kind: 'link' as const, label: 'Project overview', icon: 'folder', href: `/project?id=${encodeURIComponent(board.projectId)}` },
                 ...(can(role, 'invite') && !board.isArchived ? [{ kind: 'button' as const, label: 'Invite people', icon: 'user-plus', onSelect: () => setInviteOpen(true) }] : []),
                 { kind: 'button' as const, label: shell.fullscreen ? 'Exit fullscreen' : 'Fullscreen', icon: shell.fullscreen ? 'minimize' : 'maximize', onSelect: () => shell.toggleFullscreen() },
@@ -610,87 +611,14 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           </ul>
         )}
 
-        <div className="toolbar" aria-label="Board tools" ref={toolbarRef}>
-          {toolbarLead}
-          <div className={`search-field${filters.q ? ' has-value' : ''}`}>
-            <Icon name="search" className="icon-sm" />
-            <label className="sr-only" htmlFor="searchInput">Search cards</label>
-            <input id="searchInput" type="search" placeholder="Search titles…" maxLength={100} autoComplete="off" disabled={quickAddBusy || !!quickAddUnresolved} value={filters.q} onChange={(event) => setFilters((f) => ({ ...f, q: event.target.value }))} />
-            <button className="clear-search" type="button" disabled={quickAddBusy || !!quickAddUnresolved} aria-label="Clear search" onClick={() => setFilters((f) => ({ ...f, q: '' }))}><Icon name="x" className="icon-sm" /></button>
-          </div>
-
-          <div className="filter-wrap">
-            <button className={`filter-btn${selectedAssignees.length ? ' has-active' : ''}`} type="button" aria-label={`Filter by assignee${selectedAssignees.length ? `, ${selectedAssignees.length} selected` : ''}`} title="Filter by assignee" aria-expanded={menu === 'assignee'} aria-controls="assigneeMenu" onClick={() => setMenu((m) => (m === 'assignee' ? null : 'assignee'))}>
-              <Icon name="users" /><span className="sr-only">Assignees</span>
-              <span className="badge" hidden={selectedAssignees.length === 0}>{selectedAssignees.length}</span>
-              <Icon name="chevron-down" className="icon-sm" />
-            </button>
-            <div className="filter-menu" id="assigneeMenu" hidden={menu !== 'assignee'}>
-              <h2>Assigned to</h2>
-              {assignable.map((person) => (
-                <label key={person.id} className="filter-option">
-                  <input type="radio" name="boardAssigneeFilter" disabled={quickAddBusy || !!quickAddUnresolved} checked={selectedAssignees.includes(person.id)} onChange={() => setFilters((f) => ({ ...f, assignees: [person.id] }))} />{' '}
-                  <Avatar id={person.id} name={formatPersonName(person)} avatarUrl={person.avatarUrl} /> {formatPersonName(person)}
-                </label>
-              ))}
-              <label className="filter-option"><input type="radio" name="boardAssigneeFilter" disabled={quickAddBusy || !!quickAddUnresolved} checked={!selectedAssignees.length} onChange={() => setFilters((f) => ({ ...f, assignees: [] }))} />Anyone</label>
-            </div>
-          </div>
-
-          <div className="filter-wrap">
-            <button className={`filter-btn${filters.due !== 'any' ? ' has-active' : ''}`} type="button" aria-label="Filter by due date" title="Filter by due date" aria-expanded={menu === 'due'} aria-controls="dueMenu" onClick={() => setMenu((m) => (m === 'due' ? null : 'due'))}>
-              <Icon name="calendar" /><span className="sr-only">Due date</span>
-              <span className="badge" hidden={filters.due === 'any'}>1</span>
-              <Icon name="chevron-down" className="icon-sm" />
-            </button>
-            <div className="filter-menu" id="dueMenu" hidden={menu !== 'due'}>
-              <h2>Due date</h2>
-              {([['any', 'Any date'], ['overdue', 'Overdue'], ['today', 'Due today'], ['upcoming', 'After today'], ['none', 'No due date']] as const).map(([value, label]) => (
-                <label key={value} className="filter-option"><input type="radio" name="dueFilter" disabled={quickAddBusy || !!quickAddUnresolved} checked={filters.due === value} onChange={() => setFilters((f) => ({ ...f, due: value }))} /> {label}</label>
-              ))}
-            </div>
-          </div>
-
-          <label className="card-style-control"><span>Priority</span><select aria-label="Filter by priority" value={filters.priority} disabled={quickAddBusy || !!quickAddUnresolved} onChange={(event) => setFilters((f) => ({ ...f, priority: event.target.value as Filters['priority'] }))}>
-            <option value="any">Any priority</option>{['none', 'low', 'medium', 'high', 'urgent'].map((priority) => <option key={priority} value={priority}>{priority[0]!.toUpperCase() + priority.slice(1)}</option>)}
-          </select></label>
-          <label className="card-style-control"><span>Column</span><select aria-label="Filter by column" value={filters.column} disabled={quickAddBusy || !!quickAddUnresolved} onChange={(event) => setFilters((f) => ({ ...f, column: event.target.value }))}>
-            <option value="">All columns</option>{columns.map((column) => <option key={column.id} value={column.name.trim().toLowerCase()}>{column.name}</option>)}
-          </select></label>
-          {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters}
-            columnNames={columns.map((column) => column.name.trim().toLowerCase())}
-            disabled={quickAddBusy || !!quickAddUnresolved} onApply={setFilters} />}
-          {actorId && infos.length > 0 && <button ref={duplicateTrigger} className="btn ghost sm" type="button"
-            disabled={quickAddBusy || !!quickAddUnresolved} onClick={() => setDuplicatesOpen(true)}>
-            <Icon name="copy" />Duplicates
-          </button>}
-          <div className="toolbar-spacer" />
-          {view === 'board' && (
-            <label className="card-style-control">
-              <span>Cards</span>
-              <select aria-label="Card appearance" value={cardStyle} onChange={(event) => setParam('cards', event.target.value === 'glass' ? 'glass' : null)}>
-                <option value="focus">Focus</option>
-                <option value="glass">Soft glass</option>
-              </select>
-            </label>
-          )}
-          <button className="clear-filters" disabled={clearDisabled} type="button" data-idle={!filtering || undefined} onClick={clearFilters}>Clear all</button>
-          <div className="board-status" role="group" aria-label="Cards in this view">
-            <span className="board-busy" aria-hidden="true" data-idle={!moveLocked || undefined}>Updating</span>
-            <div className="summary-overview"><h2>{matching === null ? <><span>{total}</span> cards</> : <><strong>{matching}</strong> of {total} match</>}</h2></div>
-            <span className="sr-only" aria-live="polite">{matching === null ? '' : `${matching} of ${total} cards match`}</span>
-            <div className="distribution" role="group" aria-label={columns.map((c) => `${c.name}: ${c.activeCardCount}`).join(', ')}>
-              {columns.filter((c) => c.activeCardCount > 0).map((c) => {
-                const detail = `${c.name}\n${c.activeCardCount} card${c.activeCardCount === 1 ? '' : 's'} · ${Math.round((c.activeCardCount / Math.max(total, 1)) * 1000) / 10}% of all ${total} cards`;
-                return <span key={c.id} className={`dist-${toneFor(c)}`} style={{ flex: c.activeCardCount }} tabIndex={0} role="img" aria-label={detail} data-tooltip={detail} />;
-              })}
-            </div>
-            <div className="summary-health">
-              {overdue > 0 && <span className="summary-note is-overdue" role="img" tabIndex={0} aria-label={`${overdue} overdue card${overdue === 1 ? '' : 's'}`} data-tooltip={`${overdue} overdue card${overdue === 1 ? '' : 's'}`}><Icon name="clock-alert" /><span>{overdue}</span></span>}
-              {soon > 0 && <span className="summary-note" role="img" tabIndex={0} aria-label={`${soon} cards due in the next 7 days`} data-tooltip={`${soon} cards due in the next 7 days`}><Icon name="calendar-clock" /><span>{soon}</span></span>}
-            </div>
-          </div>
-        </div>
+        <BoardToolbar
+          lead={toolbarLead} filters={filters} onFilters={setFilters} people={assignable} columns={columns} locked={clearDisabled}
+          view={view} onView={(next) => setParam('view', next === 'list' ? 'list' : null)}
+          cardStyle={cardStyle} onCardStyle={(next) => setParam('cards', next === 'glass' ? 'glass' : null)}
+          actorId={actorId} viewsKey={viewsKey}
+        >
+          <BoardStatus total={total} matching={matching} busy={moveLocked} columns={columns} overdue={overdue} soon={soon} />
+        </BoardToolbar>
         <p className="drop-hint" role="status" hidden={!dropHint}>{dropHint}</p>
       </section>
       {boardEmpty && (
@@ -868,6 +796,8 @@ export function BoardView() {
   useEffect(() => {
     if (!memoryReady || !boards || !selection.length) return;
     const current = parseBoardsParam(boardsParam);
+    // ?boards= with one board is an explicit choice (a board in the sidebar): leave the combined view and forget it.
+    if (current.length === 1 && selection.length === 1) { setRemembered((old) => (old.length ? [] : old)); if (projectId) writeMemory(projectId, selection); write(selection); return; }
     const wantsParam = selection.length > 1;
     const same = wantsParam ? formatBoardsParam(current) === canonical && idParam === selection[0] : !boardsParam && idParam === selection[0];
     if (!same) write(selection);

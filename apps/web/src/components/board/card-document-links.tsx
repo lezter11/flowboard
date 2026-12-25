@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { cardDocumentLinkSchema, cardDocumentLinksSchema, MAX_CARD_DOCUMENT_LINKS, type CardDocumentLink } from '@flowboard/contracts';
+import { cardDocumentLinkSchema, cardDocumentLinksSchema, isSafeLinkUrl, MAX_CARD_DOCUMENT_LINKS, type CardDocumentLink } from '@flowboard/contracts';
+import { CheckSquare, CircleDot, FileText, FolderClosed, FolderGit2, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, LayoutDashboard, MessageSquare, PenTool, Play, Presentation, Sheet, SquarePen, Paperclip, type LucideIcon } from 'lucide-react';
 import { Icon } from '@/components/ui/icon';
+import { describeLink, linkSummary, type LinkIcon } from '@/lib/link-kinds';
 
 interface Props {
   links: CardDocumentLink[];
@@ -11,17 +13,16 @@ interface Props {
   onChange: (links: CardDocumentLink[]) => void;
 }
 
-function documentType(url: string): string {
-  const address = new URL(url);
-  if (address.hostname === 'drive.google.com') return 'Google Drive file';
-  if (address.pathname.startsWith('/spreadsheets/')) return 'Google Sheets';
-  return 'Google Docs';
-}
+const ICONS: Record<LinkIcon, LucideIcon> = {
+  pull: GitPullRequest, issue: CircleDot, commit: GitCommitHorizontal, branch: GitBranch, repo: FolderGit2, design: PenTool,
+  board: LayoutDashboard, doc: FileText, sheet: Sheet, slides: Presentation, form: SquarePen, folder: FolderClosed, file: Paperclip,
+  video: Play, task: CheckSquare, chat: MessageSquare, web: Globe,
+};
 
 export function CardDocumentLinks({ links, editable, disabled, onChange }: Props) {
   const id = useId();
   const addButton = useRef<HTMLButtonElement>(null);
-  const titleInput = useRef<HTMLInputElement>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -30,10 +31,12 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
     const parsed = cardDocumentLinkSchema.safeParse(link);
     return parsed.success ? [parsed.data] : [];
   });
+  // A recognised address offers a name, so a paste is usually enough.
+  const suggestion = isSafeLinkUrl(url.trim()) ? describeLink(url.trim()) : null;
   const full = links.length >= MAX_CARD_DOCUMENT_LINKS;
 
   useEffect(() => {
-    if (adding && editable) titleInput.current?.focus();
+    if (adding && editable) urlInput.current?.focus();
     if (!editable) {
       setAdding(false);
       setTitle('');
@@ -53,9 +56,11 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
   const add = (event: FormEvent) => {
     event.preventDefault();
     if (!editable || disabled || full) return;
-    const entry = cardDocumentLinkSchema.safeParse({ title, url });
+    const entry = cardDocumentLinkSchema.safeParse({ title: title.trim() || suggestion?.suggestedTitle || '', url });
     if (!entry.success) {
-      setError(entry.error.issues[0]?.message ?? 'Enter a name and a Google Drive file link.');
+      // The address problem comes first: without a valid address there is no name to suggest.
+      const issue = entry.error.issues.find((item) => item.path[0] === 'url') ?? entry.error.issues[0];
+      setError(issue?.message ?? 'Check the link and try again.');
       return;
     }
     const next = cardDocumentLinksSchema.safeParse([...links, entry.data]);
@@ -71,18 +76,18 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
   return (
     <section className="detail-section document-links" aria-labelledby={`${id}-heading`}>
       <div className="section-head">
-        <h2 id={`${id}-heading`}>Documents</h2>
+        <h2 id={`${id}-heading`}>Links</h2>
         {editable && <button ref={addButton} type="button" className="btn sm" aria-expanded={adding} disabled={disabled || full} onClick={() => adding ? closeForm() : setAdding(true)}><Icon name="plus" />Add link</button>}
       </div>
       {displayed.length > 0 && <ul className="document-link-list">
-        {displayed.map((link) => <li key={link.url} className="document-link-row">
-          <a className="document-link" href={link.url} target="_blank" rel="noopener noreferrer" aria-label={`${link.title} (opens in a new tab)`}>
-            <span className="document-link-icon"><Icon name="file" /></span>
-            <span className="document-link-copy"><strong>{link.title}</strong><span>{documentType(link.url)}</span></span>
+        {displayed.map((link) => { const info = describeLink(link.url); const LinkGlyph = ICONS[info.icon]; return <li key={link.url} className="document-link-row">
+          <a className="document-link" href={link.url} target="_blank" rel="noopener noreferrer" aria-label={`${link.title}, ${linkSummary(info)} (opens in a new tab)`}>
+            <span className="document-link-icon"><LinkGlyph className="icon" aria-hidden="true" /></span>
+            <span className="document-link-copy"><strong>{link.title}</strong><span>{linkSummary(info)}</span></span>
             <Icon name="external" className="document-link-external" />
           </a>
           {editable && <button type="button" className="icon-btn" disabled={disabled} aria-label={`Remove link ${link.title}`} onClick={() => onChange(links.filter((entry) => entry.url !== link.url))}><Icon name="x" /></button>}
-        </li>)}
+        </li>; })}
       </ul>}
       {editable && full && <p className="hint">This card has {MAX_CARD_DOCUMENT_LINKS} links. Remove a link to add another.</p>}
       {editable && adding && !full && <form className="document-link-form" onSubmit={add} onKeyDown={(event) => {
@@ -91,14 +96,15 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
         closeForm();
       }}>
         <div className="field">
-          <label className="field-label" htmlFor={`${id}-title`}>Document name</label>
-          <input className="control" id={`${id}-title`} ref={titleInput} value={title} maxLength={100} required disabled={disabled} onChange={(event) => setTitle(event.target.value)} />
+          <label className="field-label" htmlFor={`${id}-url`}>Link</label>
+          <input className="control" id={`${id}-url`} ref={urlInput} type="url" inputMode="url" autoComplete="off" placeholder="https://" value={url} maxLength={2000} required disabled={disabled} aria-describedby={`${id}-hint`} onChange={(event) => { setUrl(event.target.value); setError(''); }} />
         </div>
         <div className="field">
-          <label className="field-label" htmlFor={`${id}-url`}>Google Drive link</label>
-          <input className="control" id={`${id}-url`} type="url" value={url} maxLength={2000} required disabled={disabled} onChange={(event) => setUrl(event.target.value)} />
+          <label className="field-label" htmlFor={`${id}-title`}>Name</label>
+          <input className="control" id={`${id}-title`} value={title} maxLength={100} disabled={disabled} placeholder={suggestion?.suggestedTitle ?? 'What is it?'} onChange={(event) => setTitle(event.target.value)} />
         </div>
-        <p className="hint">Share the file with teammates in Google Drive first. Use Save changes to keep your links on the card.</p>
+        <p className="hint" id={`${id}-hint`} aria-live="polite">{suggestion ? linkSummary(suggestion) : 'Paste a link to a GitHub pull request, a Figma file, a document or any web page.'}</p>
+        <p className="hint">People open links with their own accounts, so check that your team has access. Use Save changes to keep your links on the card.</p>
         {error && <p className="field-note" role="alert">{error}</p>}
         <div className="document-link-actions">
           <button type="button" className="btn sm ghost" onClick={closeForm}>Cancel</button>

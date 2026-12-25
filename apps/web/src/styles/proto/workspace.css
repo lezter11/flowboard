@@ -3,7 +3,6 @@
 .board-app .workspace { height: 100dvh; min-height: 0; }
 .board-app .topbar { height: var(--context-height); min-height: var(--context-height); flex: none; padding: 5px 16px; gap: 10px; }
 .board-app .presence-label { display: none; }
-.board-app .rail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .board-app .page {
   height: calc(100dvh - var(--context-height)); min-height: 0; max-width: none;
   padding: 10px 16px 12px; gap: 8px;
@@ -12,32 +11,17 @@
 .board-app .board-title-row { min-width: 0; min-height: 34px; gap: 12px; flex-wrap: nowrap; }
 .board-app .board-heading { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .board-app .board-title-row h1 { min-width: 0; font-size: 21px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.board-app .icon-btn.menu-btn { display: grid; }
+.board-app.board-fullscreen .icon-btn.menu-btn { display: grid; }
 .board-app .board-actions { flex: none; width: auto; gap: 6px; flex-wrap: nowrap; }
 .board-app .board-actions .btn { flex: none; }
 .board-app .board-actions #addCardBtn { min-height: 34px; padding: 6px 12px; flex: 0 0 auto; }
 .board-app .share-control { width: 32px; height: 32px; }
-.board-app .view-switch { padding: 3px; grid-template-columns: repeat(2, 64px); }
-.board-app .view-switch::before { inset: 3px auto 3px 3px; width: calc((100% - 6px) / 2); }
-.board-app .view-switch button { min-height: 28px; padding: 4px 6px; gap: 5px; }
-.board-app .view-switch .icon { width: 14px; height: 14px; }
 .fullscreen-exit { display: none; }
 #fullscreenBtn[aria-pressed="true"] .fullscreen-enter { display: none; }
 #fullscreenBtn[aria-pressed="true"] .fullscreen-exit { display: block; }
 .board-app .toolbar { gap: 8px; padding: 0; }
-.board-app .toolbar-spacer { display: none; }
 .board-app .search-field { min-width: 88px; max-width: 280px; height: 34px; flex: 1 1 180px; padding: 6px 0; order: 0; }
-.board-app .filter-wrap { order: 0; }
 .board-app .filter-btn { height: 34px; min-width: 34px; padding: 6px 8px; gap: 4px; }
-.board-app .filter-btn > .icon:last-child { display: none; }
-.board-app .filter-menu { max-width: calc(100vw - 28px); }
-.board-app .card-display-control { order: 0; flex: none; }
-.board-app .card-display-menu {
-  left: auto; right: 0; max-width: calc(100vw - 24px);
-}
-.board-app .card-style-control { height: 34px; padding: 6px 8px; gap: 0; order: 0; }
-.board-app .card-style-control > span { display: none; }
-.board-app .card-style-control select { min-width: 76px; max-width: 90px; }
 .board-app .board-status {
   display: flex; font-variant-numeric: tabular-nums;
   flex: 0 1 58%; min-width: 0; max-width: none; margin-left: auto;
@@ -50,7 +34,6 @@
 .board-app .distribution { flex: 1 1 auto; min-width: 32px; max-width: none; height: 8px; gap: 3px; }
 .board-app .summary-health { flex: none; gap: 10px; }
 .board-app .summary-note { gap: 4px; font-size: 12px; }
-.board-app .result-note { order: 2; font-size: 12px; }
 .board-app .clear-filters { order: 0; }
 .board-app .board { flex: 1; min-height: 0; padding-bottom: 8px; }
 .board-app .board:not(.is-list) .column { flex: 1 1 240px; width: auto; min-width: 240px; max-width: none; height: 100%; min-height: 0; max-height: none; container-type: inline-size; }
@@ -71,11 +54,6 @@
 .board-app.nav-drawer-open { overflow: hidden; }
 .board-app .rail-scrim { position: fixed; inset: 0; z-index: 85; background: rgba(29, 22, 35, 0.35); }
 
-/* Collapsing the rail changes available layout width without animating width. */
-@media (min-width: 981px) {
-  .board-app.nav-collapsed:not(.board-fullscreen) .app { grid-template-columns: 0 minmax(0, 1fr); }
-  .board-app.nav-collapsed:not(.board-fullscreen) .rail { width: var(--rail-width); visibility: hidden; pointer-events: none; }
-}
 .board-app.board-fullscreen { --context-height: 0px; overflow: hidden; }
 .board-app.board-fullscreen .app { grid-template-columns: minmax(0, 1fr); }
 .board-app.board-fullscreen .topbar { display: none; }
@@ -95,11 +73,8 @@
   .board-app .page { padding: 8px 12px; }
   .board-app .toolbar { gap: 6px; }
   .board-app .search-field { flex-basis: 88px; }
-  .board-app .card-style-control { padding: 6px; }
-  .board-app .card-style-control select { min-width: 70px; max-width: 78px; }
   .board-app .board-status { order: 1; flex-basis: 100%; min-width: 0; max-width: none; margin-left: 0; min-height: 24px; }
   .board-app .distribution { max-width: none; }
-  .board-app .result-note { flex: none; }
   .board-app .board:not(.is-list) .column { flex: 0 0 min(86vw, 400px); width: min(86vw, 400px); }
 }
 @media (max-width: 520px) {
@@ -107,7 +82,6 @@
   .board-app .board-heading { gap: 6px; }
   .board-app .board-title-row h1 { font-size: 17px; }
   .board-app .board-actions { gap: 4px; }
-  .board-app .view-switch { grid-template-columns: repeat(2, 28px); }
   .board-app .view-label, .board-app .action-label { display: none; }
   .board-app .board-actions #addCardBtn { width: 32px; min-width: 32px; min-height: 32px; padding: 7px; }
 }
@@ -152,9 +126,3 @@
 .invite-row-main { flex: 1; min-width: 0; display: grid; } .invite-row-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; } .invite-row-main small { color: var(--muted); }
 .invite-past { margin-top: 10px; } .invite-past summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 @media (max-width: 640px) { .invite-form { grid-template-columns: minmax(0, 1fr); } .invite-form .btn { margin-top: 0; } }
-
-/* Sidebar user row (S-16) */
-.rail-user-wrap { width: 100%; border-top: 1px solid var(--line); margin-top: 6px; }
-.rail-user-wrap .rail-user { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
-.rail-user-wrap .rail-user:hover { background: var(--surface-3); }
-.rail-user-wrap .rail-user:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
