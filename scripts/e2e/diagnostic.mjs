@@ -9,6 +9,7 @@ import { boardSteadyFlow } from './board-steady.mjs';
 import { cardAction, pickOption } from './card-controls.mjs';
 import { cardDrawerFlow } from './card-drawer.mjs';
 import { searchPaletteFlow } from './search-palette.mjs';
+import { touchDragFlow } from './touch-drag.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = process.env.FLOWBOARD_BROWSER_REPORT_DIR ?? path.join(root, 'artifacts/browser');
@@ -323,6 +324,20 @@ try {
     await page.getByRole('button',{name:'Discard workspace changes',exact:true}).click();
     await expect(page.getByRole('textbox',{name:'Workspace name',exact:true})).toHaveValue(originalName);
     observations.results.push({name:'Native Back/Forward restores the unsent workspace draft with no database write; explicit Discard clears it',status:'pass'});
+  }
+  if (process.env.FLOWBOARD_BROWSER_EXTENDED === 'true') {
+    // An emulated phone with its own project, so earlier flows cannot affect the order of the cards.
+    const own = await api.fixture();
+    const phone = await browser.newContext({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true });
+    await phone.route('**/*', (route) => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+    await phone.addCookies([{ name: 'flowboard_session', value: own.people.member.session.id, domain: '127.0.0.1', path: '/', sameSite: 'Lax', httpOnly: true }]);
+    const touch = await phone.newPage();
+    await touch.goto(`http://127.0.0.1:44932/board?id=${encodeURIComponent(own.board.id)}`, { waitUntil: 'networkidle' });
+    await touchDragFlow({ page: touch, expect, columns: own.columns, titles: ['Regression card 01', 'Regression card 02', 'Regression card 03'],
+      orderIn: async (column) => (await api.pool.query("SELECT title FROM cards WHERE column_id=$1 AND state='active' ORDER BY position,id", [column.id])).rows.map((row) => row.title) });
+    assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'the page itself never scrolls sideways');
+    await phone.close();
+    observations.results.push({ name: 'Emulated phone: swiping scrolls, tapping opens, and press-and-hold moves a card within and between columns', status: 'pass' });
   }
   if (process.env.FLOWBOARD_BROWSER_ROLE_FLOWS === 'true') {
     for (const role of ['owner','manager','member','viewer']) {
