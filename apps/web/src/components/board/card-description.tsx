@@ -1,21 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { isLongText, textWithLinks } from '@/lib/card-fields';
+import { isLongText } from '@/lib/card-fields';
+import { checklistItems } from '@/lib/checklist';
 import { isComposingInput } from '@/lib/comment-state';
 import { Icon } from '@/components/ui/icon';
 import { UnsavedMark } from './card-properties';
+import { CardChecklist, linked } from './card-checklist';
 
 /**
  * Reads as text first and becomes a plain text box on Edit. What is typed goes straight to the card's draft, so leaving the box
  * (Done or Escape) keeps it; Save changes is still what puts it on the card. `closed` counts saves and discards: each one returns to reading.
  */
-export function CardDescription({ value, unsaved, mayEdit, locked, closed, onChange }: {
+export function CardDescription({ value, unsaved, mayEdit, locked, closed, onChange, onTick }: {
   value: string; unsaved: boolean; mayEdit: boolean; locked: boolean; closed: number; onChange: (value: string) => void;
+  /** A checklist box was ticked: saved at once when that is safe. */ onTick: (value: string) => void;
 }) {
   // Text left unsaved earlier opens in the box, where the person stopped.
   const [editing, setEditing] = useState(mayEdit && unsaved);
   const [whole, setWhole] = useState(false);
+  const [adding, setAdding] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const wantsFocus = useRef(false);
@@ -41,13 +45,16 @@ export function CardDescription({ value, unsaved, mayEdit, locked, closed, onCha
 
   const long = isLongText(value);
   const empty = !value.trim();
+  const hasItems = !open && checklistItems(value).length > 0;
+  const edit = (event: { target: EventTarget }) => { if (!mayEdit || (event.target as Element).closest('a') || !window.getSelection()?.isCollapsed) return; show(true); };
   if (empty && !open && !mayEdit) return null;
   return (
     <section className="detail-section card-description" aria-labelledby="descriptionHeading">
       <div className="section-head">
-        <h2 id="descriptionHeading">Description</h2>
+        <h2 id="descriptionHeading" tabIndex={-1}>Description</h2>
         <UnsavedMark show={unsaved} />
         {mayEdit && (open || !empty) && <div className="section-actions">
+          {!open && !hasItems && !adding && <button className="btn ghost sm" type="button" disabled={locked} onClick={() => setAdding(true)}><Icon name="check-circle" />Add checklist</button>}
           <button ref={button} className="btn ghost sm" type="button" disabled={!open && locked} aria-label={open ? 'Done editing description' : 'Edit description'} onClick={() => show(!open)}>
             <Icon name={open ? 'check' : 'edit'} />{open ? 'Done' : 'Edit'}
           </button>
@@ -60,13 +67,18 @@ export function CardDescription({ value, unsaved, mayEdit, locked, closed, onCha
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => { if (event.key !== 'Escape' || isComposingInput(event.nativeEvent)) return; event.preventDefault(); event.stopPropagation(); show(false); }} />
         </>
-      ) : empty ? (
-        <button ref={button} className="detail-add" type="button" disabled={locked} onClick={() => show(true)}><Icon name="edit" />Add a description</button>
+      ) : empty && !adding ? (
+        <div className="detail-adds">
+          <button ref={button} className="detail-add" type="button" disabled={locked} onClick={() => show(true)}><Icon name="edit" />Add a description</button>
+          <button className="detail-add" type="button" disabled={locked} onClick={() => setAdding(true)}><Icon name="check-circle" />Add a checklist</button>
+        </div>
+      ) : hasItems || adding ? (
+        <CardChecklist value={value} mayEdit={mayEdit} locked={locked} adding={adding} onAdding={setAdding} onTick={onTick} onChange={onChange} onText={edit} />
       ) : (
         <>
           <div className={`detail-read${mayEdit && !locked ? ' is-editable' : ''}${long && !whole ? ' is-folded' : ''}`}
-            onClick={(event) => { if (!mayEdit || (event.target as Element).closest('a') || !window.getSelection()?.isCollapsed) return; show(true); }}>
-            {textWithLinks(value).map((part, at) => (part.href ? <a key={at} href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a> : part.text))}
+            onClick={edit}>
+            {linked(value)}
           </div>
           {long && <button className="btn ghost sm" type="button" aria-expanded={whole} onClick={() => setWhole((now) => !now)}><Icon name={whole ? 'chevron-up' : 'chevron-down'} />{whole ? 'Show less' : 'Show all'}</button>}
         </>

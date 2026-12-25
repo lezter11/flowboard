@@ -113,6 +113,8 @@ export const cardSummarySchema = z.object({
   version: z.number().int().nonnegative(),
   commentCount: z.number().int().nonnegative(),
   imageCount: z.number().int().nonnegative(),
+  // Optional, additive: checklist lines ("- [ ] item") in the description. Absent when there are none, or on an older API.
+  checklist: z.object({ done: z.number().int().nonnegative(), total: z.number().int().positive() }).optional(),
   createdAt: utcIsoTimestampSchema,
   updatedAt: utcIsoTimestampSchema,
 });
@@ -168,7 +170,12 @@ export const cardsQuerySchema = z.object({
 }).strict();
 export type CardsQuery = z.infer<typeof cardsQuerySchema>;
 
-export const boardCardsQuerySchema = cardsQuerySchema.extend({ duplicates: z.literal('only').optional() });
+export const boardCardsQuerySchema = cardsQuerySchema.extend({
+  duplicates: z.literal('only').optional(),
+  // Calendar range on the due date: both ends are included and either may be left out. Cards without a due date never match.
+  dueFrom: dateOnlySchema.optional(),
+  dueTo: dateOnlySchema.optional(),
+});
 export type BoardCardsQuery = z.infer<typeof boardCardsQuerySchema>;
 
 /** My Tasks is always scoped to one explicitly selected project. */

@@ -16,7 +16,8 @@ import { undoSessions, type UndoRequest } from '@/lib/move-undo-state';
 import { quickAddSessions } from '@/lib/quick-add-state';
 import { useAssignablePeople } from '@/lib/assignee-people';
 import { BoardDuplicatesDialog } from './duplicate-card-dialogs';
-import { BoardStatus, BoardToolbar } from './board-toolbar';
+import { BoardStatus, BoardToolbar, layoutFrom } from './board-toolbar';
+import { CalendarView } from './calendar-view';
 import { savedBoardViewsKey } from '@/lib/saved-board-views';
 import { originalUndoInput } from '@/lib/card-drafts';
 import { discardRefusedRows } from '@/lib/feed-state';
@@ -72,7 +73,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const shell = useShell();
   const { state } = useSession();
   const cardId = params.get('card');
-  const view: 'board' | 'list' = params.get('view') === 'list' ? 'list' : 'board';
+  const layout = layoutFrom(params.get('view'));
+  const calendar = layout === 'calendar';
+  const view: 'board' | 'list' = layout === 'list' ? 'list' : 'board';
   const cardStyle: CardStyle = params.get('cards') === 'glass' ? 'glass' : 'focus';
 
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -387,12 +390,15 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   });
   // Fingers: press and hold a card, then drag. The Move button and its dialog stay for everyone else.
   useTouchDrag({
-    board: boardRef, store: drag, enabled: canMove && view === 'board' && state.status === 'ready', onDrop: dropCard,
+    board: boardRef, store: drag, enabled: canMove && layout === 'board' && state.status === 'ready', onDrop: dropCard,
     mayDrag: (id) => { const entry = cardIndex.get(id); return !moveLocked && !!entry && canMoveCard(entry.card); },
   });
 
+  /** The calendar opens cards that no loaded column holds; the drawer can still start with what is known. */
+  const opened = useRef<CardSummary | null>(null);
   const openCard = useStableCallback((card: CardSummary, trigger: HTMLElement) => {
     returnFocus.current = trigger;
+    opened.current = card;
     const next = new URLSearchParams(params.toString());
     next.set('card', card.id);
     if (merged) next.set('cardBoard', card.boardId);
@@ -523,6 +529,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
 
   const openComposer = (columnId: string, trigger?: HTMLElement) => {
     if (!canEdit || quickAddBusy) return;
+    // The form for a new card lives in a column, so the calendar gives way to the board.
+    if (calendar) setParam('view', null);
     if (quickAddUnresolved) {
       setComposerColumn(quickAddUnresolved);
       requestAnimationFrame(() => document.getElementById(`quickAdd-${quickAddUnresolved}`)?.focus());
@@ -613,7 +621,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
 
         <BoardToolbar
           lead={toolbarLead} filters={filters} onFilters={setFilters} people={assignable} columns={columns} locked={clearDisabled}
-          view={view} onView={(next) => setParam('view', next === 'list' ? 'list' : null)}
+          view={layout} onView={(next) => setParam('view', next === 'board' ? null : next)}
           cardStyle={cardStyle} onCardStyle={(next) => setParam('cards', next === 'glass' ? 'glass' : null)}
           actorId={actorId} viewsKey={viewsKey}
         >
@@ -621,14 +629,18 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
         </BoardToolbar>
         <p className="drop-hint" role="status" hidden={!dropHint}>{dropHint}</p>
       </section>
-      {boardEmpty && (
+      {boardEmpty && !calendar && (
         <div className="board-no-match"><div>
           <strong>No cards match your filters</strong>
           <button className="btn sm" type="button" disabled={clearDisabled} onClick={clearFilters}>Clear filters</button>
         </div></div>
       )}
 
-      <section
+      {calendar ? <CalendarView
+        boards={infos} filters={queryFilters} column={filters.column} actorId={actorId}
+        month={params.get('month')} onMonth={(month) => setParam('month', month)} onOpenCard={openCard}
+        label={`${merged ? 'Merged boards' : board.name} calendar`}
+      /> : <section
         className={`board${view === 'list' ? ' is-list' : ''}`}
         id="board"
         ref={boardRef}
@@ -684,7 +696,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             onDropZone={onDropZone}
           />
         ))}
-      </section>
+      </section>}
       {columns.length === 0 && <p className="state-note">This board has no columns yet.</p>}
       {strandedDrafts.map(([id, draft]) => <section key={id} className="state-note" aria-label="Unsaved new card">
         <h2>Your new card is not saved yet</h2><p>Its column is gone. Choose another column to add it to, or copy the text.</p>
@@ -702,7 +714,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       <footer className="board-foot">
         <span className="foot-role">{ROLE_META[role].label} · {ROLE_META[role].description}</span>
         <span className="sep" aria-hidden="true" />
-        <span>{!canMove ? 'Open a card to view its details' : view === 'list' ? 'Use Move to change a card’s column' : merged ? 'Drag a card to another column of its own board, or use Move' : 'Drag cards, or use Move with the keyboard'}</span>
+        <span>{!canMove || calendar ? 'Open a card to view its details' : view === 'list' ? 'Use Move to change a card’s column' : merged ? 'Drag a card to another column of its own board, or use Move' : 'Drag cards, or use Move with the keyboard'}</span>
       </footer>
 
       <MoveDialog
@@ -724,7 +736,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           key={cardId}
           cardId={cardId}
           expectedBoardId={drawerInfo.id}
-          known={cardIndex.get(cardId)?.card ?? null}
+          known={cardIndex.get(cardId)?.card ?? (opened.current?.id === cardId ? opened.current : null)}
           columns={[...drawerInfo.snap.columns].sort((a, b) => a.position - b.position)}
           people={people}
           role={drawerInfo.isArchived ? 'viewer' : role}
@@ -750,8 +762,6 @@ export function BoardView() {
   const { state } = useSession();
   const idParam = params.get('id');
   const boardsParam = params.get('boards');
-  const view: 'board' | 'list' = params.get('view') === 'list' ? 'list' : 'board';
-  const cardStyle: CardStyle = params.get('cards') === 'glass' ? 'glass' : 'focus';
   const shell = useShell();
 
   const firstId = parseBoardsParam(boardsParam)[0] ?? idParam;

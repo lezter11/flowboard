@@ -62,4 +62,8 @@
   .saved-views .icon-btn, .filter-foot .btn, .saved-views .btn { min-width: 44px; min-height: 44px; }
 }
 @media (forced-colors: active) { .choice-row input:checked + span, .choice-pill input:checked + span { outline: 2px solid Highlight; } }
+.view-row.is-layout { flex-wrap: wrap; gap: 6px; }
+.view-row.is-layout > span:first-child { flex: 1 0 100%; }
+.view-row.is-layout .segmented { width: 100%; }
 @media (max-width: 520px) { .board-app .board-title-row h1 { flex: 1 1 0; } .board-app .board-heading .poll-pill { flex-basis: calc(100% - 40px); } }
+.board-app .toolbar > .layout-switch { flex: none; }

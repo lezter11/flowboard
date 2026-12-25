@@ -9,16 +9,62 @@ type Release = {
 // when publishing a release and keep the newest group first.
 const releases: readonly Release[] = [
   {
+    id: 'plan-and-link',
+    title: 'Calendar, checklists and links to your tools',
+    features: [
+      {
+        title: 'Calendar view',
+        instructions: 'Open a board and choose Calendar next to Board and List. Every card sits on its due date, and your filters still apply. On a phone, open View to switch.',
+      },
+      {
+        title: 'Checklists on cards',
+        instructions: 'Open a card and choose Add a checklist, or Add checklist if it already has a description. Type an item, press Enter, then save. Ticking a box saves right away, and the board shows how many are done.',
+      },
+      {
+        title: 'Links to GitHub, Figma and other tools',
+        instructions: 'Open a card, choose Add link, and paste a link to a pull request, a design, a document or any web page. Flowboard names the tool for you.',
+      },
+      {
+        title: 'Figma preview',
+        instructions: 'On a card with a Figma link, choose Show preview to see the design without leaving the card. Private files need a Figma sign-in.',
+      },
+      {
+        title: 'Alerts for new work and due dates',
+        instructions: 'Your Inbox tells you when someone assigns you a card, the day before it is due, and on the day.',
+      },
+      {
+        title: 'Search everything',
+        instructions: 'Press Cmd+K on a Mac or Ctrl+K on Windows, or choose Search in the sidebar, to find boards, projects and cards.',
+      },
+      {
+        title: 'Board templates',
+        instructions: 'When you create a board, pick a template to start with columns that fit your kind of work.',
+      },
+      {
+        title: 'New sidebar',
+        instructions: 'Your boards are now listed under the project. Choose New card, or press N, to add a card from anywhere on a board.',
+      },
+      {
+        title: 'Drag cards on your phone',
+        instructions: 'Press and hold a card, then drag it to another place or column.',
+      },
+      {
+        title: 'Copy a card key or branch name',
+        instructions: 'Open a card, then the menu with three dots. Copy branch name gives your developers a ready name such as flo-42-fix-login.',
+      },
+    ],
+  },
+  {
     id: 'card-workflow',
     title: 'Card workflow improvements',
     features: [
       {
         title: 'Mark as duplicate',
-        instructions: 'As an Owner or Project Manager with board access, open the card, choose Mark as duplicate, and select the original on the same board. Open Duplicates from the board toolbar to find the card again or reopen it. Its comments and attachments stay with it.',
+        instructions: 'As an Owner or Project Manager with board access, open the card, choose Mark as duplicate, and select the original on the same board. Open Duplicates from the board menu with three dots to find the card again or reopen it. Its comments and attachments stay with it.',
       },
       {
         title: 'Personal saved views',
-        instructions: 'Set your board filters, open Saved views, and name the view. Pick that name later to restore the filters. Views are saved in this browser.',
+        instructions: 'Set your board filters, open View, and name the view. Pick that name later to restore the filters. Views are saved in this browser.',
       },
       {
         title: 'Assign people when adding a card',
@@ -47,7 +93,7 @@ const releases: readonly Release[] = [
     features: [
       {
         title: 'Document links on cards',
-        instructions: 'Open a card, choose Add link in Documents, then enter a Google Drive link and save the card. Teammates need access to the file in Google Drive.',
+        instructions: 'Open a card, choose Add link, then enter a Google Drive link and save the card. Teammates need access to the file in Google Drive.',
       },
       {
         title: 'Create cards from Claude',

@@ -5,6 +5,7 @@ import type { ColumnSummary, PersonDisplay } from '@flowboard/contracts';
 import { EMPTY_FILTERS, toneFor, type Filters } from '@/lib/board-model';
 import { DUE_LABELS, filterChips, PRIORITY_LABELS } from '@/lib/filter-chips';
 import { formatPersonName } from '@/lib/person-name';
+import { NARROW, useMedia } from '@/lib/use-media';
 import { Avatar } from '@/components/ui/avatar';
 import { Icon } from '@/components/ui/icon';
 import { Popover } from '@/components/ui/popover';
@@ -12,7 +13,9 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { SavedBoardViews } from './saved-board-views';
 import type { CardStyle } from './board-card';
 
-export type BoardLayout = 'board' | 'list';
+export type BoardLayout = 'board' | 'list' | 'calendar';
+export const layoutFrom = (value: string | null): BoardLayout => (value === 'list' || value === 'calendar' ? value : 'board');
+const LAYOUT_NAMES: Record<BoardLayout, string> = { board: 'Board', list: 'List', calendar: 'Calendar' };
 export const columnKey = (column: Pick<ColumnSummary, 'name'>) => column.name.trim().toLowerCase();
 
 /** Pick-one choices drawn as pills. Real radio buttons underneath, so arrow keys and screen readers work as usual. */
@@ -21,7 +24,8 @@ function Choice({ name, checked, onPick, disabled, children, row = false }: { na
 }
 
 /**
- * Search, one Filter button with a removable chip per active filter, and one View menu (layout, card style, saved views).
+ * Search, one Filter button with a removable chip per active filter, the Board, List and Calendar switch, and one View menu
+ * (card style and saved views; on phones the layout too).
  * It holds no filter state: the board owns the filters, so saved views, the address and merged boards work as before.
  */
 export function BoardToolbar({ lead, filters, onFilters, people, columns, locked, view, onView, cardStyle, onCardStyle, actorId, viewsKey, children }: {
@@ -52,9 +56,14 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
   const remove = (change: Partial<Filters>) => { set(change); filterButton.current?.focus({ preventScroll: true }); };
   const clearMenu = { assignees: EMPTY_FILTERS.assignees, due: EMPTY_FILTERS.due, priority: EMPTY_FILTERS.priority, column: EMPTY_FILTERS.column };
 
+  const narrow = useMedia(NARROW);
+  const layoutSwitch = <SegmentedControl label="Layout" className="layout-switch" value={view} onChange={onView}
+    segments={(Object.keys(LAYOUT_NAMES) as BoardLayout[]).map((value) => ({ value, label: LAYOUT_NAMES[value], icon: value }))} />;
+
   return (
     <div className="toolbar" role="group" aria-label="Board tools">
       {lead}
+      {!narrow && layoutSwitch}
       <div className={`search-field${filters.q ? ' has-value' : ''}`}>
         <Icon name="search" className="icon-sm" />
         <label className="sr-only" htmlFor="searchInput">Search cards</label>
@@ -104,11 +113,10 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
         )}
       </Popover>
 
-      <Popover label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={view === 'list' ? 'list' : 'board'} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
+      <Popover label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={narrow ? view : 'eye'} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
         {(close) => (
           <>
-            <div className="view-row"><span aria-hidden="true">Layout</span>
-              <SegmentedControl label="Layout" value={view} onChange={onView} segments={[{ value: 'board', label: 'Board', icon: 'board' }, { value: 'list', label: 'List', icon: 'list' }]} /></div>
+            {narrow && <div className="view-row is-layout"><span aria-hidden="true">Layout</span>{layoutSwitch}</div>}
             {view === 'board' && <div className="view-row"><span aria-hidden="true">Cards</span>
               <SegmentedControl label="Card style" value={cardStyle} onChange={onCardStyle} segments={[{ value: 'focus', label: 'Focus' }, { value: 'glass', label: 'Soft glass' }]} /></div>}
             {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters} columnNames={columns.map(columnKey)} disabled={locked}
@@ -116,7 +124,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
           </>
         )}
       </Popover>
-      <span className="sr-only" aria-live="polite">{view === 'list' ? 'List' : 'Board'} view</span>
+      <span className="sr-only" aria-live="polite">{LAYOUT_NAMES[view]} view</span>
 
       {chips.length > 0 && (
         <ul className="filter-chips" aria-label="Filters on">
