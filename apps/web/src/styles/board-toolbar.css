@@ -66,3 +66,4 @@
 .view-row.is-layout > span:first-child { flex: 1 0 100%; }
 .view-row.is-layout .segmented { width: 100%; }
 @media (max-width: 520px) { .board-app .board-title-row h1 { flex: 1 1 0; } .board-app .board-heading .poll-pill { flex-basis: calc(100% - 40px); } }
+.board-app .toolbar > .layout-switch { flex: none; }

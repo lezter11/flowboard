@@ -68,6 +68,11 @@ function Card({ card, done, view, cardStyle, people, canMove, moveLocked = false
 
   const meta = (
     <>
+      {card.checklist && (
+        <span className={`meta-chip${card.checklist.done === card.checklist.total ? ' is-complete' : ''}`} title={`${card.checklist.done} of ${card.checklist.total} checklist items done`}>
+          <Icon name="check-circle" /><span className="sr-only">Checklist: {card.checklist.done} of {card.checklist.total} done</span><span aria-hidden="true">{card.checklist.done}/{card.checklist.total}</span>
+        </span>
+      )}
       {card.commentCount > 0 && (
         <span className="meta-chip" title={`${card.commentCount} comments`}>
           <Icon name="message" /><span className="sr-only">Comments: </span>{card.commentCount}

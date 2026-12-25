@@ -57,7 +57,7 @@ td[data-today] .cal-day > span:first-child { background: var(--accent); color: v
 .cal-today-tag { padding: 2px 8px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 11.5px; font-weight: 600; }
 .cal-empty { padding: 28px 12px; color: var(--muted); font-size: 14px; text-align: center; }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .calendar { overflow: visible; }
   .cal-head h2 { min-width: 0; flex: 1; }
   .cal-count { order: 3; flex: 1 0 100%; margin: 0; }

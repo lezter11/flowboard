@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import type { BoardSnapshotData, BoardSnapshotQuery, CardSummary, ColumnSummary } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
 import { toneFor } from '@/lib/board-model';
 import { boardTone } from '@/lib/board-merge';
 import { cardsByDay, dayLabel, formatMonth, loadPages, monthLabel, monthWeeks, parseMonth, shiftMonth, visibleInCell, weekStart, type CalendarCards } from '@/lib/calendar';
+import { NARROW, useMedia } from '@/lib/use-media';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ErrorNote } from '@/components/ui/error-note';
 import { Icon } from '@/components/ui/icon';
@@ -16,9 +17,6 @@ type Loaded = CalendarCards<CardSummary>;
 
 /** Five pages of 100 cards for each board before asking. A month rarely needs more than one. */
 const RANGE_PAGES = 5;
-const NARROW = '(max-width: 720px)';
-const watchNarrow = (change: () => void) => { const media = window.matchMedia(NARROW); media.addEventListener('change', change); return () => media.removeEventListener('change', change); };
-const useNarrow = () => useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false);
 const retry = (count: number, error: unknown) => !(error instanceof ApiError && [401, 403, 404].includes(error.status)) && count < 1;
 
 /**
@@ -71,7 +69,7 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
   onOpenCard: (card: CardSummary, trigger: HTMLElement) => void;
   label: string;
 }) {
-  const narrow = useNarrow();
+  const narrow = useMedia(NARROW);
   const today = boards[0]!.snap.asOfDate;
   const current = parseMonth(today)!;
   const month = parseMonth(monthParam) ?? current;
