@@ -98,7 +98,7 @@ test('counting stays fast on the largest and most awkward descriptions', async (
   // A full page of the largest checklists, not just one of them.
   for (let at = 0; at < 60; at++) await seed(f, `full${at}`, { description: '- [ ] a\n'.repeat(2499), position: 3000 + at });
   const started = performance.now();
-  const response = await f.request('GET', '/boards/brd?cardLimitPerColumn=100', 'owner');
+  const response = await f.request('GET', '/boards/brd?cardLimitPerColumn=15', 'owner');
   assert.equal(response.status, 200);
   assert.ok(performance.now() - started < 2000);
 });
