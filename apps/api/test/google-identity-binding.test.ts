@@ -97,10 +97,14 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
     assert.equal(response.status, 302);
     const value = cookie(response, 'flowboard_session');
     assert.ok(value, response.headers.get('location') ?? 'Missing session cookie');
-    const result = await app.request(origin + '/api/v1/session', { headers: { cookie: value } }, env);
+    return readSession(value.split('=')[1]!);
+  }
+
+  async function readSession(token: string) {
+    const result = await app.request(origin + '/api/v1/session', { headers: { cookie: sessionCookie(token) } }, env);
     assert.equal(result.status, 200, await result.clone().text());
     return {
-      token: value.split('=')[1]!,
+      token,
       data: (await result.json() as { data: {
         actor: { id: string; email: string };
         googleAccountStatus: string;
@@ -109,6 +113,9 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
       } }).data,
     };
   }
+
+  /** Earlier UAT builds issued email-only sessions. Sign-in no longer does, but unexpired ones must stay contained. */
+  const emailOnlySession = async (userId: string) => readSession((await createSession(userId, 24 * 7, pool, true)).id);
 
   function declined(response: Response, target = origin + '/signin?state=google_recovery') {
     assert.equal(response.status, 302);
@@ -141,8 +148,7 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
   });
 
   await t.test('legacy address claims need explicit same-origin intent and exact session continuity', async () => {
-    const first = await start(undefined, '?link=true');
-    const ordinary = await session(await callback(first, first.issue('subject-legacy', legacy.user.email.toUpperCase()), legacy.session.id));
+    const ordinary = await emailOnlySession(legacy.user.id);
     assert.equal(ordinary.data.actor.id, legacy.user.id);
     assert.equal(ordinary.data.googleAccountStatus, 'unlinked');
     assert.equal(ordinary.data.googleConfirmationAvailable, false);
@@ -216,7 +222,7 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
   await t.test('confirming Google revokes email-only API tokens and every stage of a Claude grant', async () => {
     const actor = f.actors.manager!;
     const trusted = actor.session.id;
-    const fallback = await session(await signIn('recycled-address', actor.user.email));
+    const fallback = await emailOnlySession(actor.user.id);
     const root = origin + '/api/v1/mcp';
     const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
     const verifier = 'a'.repeat(64);
@@ -294,7 +300,7 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
 
     // Operator-assisted binding writes the same identity columns directly.
     const member = f.actors.member!;
-    const memberFallback = await session(await signIn('recycled-member', member.user.email));
+    const memberFallback = await emailOnlySession(member.user.id);
     const memberPat = await mint(memberFallback.token);
     const memberClaude = await issue(memberFallback.token);
     const memberConsent = await prepareConsent(memberFallback.token);
@@ -334,6 +340,31 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
     assert.equal((await pool.query("SELECT 1 FROM cards WHERE title IN ('Race PAT', 'Race Claude')")).rowCount, 0);
     assert.equal((await board(memberPat)).status, 401);
     assert.equal((await tools(memberClaude.access_token)).status, 401);
+  });
+
+  await t.test('the first Google sign-in links an earlier account for good', async () => {
+    const viewer = f.actors.viewer!;
+    const emailOnly = await emailOnlySession(viewer.user.id);
+    const linked = await session(await signIn('viewer-subject', viewer.user.email.toUpperCase()));
+    assert.equal(linked.data.actor.id, viewer.user.id);
+    assert.equal(linked.data.googleAccountStatus, 'linked');
+    assert.deepEqual(linked.data.accessibleProjects.map(project => project.id),
+      (await readSession(viewer.session.id)).data.accessibleProjects.map(project => project.id), 'grants and the earlier session survive');
+    assert.equal((await app.request(origin + '/api/v1/session', { headers: { cookie: sessionCookie(emailOnly.token) } }, env)).status, 401);
+    declined(await signIn('stranger-with-the-address', viewer.user.email));
+    assert.equal((await session(await signIn('viewer-subject', viewer.user.email))).data.actor.id, viewer.user.id);
+
+    const contested = await createDevUserAndSession('contested@example.test', 'Contested', pool);
+    const contenders = await Promise.all([signIn('contender-one', contested.user.email), signIn('contender-two', contested.user.email)]);
+    assert.equal(contenders.filter(response => cookie(response, 'flowboard_session')).length, 1);
+    declined(contenders.find(response => !cookie(response, 'flowboard_session'))!);
+
+    // Two accounts whose addresses differ only by case: neither is picked.
+    for (const [id, email] of [['usr_twin_a', 'twin@example.test'], ['usr_twin_b', 'Twin@example.test']]) {
+      await pool.query('INSERT INTO users (id, email, display_name, created_at, updated_at) VALUES ($1, $2, $1, NOW(), NOW())', [id, email]);
+    }
+    declined(await signIn('twin-subject', 'twin@example.test'));
+    assert.equal((await pool.query("SELECT 1 FROM users WHERE google_subject = 'twin-subject'")).rowCount, 0);
   });
 
   await t.test('parallel first callbacks create one account and workspace; email and subject are distinct keys', async () => {

@@ -24,6 +24,9 @@ function recoveryRequired(): HttpError {
  * Runs in the caller's transaction. Subject serialization closes the first-login race,
  * while the address lock prevents two distinct subjects from claiming the same email.
  * All user quota locks precede row locks, as in project creation.
+ *
+ * An account from before subjects were stored has none. The first Google sign-in with its verified
+ * address links it for good (owner decision, 2026-12-25); any other subject is refused after that.
  */
 export async function signInWithGoogle(
   client: pg.ClientBase,
@@ -40,7 +43,7 @@ export async function signInWithGoogle(
 
   let userId: string;
   let emailConflict = false;
-  let legacyGoogleEmail = false;
+  let firstLink = false;
   if (linkingSessionToken) {
     if (isLegacyGoogleEmailSession(linkingSessionToken)) throw recoveryRequired();
     const linkingSessionHash = hashSessionToken(linkingSessionToken);
@@ -86,7 +89,7 @@ export async function signInWithGoogle(
 
     userId = legacy?.id ?? `usr_${crypto.randomUUID()}`;
     await lockUserQuota(client, userId);
-    if (legacy) legacyGoogleEmail = true;
+    if (legacy) firstLink = true;
     else {
       const inserted = await client.query(
         `INSERT INTO users (
@@ -102,24 +105,27 @@ export async function signInWithGoogle(
     }
   }
 
-  if (bound || linkingSessionToken || legacyGoogleEmail) {
-    // Recheck after acquiring the account lock. An operator may have confirmed it
+  if (bound || linkingSessionToken || firstLink) {
+    // Recheck after acquiring the account lock. Another session may have linked it
     // after the email lookup, or a concurrent Google sign-in may have moved the address.
     const updated = await client.query(
       `UPDATE users SET
          email = CASE WHEN $7 THEN email ELSE $2 END,
          google_email_conflict = $7,
+         google_issuer = CASE WHEN $8 THEN $9 ELSE google_issuer END,
+         google_subject = CASE WHEN $8 THEN $10 ELSE google_subject END,
          display_name = COALESCE(NULLIF(TRIM(display_name), ''), $3),
          avatar_url = COALESCE(NULLIF($4, ''), avatar_url),
          first_name = CASE WHEN name_confirmed_at IS NULL THEN $5 ELSE first_name END,
          last_name = CASE WHEN name_confirmed_at IS NULL THEN $6 ELSE last_name END,
          updated_at = NOW()
        WHERE id = $1 AND (NOT $8 OR (google_subject IS NULL AND LOWER(BTRIM(email)) = $2))`,
-      [userId, profile.email, profile.displayName, profile.avatarUrl, profile.firstName, profile.lastName, emailConflict, legacyGoogleEmail],
+      [userId, profile.email, profile.displayName, profile.avatarUrl, profile.firstName, profile.lastName, emailConflict, firstLink,
+        GOOGLE_ISSUER, profile.subject],
     );
     if (!updated.rowCount) throw recoveryRequired();
   }
 
   await ensurePersonalWorkspace(client, userId);
-  return createSession(userId, 24 * 7, client, legacyGoogleEmail);
+  return createSession(userId, 24 * 7, client);
 }

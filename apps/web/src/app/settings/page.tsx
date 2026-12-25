@@ -354,13 +354,13 @@ function SettingsScreen() {
                 {googleAccount === 'unlinked' && canConfirmGoogle && (
                   <div className="stack-xs">
                     <h3 className="settings-section-title">Confirm your Google sign-in</h3>
-                    <p className="settings-section-sub">Confirmation is optional. Confirm the Google account shown above once to protect your existing boards and permissions if your email changes.</p>
+                    <p className="settings-section-sub">This happens on its own the next time you sign in with Google. Confirm now to protect your boards straight away.</p>
                     <button className="btn" type="button" onClick={() => void linkGoogleAccount()} disabled={googleBusy}>{googleBusy ? 'Opening Google…' : 'Confirm Google sign-in'}</button>
                     {(googleError || params.get('google') === 'failed') && <p className="field-error" role="alert">We couldn’t confirm your Google sign-in. Try again with the account shown above. If that still fails, contact Flowboard support while you’re signed in.</p>}
                   </div>
                 )}
                 {googleAccount === 'unlinked' && !canConfirmGoogle && (
-                  <p className="settings-section-sub">Google sign-in confirmation is optional. You can keep using Flowboard as usual. Contact Flowboard support if you’d like to confirm this account.</p>
+                  <p className="settings-section-sub">Sign out and sign in with Google again to confirm this account.</p>
                 )}
                 {googleAccount === 'email_conflict' && <p className="note warn" role="status">Your Google email is already in use on another Flowboard account. Contact Flowboard support to update your email and accept invitations.</p>}
                 {googleAccount === 'linked' && <p className="settings-section-sub" role="status">Google sign-in confirmed. Keep using the same Google account to sign in.</p>}
