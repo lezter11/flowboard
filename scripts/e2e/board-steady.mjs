@@ -27,7 +27,7 @@ export async function boardSteadyFlow({ page, expect, fixture }) {
 
   // A column with cards but no match offers its own button; it clears the search too.
   await search.fill('no card has this title');
-  const all = page.locator('.board-no-match');
+  const all = page.locator('.board-no-match > div');
   await expect(all).toBeVisible();
   assert.equal(await top('#board'), before.board, 'the message lies over the board');
   await all.getByRole('button', { name: 'Clear filters', exact: true }).click();
