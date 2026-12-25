@@ -29,6 +29,7 @@
 @import "../styles/boards-stack.css";
 @import "../styles/connections.css";
 @import "../styles/release-banner.css";
+@import "../styles/board-steady.css";
 @import "../styles/floating.css";
 
 @tailwind components;

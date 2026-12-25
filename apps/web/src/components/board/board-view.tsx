@@ -130,6 +130,8 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [dropHint, setDropHint] = useState('');
   const returnFocus = useRef<HTMLElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  /** Matching cards in the result on screen; null without filters. It waits for the next result, like the cards do. */
+  const settledMatch = useRef<number | null>(null);
   useEffect(() => {
     if (!dropHint) return;
     const timer = window.setTimeout(() => setDropHint(''), 6000);
@@ -325,7 +327,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     } catch (error) {
       const unresolved = command.unresolved();
       setQuickAddUnresolved(unresolved ? columnId : null);
-      setQuickAddError(unresolved ? `${describeError(error)} The server may have added this card. Retry the original request before editing; it will not create a second card.` : describeError(error));
+      setQuickAddError(unresolved ? `${describeError(error)} This card may already be saved. Try again before you edit it; you will not get a second copy.` : describeError(error));
       refresh(info.id);
     } finally {
       setQuickAddBusy(false);
@@ -514,7 +516,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const soon = sumTotal('dueSoonCount', notDone.filter((c) => c.dueDate && (daysUntil(c.dueDate,boardInfo.get(c.boardId)?.snap.asOfDate??null) ?? -1) >= 0 && (daysUntil(c.dueDate,boardInfo.get(c.boardId)?.snap.asOfDate??null) ?? 99) <= 7).length);
   const visibleColumns = columns.filter((column) => !filters.column || column.name.trim().toLowerCase() === filters.column);
   const visibleCount = visibleColumns.reduce((sum, column) => sum + column.matchingCardCount, 0);
-  const loadedCount = visibleColumns.reduce((sum, column) => sum + column.cards.length, 0);
   const strandedDrafts = Object.entries(quickDrafts).filter(([id, draft]) => (draft.title || draft.priority) && !columns.some((column) => column.id === id));
   const selectedAssignees = filters.assignees;
   const assignable = [...people.values()].filter((p) => p.activeInProject);
@@ -551,6 +552,13 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       setColumnPages((all) => ({ ...all, [key]: { generation, cards: previous?.cards ?? [], nextCursor: column.nextCursor, pending: false, error } }));
     } finally { if (pageControllers.current.get(key) === controller) pageControllers.current.delete(key); }
   };
+  // The Clear filters buttons disappear once used, so focus goes to the board title instead of being lost.
+  const clearFilters = () => { setFilters(EMPTY_FILTERS); document.getElementById('boardTitle')?.focus({ preventScroll: true }); };
+  const clearDisabled = quickAddBusy || !!quickAddUnresolved;
+  const moveLocked = moveMutation.isPending || filtersPending;
+  if (!filtersPending) settledMatch.current = filtering ? visibleCount : null;
+  const matching = settledMatch.current;
+  const boardEmpty = filtering && matching === 0 && total > 0 && !composerColumn;
   const reloadBoard = (id: string) => {
     setColumnPages((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith(`${id}:`))));
     refresh(id);
@@ -570,7 +578,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
 
   return (
     <>
-      {undoRequest&&<p className="note" role="status">The undo request may have succeeded. Retry its original request before another move. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Retry original undo</button></p>}
+      {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
       <NewBoardDialog readOnly={projectArchived} projectId={board.projectId} role={role} open={newBoardOpen} onClose={() => setNewBoardOpen(false)} />
       {can(role, 'invite') && !board.isArchived && <InviteDialog projectId={board.projectId} projectName={project?.name ?? 'this project'} actorRole={role} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <ColumnsDialog readOnly={board.isArchived} boardId={board.id} open={columnsOpen} onClose={() => setColumnsOpen(false)} />}
@@ -697,7 +705,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           <label className="card-style-control"><span>Column</span><select aria-label="Filter by column" value={filters.column} disabled={quickAddBusy || !!quickAddUnresolved} onChange={(event) => setFilters((f) => ({ ...f, column: event.target.value }))}>
             <option value="">All columns</option>{columns.map((column) => <option key={column.id} value={column.name.trim().toLowerCase()}>{column.name}</option>)}
           </select></label>
-          <button className="clear-filters" disabled={quickAddBusy || !!quickAddUnresolved} type="button" hidden={!filtering} onClick={() => setFilters(EMPTY_FILTERS)}>Clear all</button>
           {actorId && <SavedBoardViews key={viewsKey} storageKey={viewsKey} filters={filters}
             columnNames={columns.map((column) => column.name.trim().toLowerCase())}
             disabled={quickAddBusy || !!quickAddUnresolved} onApply={setFilters} />}
@@ -715,8 +722,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
               </select>
             </label>
           )}
-          <div className="board-status" role="group" aria-label="All cards in this view, before filters">
-            <div className="summary-overview"><h2><span>{total}</span> cards</h2></div>
+          <button className="clear-filters" disabled={clearDisabled} type="button" data-idle={!filtering || undefined} onClick={clearFilters}>Clear all</button>
+          <div className="board-status" role="group" aria-label="Cards in this view">
+            <span className="board-busy" aria-hidden="true" data-idle={!moveLocked || undefined}>Updating</span>
+            <div className="summary-overview"><h2>{matching === null ? <><span>{total}</span> cards</> : <><strong>{matching}</strong> of {total} match</>}</h2></div>
+            <span className="sr-only" aria-live="polite">{matching === null ? '' : `${matching} of ${total} cards match`}</span>
             <div className="distribution" role="group" aria-label={columns.map((c) => `${c.name}: ${c.activeCardCount}`).join(', ')}>
               {columns.filter((c) => c.activeCardCount > 0).map((c) => {
                 const detail = `${c.name}\n${c.activeCardCount} card${c.activeCardCount === 1 ? '' : 's'} · ${Math.round((c.activeCardCount / Math.max(total, 1)) * 1000) / 10}% of all ${total} cards`;
@@ -728,11 +738,15 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
               {soon > 0 && <span className="summary-note" role="img" tabIndex={0} aria-label={`${soon} cards due in the next 7 days`} data-tooltip={`${soon} cards due in the next 7 days`}><Icon name="calendar-clock" /><span>{soon}</span></span>}
             </div>
           </div>
-          <span className="result-note" aria-live="polite" hidden={!filtering}>{filtersPending ? 'Updating filters…' : <><strong>{visibleCount}</strong> of {total} match · {loadedCount} loaded</>}</span>
         </div>
         <p className="drop-hint" role="status" hidden={!dropHint}>{dropHint}</p>
-        {filtersPending && <p className="hint" role="status">Updating server filters. Previously loaded cards stay visible until the current result arrives.</p>}
       </section>
+      {boardEmpty && (
+        <div className="board-no-match"><div>
+          <strong>No cards match your filters</strong>
+          <button className="btn sm" type="button" disabled={clearDisabled} onClick={clearFilters}>Clear filters</button>
+        </div></div>
+      )}
 
       <section
         className={`board${view === 'list' ? ' is-list' : ''}`}
@@ -755,8 +769,12 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             cardStyle={cardStyle}
             people={people}
             canEdit={canEdit}
-            canMove={canMove && !moveMutation.isPending && !filtersPending}
-            canMoveCard={(card) => !moveMutation.isPending && !filtersPending && canMoveCard(card)}
+            canMove={canMove}
+            canMoveCard={canMoveCard}
+            moveLocked={moveLocked}
+            boardEmpty={boardEmpty}
+            clearDisabled={clearDisabled}
+            onClearFilters={clearFilters}
             cardChip={chipFor}
             addBoards={merged ? addBoards.map((b) => ({ id: b.id, name: b.name })) : undefined}
             addBoardId={addBoardId ?? undefined}
@@ -789,7 +807,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             quickAddDraft={quickDrafts[column.id] ?? { title: '', priority: '' }}
             onQuickAddDraft={(patch) => setQuickDrafts((all) => ({ ...all, [column.id]: { ...(all[column.id] ?? { title: '', priority: '' }), ...patch } }))}
             onOpenComposer={openComposer}
-            onCloseComposer={() => { setComposerColumn(null); const t = returnFocus.current; requestAnimationFrame(() => t?.isConnected && t.focus({ preventScroll: true })); }}
+            onCloseComposer={() => { setComposerColumn(null); const t = returnFocus.current; requestAnimationFrame(() => (t?.isConnected ? t : document.querySelector<HTMLElement>(`[data-column-id="${CSS.escape(column.id)}"] [data-add-card]`))?.focus({ preventScroll: true })); }}
             onQuickAdd={(columnId, title, priority, ids) => void addCard(columnId, title, priority, ids)}
             onOpenCard={openCard}
             onMoveCard={(card, trigger) => { returnFocus.current = trigger; setMoveCard(card); }}
