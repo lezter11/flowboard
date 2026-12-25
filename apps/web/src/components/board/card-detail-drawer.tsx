@@ -21,6 +21,7 @@ import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
 import { useAssignablePeople, useProjectPeople } from '@/lib/assignee-people';
 import { EMPTY_ASSIGNEES, MAX_ASSIGNEES, NO_ACCESS_HINT, assignableList, canAddAssignee, describeIneligible, ineligibleFromFailure, peopleLoadError, ineligibleIds, namesFor, noBoardAccess, pickerState, saveBarText } from '@/lib/assignees';
 import { Icon } from '@/components/ui/icon';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ActionMenu, type MenuItem } from '@/components/ui/action-menu';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { CardDescription } from './card-description';
@@ -587,15 +588,10 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
         </div>
 
         <section className="detail-section" aria-label="Discussion and activity">
-          <div className="tabs" role="tablist" aria-label="Card discussion" onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 'comments' : event.key === 'End' ? 'activity' : tab === 'comments' ? 'activity' : 'comments';
-            setTab(next); document.getElementById(next === 'comments' ? 'commentsTab' : 'activityTab')?.focus();
-          }}>
-            <button className="tab" id="commentsTab" type="button" role="tab" aria-selected={tab === 'comments'} tabIndex={tab === 'comments' ? 0 : -1} aria-controls="commentsPanel" onClick={() => setTab('comments')}>Comments <span className="count">{card.commentCount}</span></button>
-            <button className="tab" id="activityTab" type="button" role="tab" aria-selected={tab === 'activity'} tabIndex={tab === 'activity' ? 0 : -1} aria-controls="activityPanel" onClick={() => setTab('activity')}>Activity</button>
-          </div>
+          <SegmentedControl as="tabs" className="discussion-tabs" label="Card discussion" value={tab} onChange={setTab} segments={[
+            { value: 'comments', label: 'Comments', count: card.commentCount, id: 'commentsTab', controls: 'commentsPanel' },
+            { value: 'activity', label: 'Activity', id: 'activityTab', controls: 'activityPanel' },
+          ]} />
           <div hidden={tab !== 'comments'} className="tab-panel" id="commentsPanel" role="tabpanel" aria-labelledby="commentsTab">
               <CardComments cardId={card.id} projectId={card.projectId} boardId={card.boardId} people={people} role={discussionRole} onChanged={onSaved} />
             </div>

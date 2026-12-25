@@ -1,11 +1,11 @@
 /* Board toolbar: search, one Filter button with removable chips, one View menu, then the totals. */
 .board-app .toolbar { gap: 8px; }
-.board-app .search-field { flex: 0 1 280px; }
+.board-app .search-field { flex: 1 1 150px; max-width: 280px; }
 .board-app .filter-btn { height: 34px; padding: 0 11px; gap: 7px; font: 550 13px/1 var(--font-sans); cursor: pointer; }
 .board-app .filter-btn .badge { min-width: 18px; padding: 2px 5px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font: 600 11.5px/1.2 var(--font-sans); text-align: center; }
 .board-app .filter-btn[aria-expanded="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .filter-btn[aria-expanded="true"] .icon:last-child { transform: none; }
-.board-app .board-status { flex: 1 1 220px; max-width: 520px; }
+.board-app .board-status { flex: 1 1 240px; max-width: 520px; }
 
 .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .filter-chips li { min-width: 0; }
@@ -54,7 +54,7 @@
 .saved-views label { grid-column: 1 / -1; font-size: 12.5px; }
 .saved-views input { min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: 13px; }
 
-@media (max-width: 720px) { .board-app .search-field { flex: 1 0 100%; } .board-app .board-status { flex: 1 0 100%; max-width: none; } }
+@media (max-width: 720px) { .board-app .search-field { flex: 1 0 180px; max-width: none; } .board-app .board-status { flex: 1 0 100%; max-width: none; } }
 @media (pointer: coarse) {
   .board-app :is(.filter-btn, .search-field) { height: 44px; }
   .board-app .search-field input, .saved-views input { font-size: 16px; }
@@ -65,3 +65,4 @@
 .view-row.is-layout { flex-wrap: wrap; gap: 6px; }
 .view-row.is-layout > span:first-child { flex: 1 0 100%; }
 .view-row.is-layout .segmented { width: 100%; }
+@media (max-width: 520px) { .board-app .board-title-row h1 { flex: 1 1 0; } .board-app .board-heading .poll-pill { flex-basis: calc(100% - 40px); } }

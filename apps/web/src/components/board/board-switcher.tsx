@@ -53,7 +53,7 @@ export function BoardSwitcher({ boards, selected, onSwitch, onChange }: { boards
         {selected.length > 1 && <span className="badge">{selected.length}</span>}
         <Icon name="chevron-down" className="icon-sm" />
       </button>
-      <div className="board-switcher-panel" id={panelId} hidden={!open} role="group" aria-label="Boards in this project">
+      <div className="board-switcher-panel glass" id={panelId} hidden={!open} role="group" aria-label="Boards in this project">
         <p className="board-switcher-hint" id={`${panelId}-hint`}>Click a name to open just that board. Tick several to merge them into one board, matched by column name.</p>
         <ul className="board-switcher-list">
           {open_.map((board) => {

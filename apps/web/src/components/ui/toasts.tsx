@@ -52,7 +52,7 @@ function ToastView({ item, onDismiss }: { item: ToastItem; onDismiss: (id: numbe
   const resume = (event: FocusEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget)) release('focus'); };
   return (
     <div
-      className={`toast${item.tone ? ` tone-${item.tone}` : ''}`}
+      className={`toast glass${item.tone ? ` tone-${item.tone}` : ''}`}
       style={{ animation: 'toast-in 180ms cubic-bezier(0.2, 0.75, 0.25, 1) both' }}
       onMouseEnter={() => hold('pointer')}
       onMouseLeave={() => release('pointer')}
