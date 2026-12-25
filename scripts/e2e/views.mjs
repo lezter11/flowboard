@@ -145,7 +145,7 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   const now = await saved();
   await call('manager', 'PATCH', `/api/v1/cards/${id}`, { description: 'Rewritten by a colleague', expectedVersion: now.version });
   await drawer.getByRole('checkbox', { name: 'Call the printer', exact: true }).check();
-  await expect(drawer.getByText(/Updated by someone else/)).toBeVisible();
+  await expect(drawer.getByText('Someone else changed this card.', { exact: true })).toBeVisible();
   assert.equal((await saved()).description, 'Rewritten by a colleague');
   await expect(drawer.getByRole('checkbox', { name: 'Call the printer', exact: true })).toBeChecked();
   await drawer.getByRole('button', { name: 'Discard', exact: true }).click();
