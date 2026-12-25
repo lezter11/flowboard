@@ -5,6 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startSyntheticApi } from './server.mjs';
+import { sidebarFlow, sidebarRole } from './sidebar.mjs';
 import { boardSteadyFlow } from './board-steady.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -51,6 +52,17 @@ try {
     firstCardVisible: true, finalSeededCardVisible: await page.getByText('Regression card 24', { exact: true }).count(),
     loadMoreControls: await page.getByRole('button', { name: /load more/i }).count() });
   await page.screenshot({ path: path.join(output, 'owner-board.png'), fullPage: true });
+  // Filters, layout, card style and saved views live in two panels: Filter and View. Each helper opens the panel, acts and closes it.
+  const pickFilter = async (group, choice) => {
+    await page.getByRole('button', { name: /^Filter(,|$)/ }).click();
+    await page.getByRole('group', { name: group, exact: true }).getByRole('radio', { name: choice }).check();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+  };
+  const openSavedViews = async () => {
+    await page.getByRole('button', { name: 'View', exact: true }).click();
+    return page.getByRole('region', { name: 'Saved views', exact: true });
+  };
+  const chip = (label) => page.getByRole('button', { name: `Remove filter: ${label}`, exact: true });
   if (process.env.FLOWBOARD_BROWSER_BOARD_FLOWS === 'true') {
     const cardsPath=`/api/v1/boards/${fixture.board.id}/cards`;
     const continuation=page.waitForResponse(r=>new URL(r.url()).pathname===cardsPath && new URL(r.url()).searchParams.has('cursor'));
@@ -74,9 +86,11 @@ try {
     await originalColumn.getByRole('button',{name:`Add a card to ${fixture.columns[0].name}`,exact:true}).click();
     await originalColumn.getByRole('textbox',{name:`New card title in ${fixture.columns[0].name}`,exact:true}).fill('Unsent draft across a column filter');
     await originalColumn.getByLabel('Priority').selectOption('urgent');
-    await page.getByRole('combobox',{name:'Filter by column',exact:true}).selectOption({label:fixture.columns[1].name});
+    await pickFilter('Column', new RegExp(`^${fixture.columns[1].name}$`));
+    await expect(chip(fixture.columns[1].name)).toBeVisible();
     await expect(originalColumn).toHaveCount(0);
-    await page.getByRole('combobox',{name:'Filter by column',exact:true}).selectOption('');
+    await chip(fixture.columns[1].name).click();
+    await expect(chip(fixture.columns[1].name)).toHaveCount(0);
     const draft=originalColumn.getByRole('textbox',{name:`New card title in ${fixture.columns[0].name}`,exact:true});
     if(!await draft.count())await originalColumn.getByRole('button',{name:`Add a card to ${fixture.columns[0].name}`,exact:true}).click();
     await expect(draft).toHaveValue('Unsent draft across a column filter');
@@ -103,24 +117,27 @@ try {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(firstCard).toContainText('Quick add first with assignee');
     observations.results.push({name:'Quick add saves selected assignees and the new card persists at the top after reload',status:'pass'});
-    const savedViews = page.locator('details.saved-board-views');
-    await page.getByRole('combobox', { name: 'Filter by priority' }).selectOption('high');
-    await page.getByText('Saved views', { exact: true }).click();
+    await pickFilter('Priority', 'High');
+    let savedViews = await openSavedViews();
     await savedViews.getByLabel('Save current filters').fill('High priority cards');
     await savedViews.getByRole('button', { name: 'Save view', exact: true }).click();
     await expect(savedViews.getByRole('status')).toHaveText('View saved.');
     await page.reload({ waitUntil: 'networkidle' });
-    await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('any');
-    await page.getByText('Saved views', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+    await expect(chip('High priority')).toHaveCount(0);
+    savedViews = await openSavedViews();
     await savedViews.getByRole('button', { name: 'High priority cards', exact: true }).click();
-    await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('high');
-    await expect(savedViews).not.toHaveAttribute('open', '');
-    await page.getByText('Saved views', { exact: true }).click();
+    await expect(chip('High priority')).toBeVisible();
+    await expect(savedViews).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View', exact: true })).toBeFocused();
+    savedViews = await openSavedViews();
     await savedViews.getByRole('button', { name: 'Remove view High priority cards', exact: true }).click();
     await expect(savedViews.getByRole('status')).toHaveText('View removed.');
     await expect(savedViews.getByRole('button', { name: 'High priority cards', exact: true })).toHaveCount(0);
-    await page.getByText('Saved views', { exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(savedViews).toHaveCount(0);
     await page.getByRole('button', { name: 'Clear all', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused();
     observations.results.push({name:'Personal saved views persist across reload, reapply priority and can be removed',status:'pass'});
     const addedTitle = 'Quick add first with assignee';
     await originalColumn.getByRole('button', { name: addedTitle, exact: true }).click();
@@ -132,7 +149,8 @@ try {
     await expect(detail.getByRole('link', { name: 'Open original: Regression card 01', exact: true })).toBeVisible();
     await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
     await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Duplicates', exact: true }).click();
+    await page.getByRole('button', { name: 'Board actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Duplicates', exact: true }).click();
     await page.getByRole('dialog', { name: 'Duplicates', exact: true })
       .getByRole('button', { name: new RegExp(addedTitle) }).click();
     await detail.getByRole('button', { name: 'Reopen card', exact: true }).click();
@@ -167,8 +185,7 @@ try {
     const dragCard = (title, column) => page.locator(`[data-card-id="${seeded[title]}"]`).dragTo(column);
     const moved = () => page.waitForResponse((r) => r.request().method() === 'POST' && /\/cards\/[^/]+\/move$/.test(new URL(r.url()).pathname));
     await page.reload({ waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Filter by assignee' }).click();
-    await page.getByRole('radio', { name: /Synthetic member/ }).check();
+    await pickFilter('Assigned to', /Synthetic member/);
     await expect(lane(toColumn).locator('[data-card-id]')).toHaveCount(2);
     await page.screenshot({ path: path.join(output, 'filtered-drag.png'), fullPage: true });
     // Onto the top half of "Drag below": it lands directly above it, and the hidden card keeps its place.
@@ -195,13 +212,12 @@ try {
     assert.equal(moves, 0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     assert.deepEqual(await orderIn(toColumn), ['Drag above', 'Drag hidden', 'Drag below']);
-    await expect(page.getByRole('radio', { name: /Synthetic member/, includeHidden: true })).toBeChecked();
+    await expect(chip('Synthetic member')).toBeVisible();
     // The same with two boards merged into one view.
     const boardUrl = page.url();
     await page.goto(`http://127.0.0.1:44932/board?id=${fixture.board.id}&boards=${fixture.board.id},${fixture.hiddenBoard.id}`, { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: '2 boards merged' })).toBeVisible();
-    await page.getByRole('button', { name: 'Filter by assignee' }).click();
-    await page.getByRole('radio', { name: /Synthetic member/ }).check();
+    await pickFilter('Assigned to', /Synthetic member/);
     await expect(lane(toColumn).locator('[data-card-id]')).toHaveCount(2);
     saved = moved();
     await page.locator(`[data-card-id="${seeded['Drag mover']}"]`).dragTo(page.locator(`[data-card-id="${seeded['Drag below']}"]`), { targetPosition: { x: 40, y: 6 } });
@@ -304,6 +320,8 @@ try {
     await page.getByRole('button',{name:'Undo',exact:true}).click();assert.equal((await undone).status(),200);
     assert.equal((await api.pool.query('SELECT column_id FROM cards WHERE id=$1',[fixture.cards[0].id])).rows[0].column_id,fixture.columns[0].id);
     observations.results.push({name:'Click Move and dedicated Undo restore the actual original populated column',status:'pass'});
+    const manage=page.getByRole('button',{name:'Manage',exact:true});
+    await expect(manage).toHaveAttribute('aria-expanded','false');await manage.click();
     await page.getByRole('link',{name:'Settings',exact:true}).click();
     await page.getByRole('tab',{name:'Workspace',exact:true}).click();
     const name=page.getByRole('textbox',{name:'Workspace name',exact:true});await expect(name).toBeVisible();
@@ -317,6 +335,9 @@ try {
     observations.results.push({name:'Native Back/Forward restores the unsent workspace draft with no database write; explicit Discard clears it',status:'pass'});
   }
   if (process.env.FLOWBOARD_BROWSER_ROLE_FLOWS === 'true') {
+    const base = 'http://127.0.0.1:44932';
+    await sidebarFlow({ page, expect, fixture, base });
+    observations.results.push({ name: 'Sidebar opens boards, adds a card with N, keeps the project on Inbox, leaves a merged view and lets one-letter keys be turned off', status: 'pass' });
     for (const role of ['owner','manager','member','viewer']) {
       const isolated=await browser.newContext({viewport:{width:1440,height:1000}});
       await isolated.route('**/*',route=>['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
@@ -341,7 +362,8 @@ try {
           await expect(details.getByRole('checkbox',{name:/Synthetic member/})).toBeVisible();
         }
       }
-      observations.results.push({name:`${role}: People directory rule and permitted board access`,status:'pass',directoryRequests});
+      await sidebarRole({ page: tab, expect, fixture, base, role });
+      observations.results.push({name:`${role}: People directory rule, permitted board access and sidebar items`,status:'pass',directoryRequests});
       await isolated.close();
     }
   }

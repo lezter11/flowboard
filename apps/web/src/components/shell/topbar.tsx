@@ -6,19 +6,16 @@ import { Icon } from '@/components/ui/icon';
 import { Avatar } from '@/components/ui/avatar';
 import { useActiveProject } from '@/lib/active-project';
 import { formatPersonName } from '@/lib/person-name';
-import { ROLE_META } from '@/lib/roles';
-import { useSession } from '@/lib/session';
+import { ROLE_META, normalizeRole } from '@/lib/roles';
 import { useShell } from './shell-context';
-import { UserMenu } from './user-menu';
 
 const ROLE_ICON = { owner: 'shield', manager: 'shield', member: 'user-check', viewer: 'eye' } as const;
 
 export function Topbar() {
   const pathname = usePathname();
-  const { state } = useSession();
   const shell = useShell();
-  const { project, role, board } = useActiveProject();
-  const actor = state.status === 'ready' ? state.session.actor : null;
+  const { routeProject: project, board } = useActiveProject();
+  const role = project ? normalizeRole(project.role) : null;
   const team = (board?.people ?? []).filter((p) => p.activeInProject).slice(0, 3);
   const isBoard = pathname === '/board';
 
@@ -27,7 +24,7 @@ export function Topbar() {
   else if (project) crumbs.push({ label: project.name, href: pathname === '/project' ? undefined : `/project?id=${encodeURIComponent(project.id)}` });
 
   return (
-    <header className="topbar" id="topbar">
+    <header className="topbar glass" id="topbar">
       {!isBoard && (
         <button
           className="icon-btn menu-btn"
@@ -67,11 +64,6 @@ export function Topbar() {
         <Icon name="sun" className="theme-icon-light" />
         <Icon name="moon" className="theme-icon-dark" />
       </button>
-      {actor && (
-        <UserMenu placement="top" className="icon-btn topbar-user" label={`Account menu for ${actor.displayName}`}>
-          <Avatar id={actor.id} name={actor.displayName} avatarUrl={actor.avatarUrl} className="topbar-avatar" />
-        </UserMenu>
-      )}
     </header>
   );
 }

@@ -31,7 +31,6 @@ export function useShell(): ShellValue {
 export function ShellProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isBoard = pathname === '/board';
-  const [navCollapsed, setNavCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -43,7 +42,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const fullscreenRef = useRef<HTMLButtonElement | null>(null);
 
   const overlay = narrow || fullscreen;
-  const navVisible = overlay ? navOpen : !navCollapsed;
+  // On wide screens the sidebar never hides; its own button makes it icon-only (lib/rail-state.ts).
+  const navVisible = !overlay || navOpen;
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 980px)');
@@ -72,11 +72,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const body = document.body;
     body.classList.toggle('board-app', isBoard);
-    body.classList.toggle('nav-collapsed', isBoard && navCollapsed);
     body.classList.toggle('nav-drawer-open', overlay && navOpen);
     body.classList.toggle('board-fullscreen', isBoard && fullscreen);
-    return () => body.classList.remove('board-app', 'nav-collapsed', 'nav-drawer-open', 'board-fullscreen');
-  }, [isBoard, navCollapsed, overlay, navOpen, fullscreen]);
+    return () => body.classList.remove('board-app', 'nav-drawer-open', 'board-fullscreen');
+  }, [isBoard, overlay, navOpen, fullscreen]);
 
   // Navigating closes the overlay drawer.
   useEffect(() => { setNavOpen(false); }, [pathname]);
@@ -88,7 +87,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const toggleNav = useCallback(() => {
     if (overlay) setNavOpen((open) => !open);
-    else setNavCollapsed((collapsed) => !collapsed);
   }, [overlay]);
 
   const setFullscreenLayout = useCallback((active: boolean) => {

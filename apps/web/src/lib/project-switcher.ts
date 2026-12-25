@@ -1,10 +1,8 @@
 import type { SessionProjectSummary } from '@flowboard/contracts';
-import { normalizeRole, ROLE_META, type Role } from './roles.ts';
+import { normalizeRole, ROLE_META } from './roles.ts';
 import { splitProjects } from './project-groups.ts';
 
 type Item = Pick<SessionProjectSummary, 'id' | 'name' | 'role' | 'isArchived'> & { isOwned?: boolean };
-
-const ORDER: Role[] = ['owner', 'manager', 'member', 'viewer'];
 
 /** Open projects only (archived ones live on the Projects page), each group sorted by name. */
 export function switcherGroups<T extends Item>(projects: readonly T[]): { yours: T[]; shared: T[] } {
@@ -12,15 +10,6 @@ export function switcherGroups<T extends Item>(projects: readonly T[]): { yours:
   const { yours, shared } = splitProjects(open);
   const byName = (a: T, b: T) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   return { yours: [...yours].sort(byName), shared: [...shared].sort(byName) };
-}
-
-/**
- * The strongest role the person really holds in a project. No project, no role: owning a hidden container grants
- * nothing outside the projects themselves, so a Viewer-only invitee never sees Owner-level navigation.
- */
-export function strongestRole(projects: readonly Pick<SessionProjectSummary, 'role'>[]): Role | null {
-  for (const role of ORDER) if (projects.some((p) => normalizeRole(p.role) === role)) return role;
-  return null;
 }
 
 export interface SwitcherLabel { title: string; subtitle: string; mark: string }

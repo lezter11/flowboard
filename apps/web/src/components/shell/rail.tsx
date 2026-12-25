@@ -1,86 +1,134 @@
 'use client';
 
-import { type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { m } from 'motion/react';
 import Link from 'next/link';
 import type { Notification } from '@flowboard/contracts';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useRouter } from '@/lib/guarded-router';
 import { Icon } from '@/components/ui/icon';
 import { Wordmark } from '@/components/ui/wordmark';
 import { Avatar } from '@/components/ui/avatar';
+import { NewBoardDialog } from '@/components/ui/new-board-dialog';
+import { useProjectOverview } from '@/components/project/overview';
 import { UserMenu } from './user-menu';
-
 import { api } from '@/lib/api';
+import { openSearch, requestNewCard } from '@/lib/app-events';
+import { parseBoardsParam, readMemory } from '@/lib/board-selection';
 import { useCursorFeed } from '@/lib/cursor-feed';
-import { useBoardHref } from '@/lib/board-target';
 import { useActiveProject } from '@/lib/active-project';
-import { can, ROLE_META } from '@/lib/roles';
+import { projectTone } from '@/lib/portfolio';
+import { isSingleKey } from '@/lib/shortcut-rules';
+import { useSingleKeys } from '@/lib/shortcuts';
+import { newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, type ManageItem } from '@/lib/sidebar-items';
 import { ProjectSwitcher } from './project-switcher';
 import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
 import { useShell } from './shell-context';
 import { useRailGroups, useRailMini } from '@/lib/rail-state';
 
-const TONES = ['thistle', 'icy', 'petal', 'sky', 'pink', 'green'] as const;
-type Tone = (typeof TONES)[number];
+const MANAGE: Record<ManageItem, { label: string; icon: string }> = {
+  people: { label: 'People', icon: 'users' }, import: { label: 'Import', icon: 'upload' },
+  settings: { label: 'Settings', icon: 'settings' }, trash: { label: 'Trash', icon: 'trash' },
+};
+const query = (path: string, params: Record<string, string | null | undefined>) => {
+  const text = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => !!entry[1])).toString();
+  return text ? `${path}?${text}` : path;
+};
 
-/** One rail item: coloured icon tile, label, optional live count, and the shared sliding pill behind the current page. */
-function NavLink({ href, icon, label, tone, active, badge, onNavigate }: {
-  href: string; icon: string; label: string; tone: Tone; active?: boolean; badge?: number; onNavigate: () => void;
+/** One sidebar row. The highlight behind the current page is shared, so it slides from row to row. `tip` shows the name in icon-only mode or when it is cut off. */
+function NavLink({ href, label, mark, active, inView, count, countLabel, onNavigate }: {
+  href: string; label: string; mark: ReactNode; active?: boolean; inView?: boolean; count?: number | null; countLabel?: string; onNavigate: () => void;
 }) {
-  const shown = badge ? (badge > 99 ? '99+' : String(badge)) : null;
   return (
-    <Link className="nav-item" data-tone={tone} data-tip={label} href={href} onClick={onNavigate} aria-current={active ? 'page' : undefined} aria-label={shown ? `${label}, ${badge} ${label === 'Inbox' ? 'unread' : 'open'}` : undefined}>
+    <Link className="nav-item" data-in-view={inView || undefined} data-tooltip={label} data-tip-side="right" data-tip-when="cut" href={href} onClick={onNavigate}
+      aria-current={active ? 'page' : undefined} aria-label={count ? `${label}, ${count} ${countLabel}` : undefined}>
       {active && <m.span className="nav-pill" layoutId="rail-pill" transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.7 }} aria-hidden="true" />}
-      <span className="nav-tile" aria-hidden="true"><Icon name={icon} /></span>
+      {mark}
       <span className="nav-text">{label}</span>
-      {shown ? <span className="nav-badge" aria-hidden="true">{shown}</span> : null}
+      {count ? <span className="nav-count" aria-hidden="true">{count > 99 ? '99+' : count}</span> : null}
     </Link>
   );
 }
 
-/** A collapsible group: header button with chevron and item count, items on a thin tree line. */
-function NavGroup({ id, label, closed, onToggle, children, count }: { id: string; label: string; closed: boolean; onToggle: (id: string) => void; children: ReactNode; count: number }) {
-  return (
-    <div className={`nav-group${closed ? ' is-closed' : ''}`}>
-      <button className="nav-group-head" type="button" aria-expanded={!closed} aria-controls={`navgroup-${id}`} onClick={() => onToggle(id)}>
-        <span className="nav-label">{label}</span>
-        <span className="nav-group-count" aria-hidden="true">{count}</span>
-        <Icon name="chevron-down" className="nav-chevron" />
-      </button>
-      <div className="nav-tree-wrap" id={`navgroup-${id}`} inert={closed}>
-        <div className="nav-tree">{children}</div>
-      </div>
-    </div>
-  );
+function PanelIcon() {
+  return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M9.5 4.5v15" /></svg>;
+}
+
+/** "Cmd K" on Apple systems, "Ctrl K" elsewhere. Decided after mount so the first paint matches the server. */
+function useSearchHint() {
+  const [hint, setHint] = useState('');
+  useEffect(() => { setHint(/mac|iphone|ipad/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'); }, []);
+  return hint;
 }
 
 export function Rail() {
   const pathname = usePathname();
+  const params = useSearchParams();
+  const router = useRouter();
   const { state } = useSession();
   const shell = useShell();
-  const { project, projects, projectId, role, boardId } = useActiveProject();
-  const actor = state.status === 'ready' ? state.session.actor : null;
-  const notificationKey = ['notifications',actor?.id];
-  const unreadQuery = useCursorFeed<Notification>(notificationKey,(cursor,signal)=>api.listNotifications({cursor,signal}),state.status==='ready');
-  usePollKeys([notificationKey], state.status === 'ready');
-  // Without a server total, only advertise an exact badge when the whole chain is loaded.
-  const unread = unreadQuery.isSuccess && !unreadQuery.hasNextPage ? unreadQuery.items.filter((n) => !n.read).length : undefined;
-  const boardHref = useBoardHref(projectId, boardId);
-  const router = useRouter();
+  const { project, projects, projectId, role, boardId, board, boards, boardsLoaded } = useActiveProject();
+  const session = state.status === 'ready' ? state.session : null;
+  const actor = session?.actor ?? null;
   const [mini, toggleMini] = useRailMini();
-  const [closedGroups, toggleGroup] = useRailGroups();
+  const [groups, setGroup] = useRailGroups();
+  const [allBoards, setAllBoards] = useState(false);
+  const [newBoard, setNewBoard] = useState<'closed' | 'mounted' | 'open'>('closed');
   const compact = mini && !shell.overlay;
-  const live = state.status === 'ready';
-  const openSearch = () => {
+  const singleKeys = useSingleKeys();
+  const searchHint = useSearchHint();
+  const nav = useRef<HTMLElement>(null);
+
+  const notificationKey = ['notifications', actor?.id];
+  const unreadQuery = useCursorFeed<Notification>(notificationKey, (cursor, signal) => api.listNotifications({ cursor, signal }), !!session);
+  usePollKeys([notificationKey], !!session);
+  // Without a server total, only show a number when the whole list is loaded.
+  const unread = unreadQuery.isSuccess && !unreadQuery.hasNextPage ? unreadQuery.items.filter((n) => !n.read).length : null;
+  const overview = useProjectOverview(projectId ?? '', { enabled: !!projectId && !!session, refetchInterval: 60_000 });
+  const counts = overview.isError ? undefined : overview.data;
+  const myOpen = actor ? openTaskCount(counts?.assignees, actor.id) : null;
+  const progress = progressSummary(counts?.cards, counts?.readableBoardCount ?? 0);
+
+  const onBoard = pathname === '/board';
+  const inView = useMemo(() => (onBoard ? [...new Set([...(boardId ? [boardId] : []), ...parseBoardsParam(params.get('boards'))])] : []), [onBoard, boardId, params]);
+  const access = sidebarAccess(project, onBoard && inView.length < 2 && !!board?.board.isArchived);
+  const { shown, hidden } = sidebarBoards(boards, inView, allBoards);
+  const merged = projectId ? inView.length > 1 || (typeof window !== 'undefined' && readMemory(projectId).length > 1) : false;
+  const last = session?.lastLocation;
+  const cardBoard = (onBoard && boardId) || newCardBoard(boards, project?.defaultBoardId ?? null, last && last.projectId === projectId ? last.boardId : null);
+  const canCreateCard = access.createCard && !!cardBoard;
+
+  const close = () => { if (shell.overlay) shell.closeNav(false); };
+  const newCard = () => {
+    if (!canCreateCard) return;
     close();
-    if (pathname === '/board') { const input = document.getElementById('searchInput'); input?.focus(); return; }
-    router.push(`${boardHref}${boardHref.includes('?') ? '&' : '?'}search=1`);
+    if (onBoard && requestNewCard()) return;
+    router.push(query('/add-card', { board: cardBoard }));
   };
+  const search = () => { if (shell.overlay) shell.closeNav(); requestAnimationFrame(openSearch); };
+
+  const latest = useRef(newCard);
+  latest.current = newCard;
+  const listening = canCreateCard && singleKeys;
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!isSingleKey(event, 'n', true) || document.querySelector('[role="dialog"], [role="alertdialog"], [popover]:popover-open')) return;
+      event.preventDefault();
+      latest.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [listening]);
+
+  // Keep the current row visible in a long list.
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [pathname, boardId, boardsLoaded, projectId]);
+
   const arrows = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, .nav-group-head, .nav-search')).filter((el) => !el.closest('[inert]'));
+    if ((event.target as Element).closest('.rail-pswitch')) return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .workspace-switch')).filter((el) => !el.closest('[inert], [hidden]'));
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     event.preventDefault();
@@ -90,18 +138,24 @@ export function Rail() {
     if (!shell.overlay || !shell.navOpen) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); shell.closeNav(); return; }
     if (event.key !== 'Tab') return;
-    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button')).filter((el) => !el.hasAttribute('disabled') && !el.closest('[hidden]'));
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button')).filter((el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
     const first = controls[0];
-    const last = controls[controls.length - 1];
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    const end = controls[controls.length - 1];
+    if (!first || !end) return;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); end.focus(); }
+    else if (!event.shiftKey && document.activeElement === end) { event.preventDefault(); first.focus(); }
   };
-  const close = () => { if (shell.overlay) shell.closeNav(false); };
-  const manage = !!role && can(role, 'manageBoard');
+
+  const manageHref: Record<ManageItem, string> = {
+    people: query('/people', { project: projectId }), import: query('/import', { project: projectId }),
+    settings: query('/settings', { project: projectId, board: boardId }), trash: query('/trash', { project: projectId }),
+  };
+  const onManagePage = access.manage.some((item) => pathname === `/${item}`);
+  const manageOpen = compact || (groups.manage === undefined ? onManagePage : !groups.manage);
+
   return (
     <aside
-      className={`rail${shell.overlay && shell.navOpen ? ' is-open' : ''}`}
+      className={`rail${shell.overlay ? ' glass' : ''}${shell.overlay && shell.navOpen ? ' is-open' : ''}`}
       id="rail"
       aria-label="Main navigation"
       aria-hidden={!shell.navVisible}
@@ -115,55 +169,88 @@ export function Rail() {
         <button className="icon-btn" type="button" aria-label="Close navigation" hidden={!shell.overlay} onClick={() => shell.closeNav()}>
           <Icon name="x" />
         </button>
-        <button className="rail-collapse" type="button" aria-label={mini ? 'Expand sidebar' : 'Collapse sidebar to icons'} aria-pressed={mini} data-tip={mini ? 'Expand sidebar' : 'Collapse sidebar'} hidden={shell.overlay} onClick={toggleMini}>
-          <Icon name="chevron-right" />
+        <button className="rail-collapse" type="button" aria-label="Collapse sidebar to icons" aria-pressed={mini} data-tooltip={mini ? 'Expand sidebar' : 'Collapse sidebar'} data-tip-side="right" hidden={shell.overlay} onClick={toggleMini}>
+          <PanelIcon />
         </button>
       </div>
 
-      <ProjectSwitcher projects={projects} current={project} compact={compact} onNavigate={close} />
-
-      {boardHref.startsWith('/board') && (
-        <button className="nav-search" type="button" onClick={openSearch} aria-label="Search cards" aria-keyshortcuts="/" data-tip="Search cards ( / )">
-          <Icon name="search" />
-          <span className="nav-text">Search cards</span>
-          <kbd aria-hidden="true">/</kbd>
+      <div className="rail-start">
+        {canCreateCard ? (
+          <button className="rail-new" type="button" onClick={newCard} aria-label="New card" aria-keyshortcuts={singleKeys ? 'n' : undefined} data-tooltip="New card" data-tip-side="right" data-tip-when="cut">
+            <Icon name="plus" /><span className="nav-text">New card</span>{singleKeys && <kbd aria-hidden="true">N</kbd>}
+          </button>
+        ) : session && !projects.length ? (
+          <Link className="rail-new" href="/projects?new=1" onClick={close} data-tooltip="New project" data-tip-side="right" data-tip-when="cut"><Icon name="plus" /><span className="nav-text">New project</span></Link>
+        ) : null}
+        <button className="nav-item nav-search" type="button" onClick={search} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" data-tooltip="Search" data-tip-side="right" data-tip-when="cut">
+          <Icon name="search" /><span className="nav-text">Search</span><kbd aria-hidden="true">{searchHint}</kbd>
         </button>
+      </div>
+
+      <m.nav className="rail-nav" aria-label="Primary" ref={nav} layoutScroll onKeyDown={arrows}>
+        <div className="nav-group">
+          <NavLink href={query('/my-tasks', { project: project?.isArchived ? null : projectId })} mark={<Icon name="list" />} label="My tasks" active={pathname === '/my-tasks'} count={myOpen} countLabel={`open in ${project?.name}`} onNavigate={close} />
+          <NavLink href="/inbox" mark={<Icon name="inbox" />} label="Inbox" active={pathname === '/inbox'} count={unread} countLabel="unread" onNavigate={close} />
+          <NavLink href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
+        </div>
+
+        <section className="nav-group" aria-labelledby="railProject">
+          <div className="nav-section">
+            <h2 className="nav-label" id="railProject">Project</h2>
+            {access.createBoard && (
+              <button className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
+            )}
+          </div>
+          <ProjectSwitcher projects={projects} current={project} onNavigate={close} />
+          {project && (
+            <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
+              <li><NavLink href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
+              {shown.map((item) => (
+                <li key={item.id}>
+                  <NavLink href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                    mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
+                </li>
+              ))}
+              {hidden > 0 && (
+                <li><button className="nav-item nav-more" type="button" aria-expanded={allBoards} aria-label={allBoards ? 'Show fewer boards' : `Show ${hidden} more boards`} data-tooltip={allBoards ? 'Show fewer' : `Show ${hidden} more`} data-tip-side="right" data-tip-when="cut" onClick={() => setAllBoards((v) => !v)}>
+                  <Icon name={allBoards ? 'chevron-up' : 'chevron-down'} /><span className="nav-text">{allBoards ? 'Show fewer' : `Show ${hidden} more`}</span>
+                </button></li>
+              )}
+            </ul>
+          )}
+        </section>
+
+        {access.manage.length > 0 && (
+          <section className={`nav-group nav-manage${manageOpen ? '' : ' is-closed'}`} aria-label="Manage">
+            <button className="nav-group-head" type="button" aria-expanded={manageOpen} aria-controls="navgroup-manage" onClick={() => setGroup('manage', manageOpen)}>
+              <span className="nav-label">Manage</span><Icon name="chevron-down" className="nav-chevron" />
+            </button>
+            <div className="nav-fold" id="navgroup-manage" inert={!manageOpen}>
+              <div>
+                {access.manage.map((item) => <NavLink key={item} href={manageHref[item]} mark={<Icon name={MANAGE[item].icon} />} label={MANAGE[item].label} active={pathname === `/${item}`} onNavigate={close} />)}
+              </div>
+            </div>
+          </section>
+        )}
+      </m.nav>
+
+      {project && progress && (
+        <Link className="rail-progress" href={query('/project', { id: project.id })} onClick={close} aria-label={`${project.name}: ${progress.done} of ${progress.total} cards done${progress.overdue ? `, ${progress.overdue} overdue` : ''}. Open overview`}>
+          <span className="rail-progress-text"><strong>{progress.done} of {progress.total}</strong> done{progress.overdue > 0 && <em>{progress.overdue} overdue</em>}</span>
+          <span className="rail-progress-bar" aria-hidden="true"><i style={{ '--done': progress.percent / 100 } as CSSProperties} /></span>
+        </Link>
       )}
 
-      <nav className="rail-nav" aria-label="Primary" onKeyDown={arrows}>
-        <NavGroup id="workspace" label="Navigate" count={5} closed={!!closedGroups.workspace && !compact} onToggle={toggleGroup}>
-          <NavLink href={boardHref} icon="board" label="Board" tone="thistle" active={pathname === '/board'} onNavigate={close} />
-          <NavLink href="/projects" icon="folder" label="Projects" tone="icy" active={pathname === '/projects' || pathname === '/project'} onNavigate={close} />
-          <NavLink href={projectId ? `/my-tasks?project=${encodeURIComponent(projectId)}` : '/my-tasks'} icon="list" label="My tasks" tone="petal" active={pathname === '/my-tasks'} onNavigate={close} />
-          <NavLink href="/inbox" icon="inbox" label="Inbox" tone="sky" active={pathname === '/inbox'} badge={unread} onNavigate={close} />
-          <NavLink href="/activity" icon="activity" label="Activity" tone="green" active={pathname === '/activity'} onNavigate={close} />
-        </NavGroup>
-        {manage && (
-          <NavGroup id="manage" label="Manage" count={4} closed={!!closedGroups.manage && !compact} onToggle={toggleGroup}>
-            <NavLink href="/trash" icon="trash" label="Trash" tone="pink" active={pathname === '/trash'} onNavigate={close} />
-            <NavLink href={projectId ? `/people?project=${encodeURIComponent(projectId)}` : '/people'} icon="users" label="People" tone="icy" active={pathname === '/people'} onNavigate={close} />
-            <NavLink href="/import" icon="upload" label="Import" tone="green" active={pathname === '/import'} onNavigate={close} />
-            <NavLink href={projectId ? `/settings?project=${encodeURIComponent(projectId)}${boardId ? `&board=${encodeURIComponent(boardId)}` : ''}` : '/settings'} icon="settings" label="Settings" tone="thistle" active={pathname === '/settings'} onNavigate={close} />
-          </NavGroup>
-        )}
-        <div className="rail-note">
-          <Icon name="lock" className="icon-sm" />
-          <span>Private by default. Cards, comments and images stay inside this project.</span>
-        </div>
-      </nav>
-
       {actor && (
-        <div className="rail-user-wrap" data-tip={actor.displayName}>
-          <UserMenu placement="rail" className="rail-user" label={`Account menu for ${actor.displayName}`}>
+        <div className="rail-user-wrap">
+          <UserMenu className="rail-user" label={`Account menu for ${actor.displayName}`} settingsProject={projectId}>
             <Avatar id={actor.id} name={actor.displayName} avatarUrl={actor.avatarUrl} />
-            <span className="rail-user-copy">
-              <strong>{actor.displayName}</strong>
-              {project && role && <span>{ROLE_META[role].label}</span>}
-            </span>
+            <span className="rail-user-copy"><strong>{actor.displayName}</strong><span>{actor.email}</span></span>
             <Icon name="chevron-up" className="icon-sm" />
           </UserMenu>
         </div>
       )}
+      {newBoard !== 'closed' && project && role && access.createBoard && <NewBoardDialog projectId={project.id} role={role} open={newBoard === 'open'} onClose={() => setNewBoard('mounted')} />}
     </aside>
   );
 }

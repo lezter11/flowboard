@@ -1,5 +1,25 @@
 # Flowboard design direction
 
+## Sidebar, board toolbar and glass — 26 December 2026
+
+This section replaces older notes on the navigation rail, the board toolbar and the header account menu. The look follows the owner's reference (Quire, Voxwell): calm, dense, solid.
+
+**Sidebar.** From top to bottom: logo and one collapse button; a full-width plum **New card** button with its `N` key; **Search** with `Cmd K` or `Ctrl K`; My tasks, Inbox, Activity; **Project** with the current project as a parent row (it opens the project switcher) and Overview plus every board below it on curved lines; **Manage**, folded by default; a progress card; the account row.
+
+- Rows are 34px with line icons (44px on touch). Colour is kept for board dots and the plum button. One highlight slides to the current row.
+- A number appears only when it is exact: unread needs the whole list loaded, open tasks and progress come from the project overview. Otherwise there is no number.
+- Role-based items use the role in the shown project, never a role held elsewhere. No project shown means no such items.
+- Pages without a project (Inbox) keep the last one opened in this tab. It is a hint checked against the session's project list each time, tagged with the person, and erased on sign-out or account change.
+- More than 14 boards fold to 12 plus the one on screen, with "Show more". Long names are cut with a tooltip.
+- There is one account menu (sidebar), one role label (top bar) and one collapse control. On a board the header's Add card button shows only when the sidebar is hidden.
+- One-letter keys (`N`, `/`) never run while typing or in dialogs and menus, and can be turned off in Settings > Appearance.
+
+**Board toolbar.** Search, one **Filter** button (people, due date, priority, column), one **View** button (layout, card style, saved views), then the totals. Every active filter is a chip that can be removed; Clear all removes everything. Duplicates is in the "..." menu.
+
+**Dropdowns.** Use `SelectMenu` to pick a value, `MenuButton` or `ActionMenu` for actions, `Popover` for a small panel and `SegmentedControl` for two to four choices. All share one surface and one gliding highlight. Touch screens keep the system's own select.
+
+**Glass.** One recipe, the `.glass` class in `styles/floating.css`: 86% fill, 14px blur. Use it only on surfaces that float over other content: top bar, menus, popovers, toasts and the phone sidebar. Never on cards, columns, the card drawer, forms or the desktop sidebar; menus opened inside a dialog or the drawer stay solid. At 86% muted text passes AA over any background, so do not lower the fill. It turns solid without blur support, with reduced transparency, more contrast or forced colours.
+
 ## Card document links, November 14
 
 Place Documents below Images and above Comments. Show named rows with the Google file type, an external-link icon and an editor-only remove control. Add link opens a short name-and-URL form. Use the existing card Save changes control to persist changes.

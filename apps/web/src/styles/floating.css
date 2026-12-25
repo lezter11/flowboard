@@ -1,0 +1,101 @@
+/* One frosted-glass recipe for surfaces that float over other content: top bar, menus, popovers, toasts and the phone sidebar.
+   Never on cards, columns, the card drawer, forms or the desktop sidebar. 86% fill keeps muted text at AA over any background (DESIGN.md). */
+:root { --glass-fill: 86%; --glass-blur: blur(14px) saturate(1.4); --glass-edge: inset 0 1px 0 rgb(255 255 255 / .35); }
+[data-theme="dark"] { --glass-edge: inset 0 1px 0 rgb(255 255 255 / .07); }
+.glass { background: var(--glass-tint, var(--surface)); border: 1px solid var(--line); box-shadow: var(--shadow-md); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: color-mix(in srgb, var(--glass-tint, var(--surface)) var(--glass-fill), transparent);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge), var(--shadow-md);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .glass { background: var(--glass-tint, var(--surface)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shadow-md); }
+}
+@media (prefers-contrast: more) { .glass { border-color: var(--ink-soft); } }
+
+.topbar.glass { border-width: 0 0 1px; box-shadow: none; }
+/* Inside a dialog or the card drawer the scrim would tint the glass grey, so menus there stay solid. */
+:is(.dialog-layer, .drawer) .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Floating surfaces: positioned by components/ui/use-popover.ts in the browser's top layer. */
+.floating { position: fixed; inset: auto; margin: 0; z-index: 170; overflow: auto; overscroll-behavior: contain; color: var(--ink); max-width: calc(100vw - 16px); }
+.menu-surface { padding: 6px; border-radius: 14px; font: 500 13.5px/1.25 var(--font-sans); min-width: 208px; }
+.menu-rows { position: relative; display: grid; gap: 2px; }
+.menu-glide { position: absolute; inset: 0 0 auto; opacity: 0; border-radius: 9px; background: var(--accent-soft); pointer-events: none; }
+.menu-line { height: 1px; margin: 4px 6px; background: var(--line); }
+.action-menu-item { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.action-menu-item .icon { width: 16px; height: 16px; color: var(--muted); }
+.action-menu-item small { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 12px; }
+.action-menu-item[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+.action-menu-item:focus { outline: none; }
+.action-menu-item:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus); }
+.action-menu-trigger { width: 34px; height: 34px; }
+.user-menu-who { display: flex; align-items: center; gap: 10px; width: 248px; max-width: 100%; padding: 8px 10px 11px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+.user-menu-who span:last-child { display: grid; min-width: 0; }
+.user-menu-who strong, .user-menu-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-who strong { font-weight: 600; }
+.user-menu-who small { color: var(--muted); font-size: 12px; font-weight: 400; }
+
+/* Select menu */
+.select-trigger, .select-native { display: inline-flex; align-items: center; gap: 8px; min-width: 0; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font: 500 13px/1.25 var(--font-sans); text-align: left; }
+.select-trigger { cursor: pointer; }
+.select-trigger.is-field, .select-native.is-field { width: 100%; min-height: 38px; padding: 7px 10px 7px 12px; }
+.select-trigger.is-toolbar, .select-native.is-toolbar { min-height: 34px; padding: 5px 8px 5px 10px; }
+.select-trigger:hover:not(:disabled) { border-color: var(--muted); }
+.select-trigger:focus-visible, .select-trigger[aria-expanded="true"], .select-native:focus-within { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.select-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.select-trigger:disabled, .select-native:has(select:disabled) { opacity: .65; cursor: not-allowed; }
+.select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-value.is-empty { color: var(--muted); }
+.select-chevron { color: var(--muted); }
+.select-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.select-native { position: relative; }
+.select-native select { flex: 1; min-width: 0; min-height: 28px; padding: 0 24px 0 0; margin-right: -22px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; outline: none; appearance: none; -webkit-appearance: none; }
+.select-native option { color: var(--ink); background: var(--surface); }
+.select-native .select-chevron { pointer-events: none; }
+.select-list { min-width: 160px; }
+.select-list > .menu-glide { left: 6px; right: 6px; }
+.select-option { position: relative; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+.select-option[aria-selected="true"] { font-weight: 600; }
+.select-option[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+.select-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-check { color: var(--accent); }
+
+/* Segmented control */
+.segmented { position: relative; isolation: isolate; display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-3); }
+.segmented button { position: relative; display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 12px; border-radius: 8px; color: var(--muted); font: 550 13px/1.2 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.segmented button:hover { color: var(--ink); }
+.segmented button[data-on] { color: var(--ink); font-weight: 650; }
+.segmented-thumb { position: absolute; inset: 0; z-index: -1; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
+[data-theme="dark"] .segmented { background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line); }
+[data-theme="dark"] .segmented-thumb { background: var(--surface-3); box-shadow: none; }
+.segmented-count { min-width: 18px; padding: 1px 5px; border-radius: 999px; background: var(--surface-3); color: var(--ink-soft); font: 600 11.5px/1.35 var(--font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+
+@media (pointer: coarse) {
+  .action-menu-trigger { width: 44px; height: 44px; }
+  .action-menu-item, .segmented button, .select-trigger, .select-native { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .menu-glide[data-ready] { transition: transform 150ms var(--ease), height 150ms var(--ease); }
+  .menu-surface { animation: menu-in 130ms ease-out; }
+  .menu-surface[data-side="above"] { animation-name: menu-in-above; }
+  .select-chevron { transition: transform 160ms var(--ease); }
+  .select-trigger[aria-expanded="true"] .select-chevron { transform: rotate(180deg); }
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes menu-in-above { from { opacity: 0; transform: translateY(4px); } }
+@media (forced-colors: active) {
+  .menu-glide { background: Highlight; opacity: .35; }
+  .select-option[data-active], .action-menu-item:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+  .segmented button[data-on] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Settings > Appearance: one-letter shortcuts */
+.shortcut-pref { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.shortcut-pref input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+.shortcut-pref span { display: grid; gap: 3px; }
+.shortcut-pref small { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.shortcut-pref kbd { padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); color: var(--ink); font: 500 12px/1.4 var(--font-mono); }
+@media (pointer: coarse) { .shortcut-pref input { width: 24px; height: 24px; } }
