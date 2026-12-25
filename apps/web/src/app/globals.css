@@ -32,6 +32,7 @@
 @import "../styles/search-palette.css";
 @import "../styles/board-steady.css";
 @import "../styles/toasts.css";
+@import "../styles/floating.css";
 
 @tailwind components;
 @tailwind utilities;

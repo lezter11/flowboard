@@ -68,7 +68,7 @@ export function Topbar() {
         <Icon name="moon" className="theme-icon-dark" />
       </button>
       {actor && (
-        <UserMenu placement="top" className="icon-btn topbar-user" label={`Account menu for ${actor.displayName}`}>
+        <UserMenu className="icon-btn topbar-user" label={`Account menu for ${actor.displayName}`}>
           <Avatar id={actor.id} name={actor.displayName} avatarUrl={actor.avatarUrl} className="topbar-avatar" />
         </UserMenu>
       )}

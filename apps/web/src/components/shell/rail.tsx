@@ -154,7 +154,7 @@ export function Rail() {
 
       {actor && (
         <div className="rail-user-wrap" data-tip={actor.displayName}>
-          <UserMenu placement="rail" className="rail-user" label={`Account menu for ${actor.displayName}`}>
+          <UserMenu className="rail-user" label={`Account menu for ${actor.displayName}`}>
             <Avatar id={actor.id} name={actor.displayName} avatarUrl={actor.avatarUrl} />
             <span className="rail-user-copy">
               <strong>{actor.displayName}</strong>
