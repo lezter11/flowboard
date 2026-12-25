@@ -346,6 +346,7 @@ img { max-width: 100%; display: block; }
 }
 .btn:hover { background: var(--surface-2); border-color: var(--muted); }
 .btn:active { transform: translateY(1px); }
+a.btn { text-decoration: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.soft { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); box-shadow: none; }

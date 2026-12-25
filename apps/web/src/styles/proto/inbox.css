@@ -507,7 +507,6 @@
   line-height: 1.55;
 }
 .detail-why strong { color: var(--muted); font-weight: 620; }
-.detail-cta a.btn { text-decoration: none; }
 
 /* Inbox metadata and controls remain readable at normal zoom. */
 .inbox-page .lane-tab, .inbox-page .lane-count, .inbox-page .lane-head,

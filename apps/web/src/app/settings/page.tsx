@@ -367,7 +367,7 @@ function SettingsScreen() {
                 <div className="divider" />
                 <div className="stack-sm">
                   <h3 className="settings-section-title">Project access</h3>
-                  <p className="settings-section-sub">Project-only access. Holding a workspace account does not reveal a sibling project.</p>
+                  <p className="settings-section-sub">You can open only the projects listed here.</p>
                   <ul className="pm-branch-list" aria-label="Projects you can open">
                     {projects.map((p) => <li key={p.id} className="pm-branch" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}><span className="pm-branch-name">{p.name}</span><span className="badge">{ROLE_META[normalizeRole(p.role)].label}</span></li>)}
                   </ul>

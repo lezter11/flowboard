@@ -102,12 +102,12 @@ export function CommentComposer({ cardId, projectId, actorId, draft, onChange, o
       </div>
       {(editing || count > 0) && <p className="hint" id={`${id}-note`}>{editing ? 'Editing does not send new mention notifications.' : `${count} ${count === 1 ? 'person will' : 'people will'} be notified.`}</p>}
       {mentionPeople.isError && <p className="hint">Could not load mention candidates. <button className="btn sm" type="button" onClick={() => void mentionPeople.refetch()}>Retry people</button></p>}
-      {unresolved && <p className="hint" role="status">The server may have saved this. Retry the original request before editing; it will not post twice.</p>}
+      {unresolved && <p className="hint" role="status">This may already be posted. Try again before you edit it; it will not post twice.</p>}
       {error != null && <ErrorNote error={error} focusOnMount />}
       <div className="composer-actions">
         <button className="composer-tool" type="button" disabled={locked} onClick={startMention}><Icon name="at" />Mention</button><span className="spacer" />
         {onCancel && <button className="btn ghost sm" type="button" disabled={busy || unresolved} onClick={onCancel}>Discard comment edit</button>}
-        <button className="btn primary sm" type="button" disabled={!body.trim() || busy || !writable} onClick={onSubmit}>{busy ? (editing ? 'Saving…' : 'Posting…') : unresolved ? 'Retry original request' : editing ? 'Save comment' : 'Post comment'}</button>
+        <button className="btn primary sm" type="button" disabled={!body.trim() || busy || !writable} onClick={onSubmit}>{busy ? (editing ? 'Saving…' : 'Posting…') : unresolved ? 'Try again' : editing ? 'Save comment' : 'Post comment'}</button>
       </div>
     </div>
   );

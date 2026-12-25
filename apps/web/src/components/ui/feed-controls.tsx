@@ -7,7 +7,7 @@ export function FeedControls({name,queryKey,feed,loaded}:{name:string;queryKey:Q
   return <div className="feed-controls">
     {feed.error && <ErrorNote error={feed.error} onRetry={stale?undefined:()=>void(feed.isFetchNextPageError?feed.fetchNextPage():feed.refetch())} />}
     {stale && <p className="hint">This list changed. Your drafts are kept. <button className="btn" type="button" onClick={()=>void client.resetQueries({queryKey,exact:true})}>Reload {name}</button></p>}
-    {!feed.isPending && <p className="field-help" role="status">{loaded} loaded{feed.hasNextPage?'; more available.':feed.error?'.':'; end of this list.'}</p>}
+    {!feed.isPending && <p className="field-help" role="status">{loaded} shown{feed.hasNextPage?' · there are more':''}</p>}
     {feed.hasNextPage && !stale && <button className="btn" type="button" disabled={feed.isFetching} onClick={()=>void feed.fetchNextPage()}>{feed.isFetchingNextPage?'Loading…':`Load more ${name}`}</button>}
   </div>;
 }

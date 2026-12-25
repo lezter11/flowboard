@@ -101,10 +101,10 @@ function ProjectsScreen() {
       return (
         <article key={project.id} className={`pm-row tone-${tone}${archived ? ' is-archived' : ''}`}>
           <ProjectMark project={project} />
-          <div className="pm-row-copy"><h3><Link href={href}>{project.name}</Link></h3><p>{project.description || 'No description added.'}</p></div>
+          <div className="pm-row-copy"><h3><Link href={href}>{project.name}</Link></h3><p>{project.description}</p></div>
           <div className="pm-row-boards" aria-label={`Boards in ${project.name}`}>
             {boards.slice(0, 4).map((b) => <Link key={b.id} className={`pm-chip tone-${projectTone(b.id)}`} href={`/board?id=${encodeURIComponent(b.id)}`}><i aria-hidden="true" />{b.name}</Link>)}
-            {boards.length === 0 && <span className="pm-chip is-empty">{boardListsReady.get(project.id)?'No boards':'Boards loading or unavailable'}</span>}
+            {boards.length === 0 && <span className="pm-chip is-empty">{boardListsReady.get(project.id)?'No boards':'Boards are not ready yet'}</span>}
             {boards.length > 4 && <span className="pm-chip is-empty">+{boards.length - 4}</span>}
           </div>
           <div className="pm-row-stats"><span><strong>{stats?.total??'—'}</strong> cards</span><span><strong>{stats?.open??'—'}</strong> open</span></div>
@@ -121,7 +121,7 @@ function ProjectsScreen() {
         <div className="pm-root">
           <div className="pm-root-head">
             <ProjectMark project={project} />
-            <div className="pm-root-copy"><h3><Link href={href}>{project.name}</Link></h3><p>{project.description || 'No description added.'}</p></div>
+            <div className="pm-root-copy"><h3><Link href={href}>{project.name}</Link></h3><p>{project.description}</p></div>
           </div>
           <div className="pm-root-stats" aria-label="Project totals">
             <div><strong>{stats?.total??'—'}</strong><span>cards</span></div>
@@ -149,7 +149,7 @@ function ProjectsScreen() {
                     <span className="pm-node" aria-hidden="true" />
                     <div className="pm-branch-copy">
                       <Link className="pm-branch-name" href={bhref}>{board.name}</Link>
-                      <span className="pm-branch-description">No description added.</span>
+                      {board.description && <span className="pm-branch-description">{board.description}</span>}
                     </div>
                     <span className="pm-branch-count">{s?.total??'—'} {s?.total === 1 ? 'card' : 'cards'}<i aria-hidden="true">·</i>{s?.open??'—'} open</span>
                     <span className="pm-branch-bar" role="img" aria-label={`${s?.done??'—'} of ${s?.total??'—'} cards completed`}><i style={{ width: `${s?.percent??'—'}%` }} /></span>
@@ -163,7 +163,7 @@ function ProjectsScreen() {
               {rest > 0 && <li className="pm-branch-more"><span aria-hidden="true">+</span>{rest} more {rest === 1 ? 'board' : 'boards'}</li>}
             </ul>
           ) : (
-            <div className="pm-branches-empty"><span className="pm-branches-empty-icon" aria-hidden="true"><Icon name="board" /></span><div><strong>{boardListsReady.get(project.id)?'No boards available':'Boards loading or unavailable'}</strong><p>Open the project to add the first board, or ask an owner for board access.</p></div></div>
+            <div className="pm-branches-empty"><span className="pm-branches-empty-icon" aria-hidden="true"><Icon name="board" /></span><div><strong>{boardListsReady.get(project.id)?'No boards available':'Boards are not ready yet'}</strong><p>Open the project to add the first board, or ask an owner for board access.</p></div></div>
           )}
           <div className="pm-branches-foot"><Link className="pm-link is-strong" href={href}>Open project<span aria-hidden="true">→</span></Link></div>
         </div>
@@ -173,7 +173,7 @@ function ProjectsScreen() {
 
   const { yours, shared } = splitProjects(visible);
   const nothingAtAll = visible.length === 0 && (tab === 'archived' || query !== '' || projects.length === 0);
-  const emptyTitle = query ? 'No matching projects loaded' : tab === 'archived' ? 'No archived projects loaded' : 'Start with your first project';
+  const emptyTitle = query ? 'No matching projects' : tab === 'archived' ? 'No archived projects' : 'Start with your first project';
   const emptyMessage = query ? 'Try another project or board name, or clear your search.' : tab === 'archived' ? 'Archived projects you can access will appear here.' : 'Projects group related boards. Create your own, and projects other people add you to will appear under Shared with you.';
 
   return (
@@ -182,7 +182,7 @@ function ProjectsScreen() {
         <div className="page-head-copy">
           <p className="portfolio-eyebrow">Portfolio</p>
           <h1>Projects</h1>
-          <p className="page-sub">{signedIn ? `${projects.length} loaded accessible ${projects.length === 1 ? 'project' : 'projects'} · ${state.session.actor.displayName}` : 'Projects group related boards. Your list follows your project access.'}</p>
+          <p className="page-sub">{signedIn ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} you can open` : 'Projects group related boards. Your list follows your project access.'}</p>
         </div>
         <div className="page-actions">
           {signedIn && usage && <span className={`usage-hint${usage.atCap ? ' is-full' : ''}`} id="projectUsage">{usageText(usage)}</span>}
@@ -191,17 +191,17 @@ function ProjectsScreen() {
       </div>
 
       <section className="portfolio-summary" aria-label="Portfolio summary">
-        <div className="pf-summary-card"><span className="pf-summary-icon tone-thistle" aria-hidden="true"><Icon name="folder" /></span><div className="pf-summary-copy"><strong>{activeCount}</strong><span>loaded active projects</span></div></div>
+        <div className="pf-summary-card"><span className="pf-summary-icon tone-thistle" aria-hidden="true"><Icon name="folder" /></span><div className="pf-summary-copy"><strong>{activeCount}</strong><span>active projects</span></div></div>
         <div className="pf-summary-card"><span className="pf-summary-icon tone-icy" aria-hidden="true"><Icon name="board" /></span><div className="pf-summary-copy"><strong>{allBoardsKnown?summaryBoards:'—'}</strong><span>boards</span></div></div>
         <div className="pf-summary-card"><span className="pf-summary-icon tone-petal" aria-hidden="true"><Icon name="list" /></span><div className="pf-summary-copy"><strong>{summaryCards??'—'}</strong><span>cards</span></div></div>
-        <p className="pf-summary-note">Counts cover loaded projects and accessible active boards. Missing totals remain unavailable.</p>
+        <p className="pf-summary-note">Counts include only the boards you can open.</p>
       </section>
 
       <section className="portfolio-controls" aria-label="Project browsing controls">
         <div className="portfolio-search">
-          <label className="sr-only" htmlFor="projectSearch">Search loaded projects and boards</label>
+          <label className="sr-only" htmlFor="projectSearch">Search projects and boards</label>
           <span aria-hidden="true" className="portfolio-search-icon"><Icon name="search" /></span>
-          <input id="projectSearch" type="search" autoComplete="off" placeholder="Search loaded projects or boards" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input id="projectSearch" type="search" autoComplete="off" placeholder="Search projects or boards" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button className="portfolio-clear" type="button" hidden={!query} onClick={() => setQuery('')}>Clear</button>
         </div>
         <div className="portfolio-control-end">
@@ -235,7 +235,7 @@ function ProjectsScreen() {
             <ProjectGroup id="yours" title="Yours" count={yours.length} view={view}>
               {yours.length ? yours.map(renderProject) : !loading && (
                 <div className="ph-empty is-compact">
-                  <h3>{query ? 'No matches in your projects' : tab === 'archived' ? 'No archived projects loaded of yours' : 'You do not own a project yet'}</h3>
+                  <h3>{query ? 'No matches in your projects' : tab === 'archived' ? 'None of your projects are archived' : 'You do not own a project yet'}</h3>
                   <p>{query ? 'Try another name.' : tab === 'archived' ? 'Projects you archive wait here until you reopen them.' : 'Create one of your own to organise your own boards. Projects you are invited to stay under Shared with you.'}</p>
                   {!query && tab === 'active' && signedIn && <button className="btn primary" type="button" onClick={() => setCreating(true)}><Icon name="plus" />New project</button>}
                 </div>
@@ -255,10 +255,10 @@ function ProjectsScreen() {
 
       <footer className="portfolio-footer">
         <span className="portfolio-footer-line" aria-hidden="true" />
-        <p>Boards stay inside their project. Project access does not reveal sibling projects or automatically grant access to every board.</p>
+        <p>People see only the projects and boards they have been given access to.</p>
       </footer>
 
-      {projectFeed.items.length!==projects.length&&<p className="hint">Some project roles are refreshing. <button className="btn sm" type="button" onClick={refetch}>Refresh project access</button></p>}
+      {projectFeed.items.length!==projects.length&&<p className="hint">Some projects are still loading. <button className="btn sm" type="button" onClick={refetch}>Refresh</button></p>}
       <FeedControls name="projects" queryKey={projectKey} feed={projectFeed} loaded={projectFeed.items.length} />
       <NewProjectDialog open={creating} onClose={() => setCreating(false)} usage={usage} />
     </>

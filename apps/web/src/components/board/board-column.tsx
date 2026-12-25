@@ -189,7 +189,7 @@ export function BoardColumn(props: Props) {
               <div className="quick-add-actions">
                 <span className="hint">Choose a priority · Enter to add · Esc to cancel</span>
                 <button className="btn ghost sm" type="button" disabled={props.quickAddBusy || props.quickAddUnresolved} onClick={reset}>Cancel</button>
-                <button className="btn primary sm" type="submit" disabled={props.quickAddBusy}>{props.quickAddBusy ? 'Adding…' : props.quickAddUnresolved ? 'Retry original request' : 'Add card'}</button>
+                <button className="btn primary sm" type="submit" disabled={props.quickAddBusy}>{props.quickAddBusy ? 'Adding…' : props.quickAddUnresolved ? 'Try again' : 'Add card'}</button>
               </div>
             </form>
           </div>

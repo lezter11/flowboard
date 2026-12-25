@@ -5,8 +5,11 @@
 export interface ToastLike { tone?: 'danger' | 'success'; undo?: unknown; action?: unknown }
 export const SUCCESS_MS = 4500;
 export const UNDO_MS = 8000;
-/** After the pointer leaves or focus moves out. */
+/** The least time a toast stays after the pointer leaves or focus moves out. */
 export const RESUME_MS = 2500;
+
+/** Time left when a paused toast starts again: what remained, but never so little that it vanishes at once. */
+export const resumeAfter = (remaining: number): number => Math.max(remaining, RESUME_MS);
 
 export function toastLifetime(t: ToastLike): number | null {
   if (t.tone === 'danger' || t.action) return null;
