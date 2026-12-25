@@ -101,4 +101,8 @@ test('counting stays fast on the largest and most awkward descriptions', async (
   const response = await f.request('GET', '/boards/brd?cardLimitPerColumn=15', 'owner');
   assert.equal(response.status, 200);
   assert.ok(performance.now() - started < 2000);
+  const list = await f.request('GET', '/boards/brd/cards?limit=100', 'owner');
+  assert.equal(list.status, 200, await list.clone().text());
+  assert.ok((await list.json() as { data: unknown[] }).data.length > 60);
+  assert.ok(performance.now() - started < 3000);
 });
