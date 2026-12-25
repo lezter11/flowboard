@@ -105,7 +105,7 @@ boardsRoutes.post('/api/v1/projects/:projectId/boards', authMiddleware, async (c
       throw quotaExceeded('boards_per_project_total', limits.boardsPerProjectTotal, 'none', role === 'owner' ? total : undefined);
     }
 
-    const board = await createBoard(client, projectId, body.name, actor.id, body.description ?? null);
+    const board = await createBoard(client, projectId, body.name, actor.id, body.description ?? null, body.template);
     // B-19: a Manager who creates a board gets a grant for that board only.
     if (role === 'manager') {
       await grantCreatorBoardAccess(client, board.id, projectId, actor.id);

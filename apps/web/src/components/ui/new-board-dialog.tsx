@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { BOARD_TEMPLATES, boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
 import { useRouter } from '@/lib/guarded-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/lib/session';
@@ -19,7 +20,7 @@ const NAME_MAX = 100;
 const DESCRIPTION_MAX = 2000;
 
 /**
- * Create a board in a project (Owner and Manager). POST /projects/:pid/boards gives it the five default columns.
+ * Create a board in a project (Owner and Manager). POST /projects/:pid/boards gives it the columns of the chosen template.
  * One Idempotency-Key per attempt: a retry after a lost response replays the same board instead of making a second one;
  * editing the form starts a new attempt. On success the user lands on the new board.
  */
@@ -31,8 +32,9 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
   const {state}=useSession();const actorId=state.status==='ready'?state.session.actor.id:'';
   const scope=['create-board',actorId,projectId];
   const [name,setName]=useMemoryValue([...scope,'name'],'');const [description,setDescription]=useMemoryValue([...scope,'description'],'');
-  const command=useMemoryCommand<{name:string;description?:string}>([...scope,'command']);
-  const clearDirty=useMemoryDirty([...scope,'dirty'],!!name||!!description||command.unresolved());
+  const [template,setTemplate]=useMemoryValue<BoardTemplateId>([...scope,'template'],'standard');
+  const command=useMemoryCommand<{name:string;description?:string;template?:BoardTemplateId}>([...scope,'command']);
+  const clearDirty=useMemoryDirty([...scope,'dirty'],!!name||!!description||template!=='standard'||command.unresolved());
   const [error, setError] = useState('');
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -50,12 +52,13 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
     setBusy(true);
     setError(''); setFailure(null);
     try {
-      const body: { name: string; description?: string } = { name: trimmed };
+      const body: { name: string; description?: string; template?: BoardTemplateId } = { name: trimmed };
+      if (template !== 'standard') body.template = template;
       if (description.trim()) body.description = description.trim();
       const created = await command.run(body,(original,key)=>api.createBoard(projectId,original,key));
       await queryClient.invalidateQueries({ queryKey: ['boards', projectId] });
       toast('Board created', { icon: 'check' });
-      setName('');setDescription('');clearDirty();onClose();
+      setName('');setDescription('');setTemplate('standard');clearDirty();onClose();
       router.push(`/board?id=${encodeURIComponent(created.data.id)}`);
     } catch (err) {
 
@@ -71,7 +74,7 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
   return (
     <DialogLayer open={open} onClose={onClose} labelledBy="newBoardTitle" className="wide">
       <div className="dialog-head">
-        <div className="dialog-head-copy"><h2 id="newBoardTitle">New board</h2><p>Boards keep their own columns, cards and access inside this project. It starts with five columns.</p></div>
+        <div className="dialog-head-copy"><h2 id="newBoardTitle">New board</h2><p>Boards keep their own columns, cards and access inside this project.</p></div>
         <button className="dialog-close" type="button" onClick={onClose} aria-label="Close new board dialog"><Icon name="x" /></button>
       </div>
       <form onSubmit={submit} noValidate>
@@ -84,6 +87,17 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
             <label htmlFor="newBoardDescription">Description <span className="field-optional">(optional)</span></label>
             <textarea className="control textarea" id="newBoardDescription" rows={3} maxLength={DESCRIPTION_MAX} readOnly={!actorId||!canCreate || busy || command.unresolved()} placeholder="What is this board for?" value={description} onChange={(event) => edit(setDescription)(event.target.value)} />
           </div>
+          <fieldset className="dialog-field template-field">
+            <legend>Start from</legend>
+            <div className="template-grid">
+              {BOARD_TEMPLATES.map((item) => <label key={item.id} className="template-option">
+                <input type="radio" name="boardTemplate" value={item.id} checked={template === item.id} disabled={!actorId || !canCreate || busy || command.unresolved()} onChange={() => edit(setTemplate)(item.id)} />
+                <span className="template-copy"><strong>{item.name}</strong><span>{item.hint}</span></span>
+                <span className="template-swatches" aria-hidden="true">{item.columns.map((column) => <i key={column.name} style={{ background: column.color }} />)}</span>
+              </label>)}
+            </div>
+            <p className="field-help" aria-live="polite">Columns: {boardTemplate(template).columns.map((column) => column.name).join(', ')}. You can change them later.</p>
+          </fieldset>
           {!canCreate && <p className="hint" role="status">You cannot create a board in this project now. Your draft is kept.</p>}
           {advice && <QuotaPanel advice={advice} role="alert" onNavigate={onClose} />}
           {error && <ErrorNote text={error} />}
@@ -91,7 +105,7 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
         </div>
         <footer className="dialog-foot">
           <span className="spacer" />
-          <button className="btn" type="button" onClick={onClose}>Close and keep draft</button><button className="btn" type="button" disabled={busy||command.unresolved()} onClick={()=>{setName('');setDescription('');clearDirty();onClose();}}>Discard draft</button>
+          <button className="btn" type="button" onClick={onClose}>Close and keep draft</button><button className="btn" type="button" disabled={busy||command.unresolved()} onClick={()=>{setName('');setDescription('');setTemplate('standard');clearDirty();onClose();}}>Discard draft</button>
           <button className="btn primary" type="submit" disabled={busy || !canCreate || !actorId}>{busy ? 'Creating…' : command.unresolved()?'Retry original board request':'Create board'}</button>
         </footer>
       </form>

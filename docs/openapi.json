@@ -14423,6 +14423,22 @@
         "x-zod-source": "packages/contracts/src/index.ts:boardSnapshotTotalsSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "BoardTemplateId": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "simple",
+          "software",
+          "design",
+          "content",
+          "client",
+          "event",
+          "hiring",
+          "teaching"
+        ],
+        "x-zod-source": "packages/contracts/src/index.ts:boardTemplateIdSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "Card": {
         "type": "object",
         "properties": {
@@ -17818,6 +17834,20 @@
           "description": {
             "type": "string",
             "maxLength": 2000
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "simple",
+              "software",
+              "design",
+              "content",
+              "client",
+              "event",
+              "hiring",
+              "teaching"
+            ]
           }
         },
         "required": [
