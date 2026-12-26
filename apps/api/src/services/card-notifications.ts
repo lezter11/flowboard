@@ -42,13 +42,19 @@ export async function settleDueAlerts(client: pg.ClientBase, cardId: string): Pr
   await client.query("UPDATE notifications SET read = TRUE WHERE card_id = $1 AND type = 'due' AND read = FALSE", [cardId]);
 }
 
+/** A card back from Done may need its reminder again: forget the recent ones, and the next run adds what still applies. */
+export async function reopenDueAlerts(client: pg.ClientBase, cardId: string): Promise<void> {
+  await client.query("DELETE FROM notifications WHERE card_id = $1 AND type = 'due' AND created_at > NOW() - INTERVAL '2 days'", [cardId]);
+}
+
 /** Reminders wait until the morning in the workspace's own timezone. */
 export const DUE_REMINDER_HOUR = 8;
 
 /**
  * Remind assignees the day before a card is due and again on the day. The ID is made from the card,
  * person, date and reminder, so overlapping or repeated scheduled runs add each reminder once, and a
- * changed due date gets its own reminders. Only open cards on active boards the person can still open count.
+ * changed due date gets its own reminders. A card that someone is saving right now is left for the next run, so an
+ * alert can never be written from a date that has just changed. Only open cards on active boards the person can still open count.
  */
 export async function createDueReminders(pool: pg.Pool, options: { now?: Date; limit?: number } = {}): Promise<{ created: number }> {
   const now = options.now ?? new Date();
@@ -72,6 +78,7 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
            EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = c.project_id AND pm.user_id = ca.user_id AND pm.status = 'active')
            AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = c.board_id AND g.project_id = c.project_id
              AND g.workspace_id = c.workspace_id AND g.user_id = ca.user_id)))
+       ORDER BY c.id FOR SHARE OF c SKIP LOCKED
      ), fresh AS (
        SELECT * FROM due WHERE days_left IN (0, 1)
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.id = due.id)

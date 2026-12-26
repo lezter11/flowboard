@@ -30,3 +30,9 @@ test('the site policy allows frames from the Figma embed host and nowhere else',
   assert.deepEqual(policy.filter((part) => part.startsWith('frame-src')), ['frame-src https://embed.figma.com']);
   assert.ok(policy.includes("frame-ancestors 'none'") && policy.includes("default-src 'self'") && policy.includes("connect-src 'self'"));
 });
+
+test('a branch link never previews the main file, however it is written', () => {
+  for (const path of ['ABC123456789/branch/XYZ987654321', 'ABC123456789/My-File/branch/XYZ987654321/Branch', 'ABC123456789/%62ranch/XYZ987654321', 'ABC123456789/%E0%A4%A'])
+    assert.equal(figmaEmbed(`https://www.figma.com/design/${path}`), null, path);
+  assert.match(figmaEmbed('https://www.figma.com/design/ABC123456789/Branch-page')!.src, /design\/ABC123456789\?/);
+});

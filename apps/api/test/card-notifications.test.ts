@@ -125,3 +125,39 @@ test('moving the due date or finishing the card clears due alerts that are no lo
   await data(await f.request('POST', '/cards/card/move', 'member', { toColumnId: 'col', previousCardId: null, nextCardId: null, expectedVersion: 3, expectedBoardVersion: await f.version() }));
   assert.equal(await unread(), 0);
 });
+
+test('undoing a move to Done brings the reminder back once', async t => {
+  const f = await lifecycleFixture(t);
+  await f.pool.query("UPDATE columns SET category='done' WHERE id='col'");
+  await f.pool.query("INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',NOW())", [id(f, 'member')]);
+  // Noon UTC today, whatever the clock says, so the reminder's own time is recent.
+  const now = new Date(); now.setUTCHours(12, 0, 0, 0);
+  await f.pool.query("UPDATE cards SET due_date=($1::timestamptz AT TIME ZONE 'UTC')::date WHERE id='card'", [now]);
+  const unread = async () => (await alerts(f, 'member', 'due')).filter(n => !n.read).length;
+  const move = async (to: string, version: number) => data(await f.request('POST', '/cards/card/move', 'member', { toColumnId: to, previousCardId: null, nextCardId: null, expectedVersion: version, expectedBoardVersion: await f.version() }));
+  await createDueReminders(f.pool, { now });
+  assert.equal(await unread(), 1);
+  await move('col', 1);
+  assert.equal(await unread(), 0);
+  assert.equal((await createDueReminders(f.pool, { now })).created, 0, 'a finished card stays quiet');
+  await move('col2', 2);
+  assert.equal((await createDueReminders(f.pool, { now })).created, 1);
+  assert.equal((await createDueReminders(f.pool, { now })).created, 0);
+  assert.equal((await alerts(f, 'member', 'due')).length, 1);
+});
+
+test('a reminder run leaves a card alone while its due date is being saved', async t => {
+  const f = await lifecycleFixture(t);
+  await f.pool.query("UPDATE cards SET due_date='2026-12-28' WHERE id='card'");
+  await f.pool.query("INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',NOW())", [id(f, 'member')]);
+  const now = new Date('2026-12-27T10:00:00Z');
+  const saving = await f.pool.connect();
+  try {
+    await saving.query('BEGIN');
+    await saving.query("UPDATE cards SET due_date='2027-02-10' WHERE id='card'");
+    assert.equal((await createDueReminders(f.pool, { now })).created, 0);
+    await saving.query('COMMIT');
+  } finally { saving.release(); }
+  assert.equal((await createDueReminders(f.pool, { now })).created, 0);
+  assert.deepEqual(await alerts(f, 'member', 'due'), []);
+});

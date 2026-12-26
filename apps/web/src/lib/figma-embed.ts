@@ -16,10 +16,13 @@ export function figmaEmbed(address: string): FigmaEmbed | null {
   let url: URL;
   try { url = new URL(address); } catch { return null; }
   if (url.protocol !== 'https:' || url.port || url.username || url.password || !['figma.com', 'www.figma.com'].includes(url.hostname)) return null;
-  const [kind, key, next] = url.pathname.split('/').filter(Boolean);
+  let parts: string[];
+  try { parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
+  const [kind, key, ...rest] = parts;
   const known = Object.hasOwn(TYPES, kind ?? '') ? TYPES[kind!]! : null;
   // A branch has its own key further on. The main file would be the wrong thing to show, so there is no preview for it.
-  if (!known || !KEY.test(key ?? '') || next === 'branch') return null;
+  // Figma writes both /design/KEY/branch/... and /design/KEY/file-name/branch/...
+  if (!known || !KEY.test(key ?? '') || rest.slice(0, 2).includes('branch')) return null;
   const query = new URLSearchParams({ 'embed-host': 'flowboard' });
   for (const name of ['node-id', 'starting-point-node-id']) {
     const value = url.searchParams.get(name);
