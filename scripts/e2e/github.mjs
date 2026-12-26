@@ -106,6 +106,20 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await expect(managed.getByLabel('Secret', { exact: true })).toHaveValue(/^fbgh_/);
     const next = await managed.getByLabel('Secret', { exact: true }).inputValue();
     assert.notEqual(next, secret);
+    // A refresh that fails, or says something else, leaves the secret on screen. (Polling stops after "not connected".)
+    const state = `**/api/v1/projects/${project.id}/github`;
+    for (const reply of [{ status: 503, json: { error: { code: 'SERVICE_UNAVAILABLE', message: 'x', requestId: 'r' } } }, { status: 200, json: { data: { available: true, connection: null } } }]) {
+      await manager.page.route(state, (route) => route.fulfill(reply));
+      const answered = manager.page.waitForResponse((response) => response.url().endsWith(`/projects/${project.id}/github`), { timeout: 60_000 });
+      await manager.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await answered;
+      await manager.page.unroute(state);
+      await expect(managed.getByLabel('Secret', { exact: true })).toHaveValue(next);
+    }
+    await manager.page.reload({ waitUntil: 'networkidle' });
+    await managed.getByRole('button', { name: 'Make a new secret', exact: true }).click();
+    await manager.page.getByRole('dialog', { name: 'Make a new secret?' }).getByRole('button', { name: 'Make a new secret', exact: true }).click();
+    const last = await managed.getByLabel('Secret', { exact: true }).inputValue();
     await manager.page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     await manager.page.screenshot({ path: path.join(output, 'github-dark.png'), fullPage: true });
     await manager.page.setViewportSize({ width: 375, height: 800 });
@@ -113,14 +127,16 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await managed.scrollIntoViewIfNeeded();
     await manager.page.screenshot({ path: path.join(output, 'github-375.png') });
     assert.equal(await deliver(secret, 'ping', {}), 401);
-    assert.equal(await deliver(next, 'ping', {}), 200);
+    assert.equal(await deliver(last, 'ping', {}), 200);
+    await managed.getByRole('button', { name: 'I saved it, hide it', exact: true }).click();
+    await expect(managed.getByLabel('Secret', { exact: true })).toHaveCount(0);
     await managed.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const ask = manager.page.getByRole('dialog', { name: 'Disconnect GitHub?' });
     await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
     await managed.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await ask.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect(managed.getByRole('button', { name: 'Connect GitHub', exact: true })).toBeVisible();
-    assert.equal(await deliver(next, 'ping', {}), 401);
+    assert.equal(await deliver(last, 'ping', {}), 401);
     assert.equal((await call('viewer', 'GET', `/api/v1/cards/${cards[0].id}/pull-requests`)).data.length, 3, 'cards keep what they had');
     await manager.context.close();
     assert.deepEqual(blocked, [], 'nothing outside this machine was requested');

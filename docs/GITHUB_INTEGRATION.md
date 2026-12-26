@@ -21,7 +21,7 @@ Flowboard never calls GitHub and holds no GitHub token. It only listens.
 You need admin access to the repository, or to be an owner of the GitHub organization.
 
 1. In Flowboard, open Settings → Project → GitHub. List the repositories to accept, or leave the list empty. Choose Connect GitHub.
-2. Copy the secret now. It is shown once.
+2. Copy the secret now. It is shown once and stays on screen until you hide it or leave the page.
 3. In GitHub, open the repository, then Settings → Webhooks → Add webhook. For every repository of an organization, use the organization's Settings → Webhooks instead.
 4. Payload URL: paste the webhook address.
 5. Content type: `application/json`.
@@ -42,14 +42,15 @@ In GitHub, open the webhook and choose Recent deliveries.
 | 401 | The secret does not match, or the project was disconnected | Make a new secret in Flowboard. In GitHub choose Edit next to the webhook, paste it and choose Update webhook |
 | 400 | Wrong content type | Set it to `application/json` |
 | 429 or 503 | Flowboard was busy; nothing was saved | Choose Redeliver |
-| 200, but nothing on the card | No open card was named, or the repository is not on the list | Read "Last message" in Flowboard |
+| 200, but nothing on the card | No open card was named, the repository is not on the list, or the project or board is archived | Read "Last message" in Flowboard, fix the cause and choose Redeliver |
 
 GitHub does not repeat a failed delivery by itself. You can redeliver one by hand for 3 days.
 
 ## Good to know
 
 - Everyone who can open a card sees the titles of its pull requests, private repositories included.
-- Pull requests from forks of **public** repositories are ignored. Anyone on GitHub can open one, and it could name any card.
+- Pull requests from forks of **public** repositories are ignored. Anyone on GitHub can open one, and it could name any card. One that was already on a card, because the repository was private then, keeps its state up to date but cannot reach more cards.
+- In Activity, the person filter leaves out what GitHub reported. The API still names the person who connected the project as `actorId` on those rows.
 - The person who made the secret has seen it. If they stop managing the project, Settings suggests a new secret.
 - A disconnect keeps the pull requests already on cards. Delete the webhook in GitHub too.
 - Cards do not move by themselves. Columns differ from board to board, and the present move code would have to take its locks in a different order to be safe here.
@@ -71,15 +72,22 @@ The secret is HMAC-SHA256 of the connection id and 32 random bytes, keyed with a
 
 ## How a message is checked
 
-1. The body is limited to 1 MiB, and the shared write limit applies, before any database work.
+1. Before any database work, the body is limited to 1 MiB and at most about 300 messages a minute are accepted for one webhook address from one sender. All of GitHub sends from the same few addresses, so the count is kept for each webhook address: noise sent to another address does not block yours. After the signature check, one connection may send 300 pull request messages a minute.
 2. Events other than ping and pull_request are answered without reading the database.
 3. The signature is checked over the exact bytes, in constant time, before the text is parsed. A wrong address, wrong secret or changed body all get the same answer.
-4. Each message is applied once. GitHub's delivery id is not part of the signature, so a hash of the signed body is remembered as well.
-5. An older message never replaces newer facts, and a merge is final.
+4. Each message that reached a card is applied once. GitHub's delivery id is not part of the signature, so a hash of the signed body is remembered as well. A message that was ignored or failed is not remembered, so Redeliver works after the cause is gone.
+5. An older message never replaces newer facts, and a merge is final. GitHub's times have whole seconds. In the same second as a close, only GitHub's own "reopened" message opens the pull request again.
 6. The link shown to people is built by Flowboard and always points to github.com.
-7. Receipt, link, history and alerts are saved together or not at all.
+7. Receipt, link, history and alerts are saved together or not at all. If someone changes the same board at that moment, Flowboard tries again up to three times within about 3 seconds, and then answers 503.
 
 Receipts, old disconnected connections and pull requests that no card names are deleted after 30 days. Permanently deleting a card deletes its pull request data at once.
+
+## Known limits
+
+- If GitHub's messages arrive in the wrong order, a card key that was already taken out can still leave a link: nothing is remembered about a pull request that named no card. The next change to the pull request corrects it.
+- If a pull request is closed and reopened within the same second, and those two messages arrive in the wrong order, the card shows the wrong one of the two until the next change. GitHub's message has nothing that tells them apart.
+- Someone who invents a new webhook address for every message is not stopped by the first limit. Each such message costs at most two small reads and is refused.
+- The first limit is approximate, because Cloudflare counts in each location separately.
 
 ## Rollback
 
