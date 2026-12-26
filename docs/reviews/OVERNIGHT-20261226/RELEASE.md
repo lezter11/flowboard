@@ -51,3 +51,11 @@ Commit `9d8ad4e`, [CI passed](https://github.com/lezter11/flowboard/actions/runs
 Adds GitHub pull requests on cards ([guide](../../GITHUB_INTEGRATION.md)), reminder fixes and the Figma branch fix. [Independent review 3](independent-review-3-github.md) of `9c3cd21` found no blocker or high issue but failed the gate on data integrity and tests. Its findings were fixed or documented in `9d8ad4e`. **That commit still needs a fresh review before production.**
 
 GitHub stays "not ready" until the owner runs migration 0033 with `node scripts/upgrade-database.mjs uat`. The command hides the connection string, refuses the wrong environment, asks before changing anything, and sets permissions for the new tables. It was rehearsed on a local database only.
+
+## UAT, 26 December, afternoon: walkthrough
+| | Version | Worker | Pages | Notes |
+|---|---|---|---|---|
+| Third deployment | `24fa07b` | `d45dae95-5c87-49b0-b885-981fc6700fcc` | `34f42079` | Owner approved it knowing review 6 had failed. CI 51936992709 passed. UAT Worker now runs beside its Sydney database: board reads went from 1.6-2.9 s to about 0.6 s. |
+| Page-loop fix | `614c28d` | unchanged | `95db3567` | Website only. Fixes T7-B1 from review 7, which was live in `24fa07b`. **Do not roll back to `34f42079`**; use `0d8db19a` (no walkthrough) instead. |
+
+Migration 0034 was run on UAT by the owner; both permission checks said OK. Reviews: GitHub fixes passed review 4 (9.06). The walkthrough failed reviews 4 to 7; see `docs/reviews/TOUR-20261226/`. It is not approved for production.
