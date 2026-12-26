@@ -59,7 +59,7 @@ export async function routeAuthFixture(t:TestContext){
   const fingerprintSql='SELECT '+tables.map(table=>`(SELECT md5(COALESCE(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'')) FROM "${schema}"."${table}" x) AS "${table}"`).join(',');
   const sequences=(await pool.query('SELECT sequencename FROM pg_sequences WHERE schemaname=current_schema() ORDER BY sequencename')).rows.map(r=>r.sequencename as string);
   const fingerprint=async()=>{const state={...((await pool.query(fingerprintSql)).rows[0]),__storageMutations:String(storageMutations)};for(const sequence of sequences){const row=(await pool.query(`SELECT last_value::text,is_called FROM \"${schema}\".\"${sequence}\"`)).rows[0];state['__sequence_'+sequence]=JSON.stringify(row);}return state;};
-  const ids:Record<string,string>={workspaceId:'ws',projectId:'prj',boardId:'brd',cardId:'card',columnId:'col',commentId:'comment',imageId:'image',uploadId:'upload',importId:'imp',invitationId:'inv',notificationId:'notif',id:'notif',userId:actors.target!.user.id,tokenId:pat.tokenDetails.id};
+  const ids:Record<string,string>={guideId:'welcome',workspaceId:'ws',projectId:'prj',boardId:'brd',cardId:'card',columnId:'col',commentId:'comment',imageId:'image',uploadId:'upload',importId:'imp',invitationId:'inv',notificationId:'notif',id:'notif',userId:actors.target!.user.id,tokenId:pat.tokenDetails.id};
   async function requestFixture(op:OpenApiOperationDefinition){
     const oauth=op.path.startsWith('/mcp')?await hosted():undefined;
     if(oauth){ids.requestId=oauth.pending.requestId;ids.connectionId=oauth.connectionId;}
@@ -73,7 +73,7 @@ export async function routeAuthFixture(t:TestContext){
     if(op.path.endsWith('/restore'))path=path.replace('/cards/card/','/cards/trash/');
     const revisions=(await pool.query("SELECT structure_version,snapshot_version FROM boards WHERE id='brd'")).rows[0];const version=Number(revisions.structure_version);
     const inputs:Record<string,unknown>={
-      UpdateProfileInput:{displayName:'Matrix Updated'},SaveNameInput:{firstName:'Matrix',lastName:'Owner'},UpdateLastLocationInput:{projectId:'prj',boardId:'brd'},DevLoginInput:{email:'matrix.new@flowboard.example',displayName:'New Synthetic'},
+      GuideInput:{outcome:'completed'},UpdateProfileInput:{displayName:'Matrix Updated'},SaveNameInput:{firstName:'Matrix',lastName:'Owner'},UpdateLastLocationInput:{projectId:'prj',boardId:'brd'},DevLoginInput:{email:'matrix.new@flowboard.example',displayName:'New Synthetic'},
       ProjectLifecycleInput:{expectedVersion:1},UpdateWorkspaceInput:{name:'Matrix updated',timezone:'UTC',expectedVersion:1},CreateOwnProjectInput:{name:'Matrix new'},CreateProjectInput:{name:'Matrix new'},UpdateProjectInput:{description:'Updated',expectedVersion:1},UpdateProjectMemberInput:{role:'viewer',status:'active',expectedVersion:1},
       CreateInvitationInput:{email:'matrix.newinvite@flowboard.example',role:'viewer'},AcceptInvitationInput:{token:inviteToken},CreateBoardInput:{name:'Matrix board'},BoardLifecycleInput:{expectedVersion:Number(revisions.snapshot_version)},UpdateBoardInput:{name:'Matrix renamed',expectedVersion:1},BoardGrantInput:{expectedAccessRevision:'1'},
       CreateColumnInput:{name:'Matrix column',color:'#64748b',category:'todo',expectedBoardVersion:version},UpdateColumnInput:{name:'Matrix renamed',expectedBoardVersion:version},ReorderColumnsInput:{columnIds:['col','col2'],expectedBoardVersion:version},DeleteColumnInput:{expectedBoardVersion:version},

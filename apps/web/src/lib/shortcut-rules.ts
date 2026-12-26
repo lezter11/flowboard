@@ -5,7 +5,7 @@ export const singleKeysOn = (saved: string | null): boolean => saved !== 'off';
 interface KeyLike { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey?: boolean; repeat?: boolean; isComposing?: boolean; defaultPrevented?: boolean; target: unknown }
 
 /** Places where a letter is text or already means something: fields, editors, menus, lists and any dialog, including the card drawer. */
-const BUSY = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="textbox"], [role="searchbox"]';
+const BUSY = '[data-guide], input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="textbox"], [role="searchbox"]';
 
 export function isSingleKey(event: KeyLike, letter: string, enabled: boolean): boolean {
   if (!enabled || event.key.toLowerCase() !== letter || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.isComposing || event.defaultPrevented) return false;

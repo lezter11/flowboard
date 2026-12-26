@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+
+// Only guide receipts may change while someone reads the walkthrough.
+async function workSnapshot(pool) {
+  const result = {};
+  for (const table of ['projects', 'boards', 'columns', 'cards', 'comments', 'activity_log', 'project_memberships', 'board_grants']) {
+    result[table] = (await pool.query(`SELECT * FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
+  }
+  return result;
+}
+
+export async function tourFlow({ browser, api, expect, observations }) {
+  const { pool, people, board } = await api.fixture({ guidesSeen: false });
+  await pool.query("UPDATE users SET created_at='2025-01-01' WHERE id=$1", [people.owner.user.id]);
+  await pool.query("UPDATE users SET created_at='2026-12-27' WHERE id IN ($1,$2)", [people.outsider.user.id, people.viewer.user.id]);
+  const before = await workSnapshot(pool);
+  const base = 'http://127.0.0.1:44932';
+  async function visit(role, path, width, expectedOutcome, run) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: role === 'owner' ? 'no-preference' : 'reduce', colorScheme: role === 'owner' ? 'dark' : 'light' });
+    try {
+      await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+      await context.addCookies([{ name: 'flowboard_session', value: people[role].session.id,
+        domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
+      await context.addInitScript(theme => localStorage.setItem('flowboard-ui-theme', theme),
+        role === 'owner' ? 'dark' : 'light');
+      const page = await context.newPage();
+      const guide = page.locator('[data-guide]');
+      const press = name => guide.getByRole('button', { name, exact: true }).click();
+      if (role === 'outsider') {
+        // Hold eligibility until a real draft exists, then verify the offer waits for discard.
+        const release = Promise.withResolvers();
+        await page.route('**/api/v1/me/guides', async route => {
+          await release.promise;
+          await route.continue();
+        });
+        await page.goto(base + path, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await page.setViewportSize({ width: 421, height: 844 });
+        await page.getByRole('button', { name: 'Create your first project' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Project name').fill('Keep this draft');
+        for (const width of [421, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          const buttons = dialog.locator('.dialog-foot button');
+          await expect(buttons).toHaveCount(3);
+          for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 });
+          await expect(guide).toHaveCount(0);
+        }
+        const loaded = page.waitForResponse(response => response.url().endsWith('/me/guides'));
+        release.resolve();
+        assert.ok((await loaded).ok());
+        await page.waitForLoadState('networkidle');
+        await expect(guide).toHaveCount(0);
+        await dialog.getByRole('button', { name: 'Close and keep draft' }).click();
+        await expect(dialog).toHaveCount(0);
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'welcome' })));
+        await expect(guide).toHaveCount(0);
+        await expect(page.getByText('Save or discard your draft before starting the tour.')).toBeVisible();
+        await page.getByRole('button', { name: 'Create your first project' }).click();
+        await expect(dialog.getByLabel('Project name')).toHaveValue('Keep this draft');
+        await dialog.getByRole('button', { name: 'Discard draft' }).click();
+        await page.setViewportSize({ width, height: 844 });
+      } else await page.goto(base + path, { waitUntil: 'networkidle', timeout: 60_000 });
+      await expect(guide).toContainText('Want a quick look around?', { timeout: 15_000 });
+      await press('Start');
+      await expect(guide).toBeFocused();
+      await expect(page.locator('[data-guided]')).toBeInViewport();
+      await expect(guide).toBeInViewport({ ratio: 1 });
+            const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
+      const checkReceipt = () => expect.poll(async () => {
+        const { rows } = await pool.query('SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id=$2',
+          [people[role].user.id, guideId]);
+        return rows[0]?.outcome;
+      }).toBe(expectedOutcome);
+      await run(page, guide, press, checkReceipt);
+      await expect(guide).toHaveCount(0);
+      await checkReceipt();
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(guide).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // The outsider owns no projects. The tour should point out creation without submitting a form.
+  await visit('outsider', '/projects', 390, 'skipped', async (page, guide, press, checkReceipt) => {
+    await expect(guide).toContainText('Your first project');
+    await press('Next');
+    await expect(guide).toContainText('Search everywhere');
+    // Removing the shared trigger should retire each unavailable instruction exactly once.
+    await page.locator('[data-guided]').evaluate(node => node.style.setProperty('display', 'none', 'important'));
+    await expect(guide).toHaveCount(0);
+    await checkReceipt();
+    await page.locator('[data-tour="navigation"]').evaluateAll(nodes => nodes.forEach(node => node.style.removeProperty('display')));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'welcome' })));
+    await expect(guide).toContainText('Your first project');
+    await press('Skip tour');
+    await expect(guide).toHaveCount(0);
+    // A release tour about cards has nothing to point at yet, so it must say so.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'card-workflow' })));
+    await expect(page.getByText('Create a board first to see this tour.')).toBeVisible();
+    await expect(guide).toHaveCount(0);
+  });
+
+  await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
+    await expect(guide).toContainText('Your boards');
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (let i = 0; i < 7; i++) {
+      await expect(guide).toBeInViewport({ ratio: 1 });
+      await expect(guide).not.toContainText(/Add work|Move a card/);
+      if (await guide.getByRole('button', { name: 'Finish' }).isVisible()) {
+        await press('Finish');
+        return;
+      }
+      await press('Next');
+    }
+    assert.fail('Viewer never reached Finish');
+  });
+
+  await visit('owner', '/board?id=' + board.id, 1440, 'skipped', async (page, guide, press) => {
+    await expect(guide).toContainText('Plan by date');
+    await press('Next');
+    await press('Back');
+    await expect(guide).toContainText('Plan by date');
+    await press('Skip tour');
+    const account = page.locator('[data-tour="account"]:visible').first();
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Take the tour' }).click();
+    await expect(guide).toContainText('Your boards');
+    await expect(guide).toBeFocused();
+    await page.keyboard.press('n');
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(guide).toHaveCount(0);
+    await expect(account).toBeFocused();
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Take the tour' }).click();
+    await expect(guide).toContainText('Your boards');
+    for (let i = 0; i < 7 && !(await guide.getByText('Move a card', { exact: true }).isVisible()); i++) {
+      await press('Next');
+    }
+    await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
+    await press('Skip tour');
+    await page.goto(base + '/settings?tab=releases', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /^Show me: Calendar/ }).click();
+    await expect(guide).toContainText('Plan by date');
+    await expect(page.locator('[data-tour="layout"][data-guided]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(guide).toHaveCount(0);
+    // At 200% page zoom a 1440 x 844 window has half the CSS viewport in each direction.
+    await page.setViewportSize({ width: 720, height: 422 });
+    await page.goto(base + '/settings?tab=releases', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /^Show me: Calendar/ }).click();
+    await expect(guide).toContainText('Plan by date');
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+  });
+
+  assert.deepEqual(await workSnapshot(pool), before);
+  observations.results.push({ name: 'Welcome on empty account, viewer on phone, release, replay, focus and unchanged work', status: 'pass' });
+}

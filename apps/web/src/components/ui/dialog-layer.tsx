@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { pageInertLock, drawerInertLock, dialogStack } from '@/lib/inert-lock';
 
@@ -25,7 +25,7 @@ export function DialogLayer({ open, onClose, labelledBy, describedBy, className,
   // restore focus to the trigger on each re-render.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const layer = layerRef.current;
     if(!layer)return;

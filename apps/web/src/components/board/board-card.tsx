@@ -87,7 +87,7 @@ function Card({ card, done, view, cardStyle, people, canMove, moveLocked = false
   );
 
   const moveButton = canMove ? (
-    <button className="card-move" type="button" aria-label={`Move card: ${card.title}`} aria-disabled={moveLocked || undefined} title={moveLocked ? 'The board is updating. You can move cards again in a moment.' : 'Move card'} onClick={(event) => { event.stopPropagation(); if (!moveLocked) onMove(card, event.currentTarget); }}>
+    <button data-tour="move" className="card-move" type="button" aria-label={`Move card: ${card.title}`} aria-disabled={moveLocked || undefined} title={moveLocked ? 'The board is updating. You can move cards again in a moment.' : 'Move card'} onClick={(event) => { event.stopPropagation(); if (!moveLocked) onMove(card, event.currentTarget); }}>
       <Icon name="move" />
     </button>
   ) : null;
@@ -110,7 +110,7 @@ function Card({ card, done, view, cardStyle, people, canMove, moveLocked = false
       <div className="card-body" onClick={preview ? undefined : (event) => { const trigger = event.currentTarget.querySelector<HTMLElement>('.card-open'); if (trigger) onOpen(card, trigger); }}>
         {chip && <span className="board-chip" data-tone={chip.tone} title={`Board: ${chip.name}`}><i aria-hidden="true" /><span className="sr-only">Board: </span>{chip.name}</span>}
         <h3 className="card-title" id={`card-title-${card.id}`}>
-          {preview ? <span className="card-open">{card.title}</span> : <button className="card-open" type="button" data-tooltip={card.title} onClick={(event) => { event.stopPropagation(); onOpen(card, event.currentTarget); }}>{card.title}</button>}
+          {preview ? <span className="card-open">{card.title}</span> : <button data-tour="card" className="card-open" type="button" data-tooltip={card.title} onClick={(event) => { event.stopPropagation(); onOpen(card, event.currentTarget); }}>{card.title}</button>}
         </h3>
         {card.descriptionExcerpt ? <p className="card-desc">{card.descriptionExcerpt}</p> : null}
         {glass && (priority || deadline) ? <div className="card-signals">{priority}{deadline}</div> : null}

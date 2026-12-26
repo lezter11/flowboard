@@ -105,7 +105,7 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
     const board = boards.length > 1 ? boardOf.get(card.boardId) : undefined;
     const spoken = [card.title, late && 'overdue', done && 'done', home?.name, PRIORITY[card.priority] && `${PRIORITY[card.priority]} priority`, board?.name].filter(Boolean).join(', ');
     return (
-      <button key={card.id} type="button" className={`cal-card${full ? ' is-full' : ''}`} data-card-id={card.id} data-done={done || undefined} data-late={late || undefined} aria-label={spoken} title={full ? undefined : card.title}
+      <button data-tour="card" key={card.id} type="button" className={`cal-card${full ? ' is-full' : ''}`} data-card-id={card.id} data-done={done || undefined} data-late={late || undefined} aria-label={spoken} title={full ? undefined : card.title}
         onClick={(event) => { const back = trigger?.() ?? event.currentTarget; setOpenDay(null); onOpenCard(card, back); }}>
         <i className="cal-dot" style={home ? { background: `var(--dot-${toneFor(home)})` } : undefined} aria-hidden="true" />
         <span className="cal-title">{card.title}</span>

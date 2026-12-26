@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Avatar } from '@/components/ui/avatar';
 import { MenuButton } from '@/components/ui/action-menu';
+import { takeTour } from '@/lib/tours';
 import { useSession } from '@/lib/session';
 
 /** Account menu: who is signed in (read only), Settings, Connections, Sign out. It opens above the sidebar's user row. */
@@ -13,7 +14,7 @@ export function UserMenu({ className, label, settingsProject, children }: { clas
   if (!actor) return null;
   const settings = (tab: string) => `/settings?tab=${tab}${settingsProject ? `&project=${encodeURIComponent(settingsProject)}` : ''}`;
   return (
-    <MenuButton
+    <MenuButton tour="account"
       label={label} menuLabel="Account" className={className} align="start" prefer="above"
       header={(
         <div className="user-menu-who">
@@ -24,6 +25,7 @@ export function UserMenu({ className, label, settingsProject, children }: { clas
       items={[
         { kind: 'link', label: 'Settings', icon: 'settings', href: settings('account') },
         { kind: 'link', label: 'Connections', icon: 'lock', href: settings('connections') },
+        { kind: 'button', label: 'Take the tour', icon: 'grid', onSelect: () => takeTour('welcome') },
         { kind: 'separator' },
         { kind: 'button', label: busy ? 'Signing out…' : 'Sign out', icon: 'arrow-right', disabled: busy, stay: true, onSelect: () => { setBusy(true); void signOut(); } },
       ]}

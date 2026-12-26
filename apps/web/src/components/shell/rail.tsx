@@ -37,11 +37,11 @@ const query = (path: string, params: Record<string, string | null | undefined>) 
 };
 
 /** One sidebar row. The highlight behind the current page is shared, so it slides from row to row. `tip` shows the name in icon-only mode or when it is cut off. */
-function NavLink({ href, label, mark, active, inView, count, countLabel, onNavigate }: {
-  href: string; label: string; mark: ReactNode; active?: boolean; inView?: boolean; count?: number | null; countLabel?: string; onNavigate: () => void;
+function NavLink({ tour, href, label, mark, active, inView, count, countLabel, onNavigate }: {
+  tour?: string; href: string; label: string; mark: ReactNode; active?: boolean; inView?: boolean; count?: number | null; countLabel?: string; onNavigate: () => void;
 }) {
   return (
-    <Link className="nav-item" data-in-view={inView || undefined} data-tooltip={label} data-tip-side="right" data-tip-when="cut" href={href} onClick={onNavigate}
+    <Link data-tour={tour} className="nav-item" data-in-view={inView || undefined} data-tooltip={label} data-tip-side="right" data-tip-when="cut" href={href} onClick={onNavigate}
       aria-current={active ? 'page' : undefined} aria-label={count ? `${label}, ${count} ${countLabel}` : undefined}>
       {active && <m.span className="nav-pill" layoutId="rail-pill" transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.7 }} aria-hidden="true" />}
       {mark}
@@ -181,13 +181,13 @@ export function Rail() {
 
       <div className="rail-start">
         {canCreateCard ? (
-          <button className="rail-new" type="button" onClick={newCard} aria-label="New card" aria-keyshortcuts={singleKeys ? 'n' : undefined} data-tooltip="New card" data-tip-side="right" data-tip-when="cut">
+          <button data-tour="new-card" className="rail-new" type="button" onClick={newCard} aria-label="New card" aria-keyshortcuts={singleKeys ? 'n' : undefined} data-tooltip="New card" data-tip-side="right" data-tip-when="cut">
             <Icon name="plus" /><span className="nav-text">New card</span>{singleKeys && <kbd aria-hidden="true">N</kbd>}
           </button>
         ) : session && !projects.length ? (
           <Link className="rail-new" href="/projects?new=1" onClick={close} data-tooltip="New project" data-tip-side="right" data-tip-when="cut"><Icon name="plus" /><span className="nav-text">New project</span></Link>
         ) : null}
-        <button className="nav-item nav-search" type="button" onClick={search} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" data-tooltip="Search" data-tip-side="right" data-tip-when="cut">
+        <button data-tour="search" className="nav-item nav-search" type="button" onClick={search} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" data-tooltip="Search" data-tip-side="right" data-tip-when="cut">
           <Icon name="search" /><span className="nav-text">Search</span><kbd aria-hidden="true">{searchHint}</kbd>
         </button>
       </div>
@@ -195,24 +195,24 @@ export function Rail() {
       <m.nav className="rail-nav" aria-label="Primary" ref={nav} layoutScroll onKeyDown={arrows}>
         <div className="nav-group">
           <NavLink href={query('/my-tasks', { project: project?.isArchived ? null : projectId })} mark={<Icon name="list" />} label="My tasks" active={pathname === '/my-tasks'} count={myOpen} countLabel={`open in ${project?.name}`} onNavigate={close} />
-          <NavLink href="/inbox" mark={<Icon name="inbox" />} label="Inbox" active={pathname === '/inbox'} count={unread} countLabel="unread" onNavigate={close} />
-          <NavLink href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
+          <NavLink tour="inbox" href="/inbox" mark={<Icon name="inbox" />} label="Inbox" active={pathname === '/inbox'} count={unread} countLabel="unread" onNavigate={close} />
+          <NavLink tour="activity" href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
         </div>
 
         <section className="nav-group" aria-labelledby="railProject">
           <div className="nav-section">
             <h2 className="nav-label" id="railProject">Project</h2>
             {access.createBoard && (
-              <button className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
+              <button data-tour="create-board" className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
             )}
           </div>
           <ProjectSwitcher projects={projects} current={project} onNavigate={close} />
           {project && (
             <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
-              <li><NavLink href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
+              <li><NavLink tour="overview" href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
               {shown.map((item) => (
                 <li key={item.id}>
-                  <NavLink href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                  <NavLink tour="boards" href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
                     mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
                 </li>
               ))}
@@ -232,7 +232,7 @@ export function Rail() {
             </button>
             <div className="nav-fold" id="navgroup-manage" inert={!manageOpen}>
               <div>
-                {access.manage.map((item) => <NavLink key={item} href={manageHref[item]} mark={<Icon name={MANAGE[item].icon} />} label={MANAGE[item].label} active={pathname === `/${item}`} onNavigate={close} />)}
+                {access.manage.map((item) => <NavLink tour={item} key={item} href={manageHref[item]} mark={<Icon name={MANAGE[item].icon} />} label={MANAGE[item].label} active={pathname === `/${item}`} onNavigate={close} />)}
               </div>
             </div>
           </section>

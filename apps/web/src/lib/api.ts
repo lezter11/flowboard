@@ -170,6 +170,10 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
 }
 
 export const api = {
+  guides() { return request<{data: import("@flowboard/contracts").GuidesResponse}>("/api/v1/me/guides"); },
+  saveGuide(id: import("@flowboard/contracts").GuideId, outcome: import("./guide-state").Outcome) {
+    return request<{data: {available: boolean}}>("/api/v1/me/guides/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ outcome }) });
+  },
   async startGoogleAccountLink(): Promise<GoogleLinkStartResponse> {
     return request<GoogleLinkStartResponse>('/api/v1/auth/google/link', { method: 'POST' });
   },

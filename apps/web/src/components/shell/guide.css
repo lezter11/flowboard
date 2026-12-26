@@ -1,0 +1,47 @@
+[data-guided] {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--surface) !important;
+}
+[data-guide] {
+  position: fixed;
+  z-index: 500;
+  box-sizing: border-box;
+  width: min(328px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  border-radius: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 32px #210d3340;
+  font-size: 14px;
+  line-height: 1.45;
+}
+[data-guide]:focus-visible, [data-guide] button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+[data-guide] strong { display: block; font-size: 17px; }
+[data-guide] p { margin: 5px 0 14px; }
+.guide-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.guide-actions button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 6px 10px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.guide-actions button:first-child { margin-right: auto; }
+.guide-actions button:hover { background: var(--accent-soft); }
+.guide-actions button:disabled { opacity: .55; cursor: default; }
+.guide-actions .guide-primary { background: #702d71; color: white; }
+.guide-actions .guide-primary:hover { background: #542155; }
+
+/* Visibility is measured immediately after highlighting the normally transparent button. */
+.card .card-move[data-guided] { transition: none; }

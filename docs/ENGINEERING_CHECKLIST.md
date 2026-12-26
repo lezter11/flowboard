@@ -94,3 +94,7 @@ Check a delivery box only with a dated link to code plus relevant test/run evide
 The controls above now apply to explicit project grants, Owner/Project Manager administration, private image fetch/upload, exact 24-hour restore/purge and XLSX preview/commit. Revocation races cover project grants; cache/replica policies must not leak sibling projects; outbox/retry/deadline controls also cover invitation email, import jobs and cleanup. See FEATURE_SPEC.md/API.md and the separate 98-item product checklist. Old SQLite checks remain historical and do not mark these selected-stack delivery controls complete.
 
 2026-10-26 repair evidence: receipt implementation now takes a per-key transaction lock and Stage 2 replay checks the current project grant first; PostgreSQL route tests cover concurrent same-key card creation, role demotion and receipt body redaction. Migration 0004 removes older copied bodies. Item 25 remains unchecked until fresh independent full-scope review and expiry, revocation, conflict and recovery coverage pass.
+
+### Guided tours — local candidate, 2026-12-26
+
+Account isolation, retry safety, additive upgrade and browser fallback are covered in [TOURS.md](TOURS.md). See [the tour report](../TOUR_REPORT.md) for local tests and open browser and review evidence. No delivery boxes promoted.

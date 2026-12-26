@@ -1,0 +1,3 @@
+# TOUR acceptance before implementation
+
+Sensitive account write. Mounted Node and Worker GET /api/v1/me/guides and PUT /api/v1/me/guides/:guideId for all browser users, own rows only. Reject invalid IDs and bodies, foreign origins, anonymous and bearer callers. First receipt wins under retries and races. Compare user creation time to 2026-12-26 UTC. Return availability before additive migration 0034 and recover after it. No board data writes or external calls. Check guide, migration, OpenAPI, auth and cookie matrix tests on synthetic local PostgreSQL, contracts, generated files and typecheck. Independent review required for closure.

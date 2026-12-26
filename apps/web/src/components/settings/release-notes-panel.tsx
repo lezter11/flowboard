@@ -1,5 +1,7 @@
+import { takeTour, type TourId } from '@/lib/tours';
+
 type Release = {
-  id: string;
+  id: Exclude<TourId, 'welcome'>;
   title: string;
   date?: { iso: string; label: string };
   features: ReadonlyArray<{ title: string; instructions: string }>;
@@ -123,6 +125,7 @@ export function ReleaseNotesPanel() {
           <h2 className="panel-title">What’s new</h2>
           <p className="panel-sub">Recent Flowboard updates and how to use them.</p>
         </div>
+        <button type="button" className="btn sm" onClick={() => takeTour('welcome')}>Take the tour</button>
       </header>
       <div className="panel-body release-notes">
         {releases.map((release) => (
@@ -130,6 +133,7 @@ export function ReleaseNotesPanel() {
             <div className="release-notes-heading">
               <h3 id={`release-${release.id}`}>{release.title}</h3>
               {release.date && <time dateTime={release.date.iso}>{release.date.label}</time>}
+              <button type="button" className="btn sm" aria-label={`Show me: ${release.title}`} onClick={() => takeTour(release.id)}>Show me</button>
             </div>
             <ul className="release-notes-features">
               {release.features.map((feature) => (

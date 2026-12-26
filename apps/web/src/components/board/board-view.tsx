@@ -91,7 +91,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
+      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('[data-guide], input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
       event.preventDefault();
       document.getElementById('searchInput')?.focus();
     };
@@ -560,10 +560,10 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           setDuplicatesOpen(false);
           openCard(card, trigger);
         }} />}
-      <section className="board-head" aria-labelledby="boardTitle">
+      <section data-tour-edit={canEdit} data-tour-manage={can(role, 'manageBoard') && canEdit} className="board-head" aria-labelledby="boardTitle">
         <div className="board-title-row">
           <div className="board-heading">
-            <button className="icon-btn menu-btn" ref={shell.menuRef} type="button" aria-label={shell.navVisible ? 'Hide navigation' : 'Show navigation'} aria-controls="rail" aria-expanded={shell.navVisible} title={shell.navVisible ? 'Hide navigation' : 'Show navigation'} onClick={shell.toggleNav}>
+            <button className="icon-btn menu-btn" data-tour="navigation" ref={shell.menuRef} type="button" aria-label={shell.navVisible ? 'Hide navigation' : 'Show navigation'} aria-controls="rail" aria-expanded={shell.navVisible} title={shell.navVisible ? 'Hide navigation' : 'Show navigation'} onClick={shell.toggleNav}>
               <Icon name="menu" />
             </button>
             <h1 id="boardTitle" tabIndex={-1} title={merged ? infos.map((i) => i.name).join(', ') : board.name}>{merged ? `${infos.length} boards merged` : board.name}</h1>
@@ -578,7 +578,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
           <div className="board-actions">
             {/* With the sidebar on screen its New card button does this; one plum button is enough. */}
             {canEdit && shell.overlay && (
-              <button className="btn primary" id="addCardBtn" type="button" aria-label="Add card" title="Add card" onClick={(event) => { if (filtering) setFilters(EMPTY_FILTERS); if (quickAddFirst) openComposer(quickAddFirst, event.currentTarget); }}>
+              <button className="btn primary" data-tour="new-card" id="addCardBtn" type="button" aria-label="Add card" title="Add card" onClick={(event) => { if (filtering) setFilters(EMPTY_FILTERS); if (quickAddFirst) openComposer(quickAddFirst, event.currentTarget); }}>
                 <Icon name="plus" /><span className="action-label">Add card</span>
               </button>
             )}

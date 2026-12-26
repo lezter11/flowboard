@@ -57,7 +57,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
   const clearMenu = { assignees: EMPTY_FILTERS.assignees, due: EMPTY_FILTERS.due, priority: EMPTY_FILTERS.priority, column: EMPTY_FILTERS.column };
 
   const narrow = useMedia(NARROW);
-  const layoutSwitch = <SegmentedControl label="Layout" className="layout-switch" value={view} onChange={onView}
+  const layoutSwitch = <SegmentedControl tour="layout" label="Layout" className="layout-switch" value={view} onChange={onView}
     segments={(Object.keys(LAYOUT_NAMES) as BoardLayout[]).map((value) => ({ value, label: LAYOUT_NAMES[value], icon: value }))} />;
 
   return (
@@ -71,7 +71,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
         <button className="clear-search" type="button" disabled={locked} aria-label="Clear search" onClick={() => { set({ q: '' }); document.getElementById('searchInput')?.focus(); }}><Icon name="x" className="icon-sm" /></button>
       </div>
 
-      <Popover triggerRef={filterButton} label={chips.length ? `Filter, ${chips.length} on` : 'Filter'} className={`filter-btn${chips.length ? ' has-active' : ''}`} panelClassName="filter-panel"
+      <Popover tour="filter" triggerRef={filterButton} label={chips.length ? `Filter, ${chips.length} on` : 'Filter'} className={`filter-btn${chips.length ? ' has-active' : ''}`} panelClassName="filter-panel"
         button={<><Icon name="filter" /><span>Filter</span>{chips.length > 0 && <span className="badge" aria-hidden="true">{chips.length}</span>}</>}>
         {(close) => (
           <>
@@ -113,7 +113,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
         )}
       </Popover>
 
-      <Popover label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={narrow ? view : 'eye'} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
+      <Popover tour="view" label="View" className="filter-btn" panelClassName="view-panel" button={<><Icon name={narrow ? view : 'eye'} /><span>View</span><Icon name="chevron-down" className="icon-sm" /></>}>
         {(close) => (
           <>
             {narrow && <div className="view-row is-layout"><span aria-hidden="true">Layout</span>{layoutSwitch}</div>}
