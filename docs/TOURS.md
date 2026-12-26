@@ -7,3 +7,5 @@ Add a matching release in the Settings release notes panel. Register its ID in G
 A browser remembers each outcome under the signed-in account ID. A successful eligibility read retries missing receipts after an upgrade. If the read fails, automatic prompts wait for a later load. Manual replay remains available. The first saved outcome wins, so replaying cannot erase the original choice.
 
 The confirmed first-tour cutoff is 2026-12-26 00:00 UTC. People who joined at or after that instant have never had a tour, so they qualify for welcome. Earlier accounts qualify for plan-and-link. Keep this boundary separate from the date shown in release notes.
+
+Before releasing a tour change, build the static site (`NEXT_EXPORT=true npm run build:web`) and run `node scripts/e2e/tour-export.mjs`. It starts tours from Projects, Inbox and Settings on the built site.

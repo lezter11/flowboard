@@ -57,6 +57,7 @@ export function Guide({ actor }: { actor: string }) {
   const replaying = useRef(false);
   const current = steps[index];
   const [paused, setPaused] = useState(false);
+  const hops = useRef(0);
   // True after Back or Next, until the page changes. Those may lead to a board step from another page.
   const stepped = useRef(false);
   useEffect(() => { stepped.current = false; }, [path]);
@@ -111,6 +112,7 @@ export function Guide({ actor }: { actor: string }) {
       setResume(false);
       busy.current = true;
       replaying.current = true;
+      hops.current = 0;
       if (overlay) closeNav(false);
       setSteps([]);
       setOffer(null);
@@ -156,6 +158,8 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (projectId && !boardsLoaded) return;
+      // A board that is still loading has no known project yet. Leaving now would bounce between pages.
+      if (path === '/board' && boardId && !boardsLoaded) return;
       const board = boards.find(item => item.id === boardId && !item.isArchived) ?? boards.find(item => !item.isArchived);
       const destination = board ? '/board' : projectId ? '/project' : '/projects';
       if (paused) {
@@ -183,6 +187,9 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (destination !== path) {
+        // One start may need a page change, never a stream of them. The search limit then ends the tour.
+        if (hops.current >= 2) return;
+        hops.current++;
         navigating = true;
         router.push(destination + (destination === '/projects' ? '' : '?id=' + encodeURIComponent(board?.id ?? projectId!)));
         return;
@@ -327,7 +334,8 @@ export function Guide({ actor }: { actor: string }) {
     window.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && retry === undefined && !retired && !blocked() && !typing() && (current || card?.contains(document.activeElement))) {
+      // While a finger drags a card, Escape belongs to the drag.
+      if (event.key === 'Escape' && !document.querySelector('[data-touch-dragging]') && retry === undefined && !retired && !blocked() && !typing() && (current || card?.contains(document.activeElement))) {
         event.stopPropagation();
         finish(current ? 'skipped' : 'dismissed');
       }
