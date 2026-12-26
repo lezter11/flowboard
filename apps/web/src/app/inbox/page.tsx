@@ -1,5 +1,6 @@
 'use client';
 
+import { withRead, type ReadPages } from '@/lib/instant-updates';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -49,11 +50,21 @@ export default function InboxPage() {
   const selected = items.find((n) => n.id === selectedId) ?? visible[0] ?? null;
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-  const markRead = useMutation({ mutationFn: (id: string) => api.markNotificationRead(id), onSuccess: refresh, onError: (e) => toastFailure(toast, e) });
+  // The row changes at once. If the server refuses, the old list comes back with the reason.
+  const showRead = async (id: string | null) => {
+    await queryClient.cancelQueries({ queryKey });
+    const before = queryClient.getQueryData<ReadPages<Notification>>(queryKey);
+    queryClient.setQueryData<ReadPages<Notification>>(queryKey, (now) => withRead(now, id));
+    return { queryKey, before };
+  };
+  const putBack = (e: unknown, undo?: Awaited<ReturnType<typeof showRead>>) => { if (undo) queryClient.setQueryData(undo.queryKey, undo.before); toastFailure(toast, e); };
+  const markRead = useMutation({ mutationFn: (id: string) => api.markNotificationRead(id), onMutate: showRead, onError: (e, _id, undo) => putBack(e, undo), onSettled: refresh });
   const markAll = useMutation({
     mutationFn: () => api.markAllNotificationsRead(),
-    onSuccess: () => { toast('All notifications marked read', { icon: 'check-circle' }); refresh(); },
-    onError: (e) => toastFailure(toast, e),
+    onMutate: () => showRead(null),
+    onSuccess: () => { toast('All notifications marked read', { icon: 'check-circle' }); },
+    onError: (e, _v, undo) => putBack(e, undo),
+    onSettled: refresh,
   });
 
   const row = (n: Notification) => {

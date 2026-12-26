@@ -10918,6 +10918,67 @@
         "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
       }
     },
+    "/api/v1/session/logout-everywhere": {
+      "post": {
+        "operationId": "post_api_v1_session_logout_everywhere",
+        "summary": "End every browser session of the signed-in person and clear the cookie; connected apps and access tokens are unchanged",
+        "description": "End every browser session of the signed-in person and clear the cookie; connected apps and access tokens are unchanged",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "End every browser session of the signed-in person and clear the cookie; connected apps and access tokens are unchanged",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/session.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/session/name": {
       "patch": {
         "operationId": "patch_api_v1_session_name",

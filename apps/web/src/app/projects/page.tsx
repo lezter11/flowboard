@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -221,7 +222,8 @@ function ProjectsScreen() {
         <p aria-live="polite">{loading ? 'Loading projects…' : `${visible.length} ${visible.length === 1 ? 'project' : 'projects'}${query ? ' found' : ''}`}</p>
       </div>
 
-      <section id="projectList" role="tabpanel" aria-labelledby={`${tab}ProjectsTab`} tabIndex={0}>
+      {loading && !projects.length && <LoadingRows label="Loading your projects…" rows={3} />}
+      <section hidden={loading && !projects.length} id="projectList" role="tabpanel" aria-labelledby={`${tab}ProjectsTab`} tabIndex={0}>
         {nothingAtAll && !loading ? (
           <div className="ph-empty">
             <span className="ph-empty-mark" aria-hidden="true"><Icon name={tab === 'archived' ? 'archive' : 'folder'} /></span>
@@ -266,5 +268,5 @@ function ProjectsScreen() {
 }
 
 export default function ProjectsPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading projects…</div>}><ProjectsScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading projects…" title />}><ProjectsScreen /></Suspense>;
 }

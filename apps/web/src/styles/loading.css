@@ -13,3 +13,18 @@
 .inbox-loading > div > .bone:first-child { grid-row: span 2; width: 34px; height: 34px; margin: 0; border-radius: 50%; }
 .inbox-loading > div > .bone + .bone { margin-top: 2px; }
 .inbox-loading > div > .bone:last-child { margin-top: 8px; }
+
+/* Lists that load: tasks, activity, people, trash, boards, projects and connections. */
+.list-loading { display: grid; gap: 4px; padding: 10px 20px 18px; }
+.list-loading > .bone { margin: 6px 10px 14px; }
+.list-loading-row { display: grid; grid-template-columns: 34px 1fr; column-gap: 12px; padding: 12px 10px; }
+.list-loading-row > .bone:first-child { grid-row: span 2; width: 34px; height: 34px; margin: 0; border-radius: 10px; }
+.list-loading-row > .bone + .bone { margin-top: 2px; }
+.list-loading-row > .bone:last-child { margin-top: 8px; }
+
+/* A new page fades in instead of appearing with a jump. Nothing moves, and people who asked for less motion see no fade. */
+@media (prefers-reduced-motion: no-preference) { :where(.page > *) { animation: page-in 140ms ease-out; } }
+@keyframes page-in { from { opacity: 0; } }
+
+/* An opened card must be visible at once here, or the browser refuses to give it focus and Escape cannot close it. */
+@media (prefers-reduced-motion: reduce) { .drawer.is-open { transition: none !important; } }

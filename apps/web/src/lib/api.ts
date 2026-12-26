@@ -244,6 +244,11 @@ export const api = {
     });
   },
 
+  /** Ends every browser session of the signed-in person, this one included. */
+  async logoutEverywhere(): Promise<void> {
+    await request<unknown>('/api/v1/session/logout-everywhere', { method: 'POST' });
+  },
+
   async logout(): Promise<LogoutResponse> {
     return request<LogoutResponse>('/api/v1/session/logout', {
       method: 'POST',

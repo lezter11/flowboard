@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -33,7 +34,13 @@ const TABS: Array<[Tab, string]> = [['project', 'Project'], ['board', 'Board and
 
 function SettingsScreen() {
   const params = useSearchParams();
-  const { state, refetch, signOut } = useSession();
+  const { state, refetch, signOut, signOutEverywhere } = useSession();
+  const [endingAll, setEndingAll] = useState(false);
+  const [endAllError, setEndAllError] = useState('');
+  const endAll = async () => {
+    setEndingAll(true); setEndAllError('');
+    try { await signOutEverywhere(); } catch (error) { setEndAllError(`You are still signed in. ${describeError(error)}`); setEndingAll(false); }
+  };
   const shell = useShell();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -375,7 +382,13 @@ function SettingsScreen() {
                     {projects.map((p) => <li key={p.id} className="pm-branch" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}><span className="pm-branch-name">{p.name}</span><span className="badge">{ROLE_META[normalizeRole(p.role)].label}</span></li>)}
                   </ul>
                 </div>
-                <div className="form-actions"><span className="spacer" /><button className="btn" type="button" onClick={() => void signOut()}>Sign out</button></div>
+                <div className="divider" />
+                <div className="stack-sm">
+                  <h3 className="settings-section-title">Signed-in devices</h3>
+                  <p className="settings-section-sub">Lost a phone or used a shared computer? Sign out everywhere closes Flowboard in every browser, including this one. Apps under Connections and access tokens keep working until you remove them.</p>
+                  {endAllError && <p className="field-error" role="alert">{endAllError}</p>}
+                </div>
+                <div className="form-actions"><span className="spacer" /><button className="btn" type="button" disabled={endingAll} onClick={() => void endAll()}>{endingAll ? 'Signing out…' : 'Sign out everywhere'}</button><button className="btn" type="button" disabled={endingAll} onClick={() => void signOut()}>Sign out</button></div>
               </div>
             </section>
           )}
@@ -427,5 +440,5 @@ function SettingsScreen() {
 }
 
 export default function SettingsPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading settings…</div>}><SettingsScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading settings…" title />}><SettingsScreen /></Suspense>;
 }

@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { HttpError } from '../src/http/errors.ts';
 import { correlationMiddleware } from '../src/http/middleware/correlation.ts';
 import { errorHandler } from '../src/http/middleware/error-handler.ts';
-import { safeRoute } from '../src/http/middleware/failure-log.ts';
+import { logSlowRequest, safeRoute } from '../src/http/middleware/failure-log.ts';
 
 function app(error: () => unknown) {
   const made = new Hono<{ Variables: { requestId: string } }>();
@@ -47,4 +47,23 @@ test('refusals are not logged as failures; timeouts and unavailable answers are'
 test('a route keeps plain words only', () => {
   assert.equal(safeRoute('/api/v1/boards/brd_784cfabd-efbb-4fc9-af3b-3e920d2d4e29/card-import-template'), '/api/v1/boards/:x/card-import-template');
   assert.equal(safeRoute('/api/v1/x/mei@example.test/%20/ABC'), '/api/v1/x/:x/:x/:x');
+});
+
+test('only slow requests are logged, files get longer, and nothing private is written', async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => { lines.push(line); });
+  const made = new Hono<{ Variables: { requestId: string } }>();
+  made.use('*', correlationMiddleware);
+  let took = 0;
+  made.get('*', (c) => { logSlowRequest(c, took); return c.body(null, 204); });
+  for (const [path, ms] of [['/api/v1/boards/b1', 999], ['/api/v1/images/i1/content', 9_999], ['/api/v1/boards/b1/card-import-previews', 9_999]] as const) { took = ms; await made.request(path); }
+  assert.deepEqual(lines, []);
+  took = 1_234.6;
+  await made.request('/api/v1/boards/brd_1/cards?titleQuery=salary');
+  took = 10_000; await made.request('/api/v1/images/i1/content');
+  assert.equal(lines.length, 2);
+  const line = JSON.parse(lines[0]!);
+  assert.deepEqual([line.event, line.method, line.route, line.durationMs], ['request_slow', 'GET', '/api/v1/boards/:x/cards', 1235]);
+  assert.match(line.requestId, /./);
+  assert.doesNotMatch(lines.join(), /salary|titleQuery/);
 });

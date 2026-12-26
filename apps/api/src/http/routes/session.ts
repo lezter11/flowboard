@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { authMiddleware, optionalAuthMiddleware, SESSION_COOKIE_NAME } from '../middleware/auth.ts';
@@ -13,6 +13,7 @@ import {
   getSessionCookieOptions,
   getUserByEmail,
   readNameState,
+  revokeAllSessions,
   revokeSession,
   saveUserName,
   updateUserProfile,
@@ -124,13 +125,7 @@ sessionRoutes.patch('/name', authMiddleware, async (c) => {
   }, 200);
 });
 
-// 3. POST /api/v1/session/logout
-sessionRoutes.post('/logout', optionalAuthMiddleware, async (c) => {
-  const sessionId = c.get('sessionId');
-  if (sessionId) {
-    await revokeSession(sessionId);
-  }
-
+function clearCookie(c: Context) {
   const host = c.req.header('host') || (c.req.url ? new URL(c.req.url).hostname : undefined);
   const clearOpts = getClearSessionCookieOptions(host);
 
@@ -138,7 +133,27 @@ sessionRoutes.post('/logout', optionalAuthMiddleware, async (c) => {
     path: clearOpts.path,
     secure: clearOpts.secure,
   });
+}
 
+// 3. POST /api/v1/session/logout
+sessionRoutes.post('/logout', optionalAuthMiddleware, async (c) => {
+  const sessionId = c.get('sessionId');
+  if (sessionId) {
+    await revokeSession(sessionId);
+  }
+
+  clearCookie(c);
+  return c.body(null, 204);
+});
+
+// 3b. POST /api/v1/session/logout-everywhere: every browser session of the signed-in person, this one included.
+sessionRoutes.post('/logout-everywhere', authMiddleware, async (c) => {
+  const actor = c.get('actor');
+  if (!actor) {
+    throw HttpError.unauthorized('Authentication required.');
+  }
+  await revokeAllSessions(actor.id);
+  clearCookie(c);
   return c.body(null, 204);
 });
 

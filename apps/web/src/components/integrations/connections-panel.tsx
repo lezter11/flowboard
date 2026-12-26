@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { HostedMcpConnection } from '@flowboard/contracts';
@@ -59,7 +60,7 @@ export function ConnectionsPanel({ actorId }: { actorId: string }) {
       {copyFailed && <p role="status">Copy was blocked. Select the URL above and copy it.</p>}
       <McpPromptHelp />
       {notice && <p role="status">{notice}</p>}
-      {query.isPending && <p role="status">Loading your connections…</p>}
+      {query.isPending && <LoadingRows label="Loading your connections…" rows={2} />}
       {query.isError && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
       {!query.isPending && !query.isError && !connections.length && <div className="connection-empty"><h3>No app connections yet</h3><p>Add the Flowboard URL in your connector app to connect a project.</p></div>}
       <ul className="connection-list" data-testid="connection-list" aria-label="Your app connections">

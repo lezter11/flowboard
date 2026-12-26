@@ -1,4 +1,5 @@
 'use client';
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -44,7 +45,7 @@ function MyTasksScreen() {
       <div className="queue-results"><span aria-live="polite">{visible.length} {visible.length===1?'task':'tasks'}{filtered?' found':''}{feed.hasNextPage?' · load more to see the rest':''}</span><span>Sorted by due date, then priority</span></div>
       <div className="queue-list">
         {!project && <div className="queue-empty" role="status"><strong>{projects.length?'This project is unavailable or archived.':'No active projects yet'}</strong><span>Choose a project above.</span></div>}
-        {project&&feed.isPending&&<div className="queue-empty" role="status">Loading tasks…</div>}
+        {project&&feed.isPending&&<LoadingRows label="Loading tasks…" />}
         {project&&feed.isSuccess&&!visible.length&&<div className="queue-empty"><Icon name="check-circle" /><strong>{filtered?'No matching tasks':'No open tasks'}</strong><span>{feed.hasNextPage?'More tasks are available below.':filtered?'Try another filter.':'Assigned tasks will appear here.'}</span></div>}
         {visible.map((card)=>{const href=`/board?id=${encodeURIComponent(card.boardId)}&card=${encodeURIComponent(card.id)}`;return <article key={card.id} className="work-row"><span className="row-marker" aria-hidden="true"><Icon name="board" /></span><div className="work-row-main"><div className="work-row-title"><Link href={href}>{card.title}</Link>{card.key&&<span className="work-key">{card.key}</span>}</div><div className="work-row-context"><span>{card.projectName??project?.name}</span><span aria-hidden="true">/</span><span>{card.boardName}</span><span aria-hidden="true">·</span><span>{card.columnTitle}</span></div></div><div className="work-row-meta"><span className={`priority-label priority-${card.priority}`}>{card.priority==='none'?'No priority':card.priority}</span><span className="due-label"><Icon name="calendar" />{card.dueDate?`Due ${formatShort(card.dueDate)}`:'No due date'}</span></div><Link className="work-open" href={href} aria-label={`Open ${card.title}`}><Icon name="arrow-right" /></Link></article>;})}
       </div>
@@ -52,4 +53,4 @@ function MyTasksScreen() {
     </section>
   </>;
 }
-export default function MyTasksPage(){return <Suspense fallback={<p role="status">Loading tasks…</p>}><MyTasksScreen /></Suspense>;}
+export default function MyTasksPage(){return <Suspense fallback={<LoadingRows label="Loading tasks…" title />}><MyTasksScreen /></Suspense>;}

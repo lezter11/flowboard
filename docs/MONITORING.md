@@ -36,6 +36,13 @@ The Pages host forwards the exact `/health/live` and `/health/ready` paths to it
 
 ---
 
+### How fast is it?
+
+- **p50, p95 and p99** (the time that 50, 95 or 99 of every 100 requests stay under): Cloudflare dashboard, Workers & Pages, the API Worker, **Metrics**, "Wall time". No code or extra logging is needed.
+- **Which request was slow**: the Worker writes one `request_slow` line for any request over 1 second (10 seconds for pictures and Excel files), with the route, status, time and reference number. Search the Worker's logs for `request_slow`. Fast requests write nothing, and no line holds a name, a search text or an id.
+
+---
+
 ## 2. Alert Thresholds
 
 Thresholds are per environment, because the cron cadence differs.

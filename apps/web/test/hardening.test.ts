@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { api, ApiError } from '../src/lib/api.ts';
 import { timeLimited } from '../src/lib/error-codes.ts';
+import { withGrant, withRead, withRole } from '../src/lib/instant-updates.ts';
 import { hasHiddenDetails, prepareImage, type ImageEnv } from '../src/lib/image-prepare.ts';
 
 const bytes = (...parts: Array<number[] | string>) => new Uint8Array(parts.flatMap((part) => (typeof part === 'string' ? [...part].map((c) => c.charCodeAt(0)) : part)));
@@ -47,4 +48,23 @@ test('a finished request leaves no timer or listener behind', () => {
   const limit = timeLimited(control.signal, 5);
   limit.done(); control.abort();
   assert.equal(limit.signal.aborted, false); assert.equal(limit.timedOut(), false);
+});
+
+test('a click shows at once in every loaded page, and never touches the old list', () => {
+  const feed = { pages: [{ data: [{ id: 'a', read: false }, { id: 'b', read: true }], nextCursor: 'n' }, { data: [{ id: 'c', read: false }], nextCursor: null }], pageParams: [null, 'n'] };
+  const states = (value: ReturnType<typeof withRead<{ id: string; read: boolean }>>) => value!.pages.flatMap((page) => page.data.map((item) => item.read));
+  assert.deepEqual(states(withRead(feed, 'c')), [false, true, true]);
+  assert.deepEqual(states(withRead(feed, null)), [true, true, true]);
+  assert.deepEqual(states(feed), [false, true, false]);
+  assert.equal((withRead(feed, 'c') as typeof feed).pages[0]!.nextCursor, 'n');
+  assert.equal(withRead(undefined, 'a'), undefined);
+});
+
+test('a role or board access change shows for that person only', () => {
+  const members = [{ id: 'm1', userId: 'u1', role: 'member', version: 3 }, { id: 'm2', userId: 'u2', role: 'viewer', version: 1 }];
+  assert.deepEqual(withRole(members, 'u1', 'manager')!.map((m) => [m.role, m.version]), [['manager', 3], ['viewer', 1]]);
+  const access = { accessRevision: 7, grants: [{ userId: 'u1' }] };
+  assert.deepEqual(withGrant(access, 'u2', true, { userId: 'u2' }), { accessRevision: 7, grants: [{ userId: 'u1' }, { userId: 'u2' }] });
+  assert.deepEqual(withGrant(access, 'u1', true, { userId: 'u1' })!.grants, [{ userId: 'u1' }]);
+  assert.deepEqual(withGrant(access, 'u1', false, { userId: 'u1' })!.grants, []);
 });

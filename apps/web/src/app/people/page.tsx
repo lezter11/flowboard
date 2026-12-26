@@ -1,5 +1,7 @@
 'use client';
 
+import { withGrant, withRole } from '@/lib/instant-updates';
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useProjectBoards } from '@/lib/portfolio';
 import Link from 'next/link';
@@ -19,6 +21,8 @@ import { InviteDialog } from '@/components/ui/invite-dialog';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { useToast } from '@/components/ui/toasts';
 
+type BoardAccess = Awaited<ReturnType<typeof api.getBoardAccess>>['data'];
+type ProjectMembers = Awaited<ReturnType<typeof api.listProjectMembers>>['data'];
 function PeopleScreen() {
   const { state } = useSession();
   const params = useSearchParams(); const router = useRouter();
@@ -46,16 +50,33 @@ function PeopleScreen() {
   const access = useQuery({ queryKey: ['board-access', accessBoard?.id], queryFn: async () => (await api.getBoardAccess(accessBoard!.id)).data, enabled: accessOpen && !!accessBoard && directoryAllowed && project?.role === 'owner' });
   const setGrant = useMutation({
     mutationFn: (v: { userId: string; allow: boolean }) => api.setBoardGrant(accessBoard!.id, v.userId, v.allow, access.data!.accessRevision),
-    onSuccess: () => { setAccessError(''); void queryClient.invalidateQueries({ queryKey: ['board-access', accessBoard?.id] }); },
-    onError: (e) => { setAccessError(describeError(e)); void queryClient.invalidateQueries({ queryKey: ['board-access', accessBoard?.id] }); },
+    onMutate: async (v) => {
+      const key = ['board-access', accessBoard!.id];
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<BoardAccess>(key);
+      queryClient.setQueryData<BoardAccess>(key, (now) => withGrant(now, v.userId, v.allow, { userId: v.userId } as BoardAccess['grants'][number]));
+      return { key, before };
+    },
+    onSuccess: () => setAccessError(''),
+    onError: (e, _v, undo) => { setAccessError(describeError(e)); if (undo) queryClient.setQueryData(undo.key, undo.before); },
+    // Waiting for the fresh list keeps the boxes locked until the next change can use the new revision.
+    onSettled: (_data, _error, _v, undo) => queryClient.invalidateQueries({ queryKey: undo?.key ?? ['board-access'] }),
   });
   const isOwnerOfProject = project?.role === 'owner';
   const [manageError, setManageError] = useState('');
   const refreshMembers = () => void queryClient.invalidateQueries({ queryKey: ['members', project?.id] });
   const changeRole = useMutation({
     mutationFn: (v: { userId: string; role: 'manager' | 'member' | 'viewer'; version: number }) => api.updateProjectMember(project!.id, v.userId, { role: v.role, status: 'active', expectedVersion: v.version }),
-    onSuccess: () => { setManageError(''); toast('Role updated', { icon: 'check' }); refreshMembers(); },
-    onError: (e) => { setManageError(describeError(e)); refreshMembers(); },
+    onMutate: async (v) => {
+      const key = ['members', project!.id];
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<ProjectMembers>(key);
+      queryClient.setQueryData<ProjectMembers>(key, (now) => withRole(now, v.userId, v.role));
+      return { key, before };
+    },
+    onSuccess: () => { setManageError(''); toast('Role updated', { icon: 'check' }); },
+    onError: (e, _v, undo) => { setManageError(describeError(e)); if (undo) queryClient.setQueryData(undo.key, undo.before); },
+    onSettled: (_data, _error, _v, undo) => queryClient.invalidateQueries({ queryKey: undo?.key ?? ['members'] }),
   });
   const removeMember = useMutation({
     mutationFn: (userId: string) => api.removeProjectMember(project!.id, userId),
@@ -126,7 +147,7 @@ function PeopleScreen() {
           </div>
           <div className="directory-results"><span aria-live="polite">{active ? `${filtered.length} matching ${filtered.length === 1 ? 'person' : 'people'}` : 'All project members'}</span><span>Role</span></div>
           <div id="teamList">
-            {directory.isPending && project && <div className="people-empty"><strong>Loading…</strong></div>}
+            {directory.isPending && project && <LoadingRows label="Loading people…" />}
             {directory.isError && <div className="people-empty" role="alert"><strong>{describeError(directory.error)}</strong></div>}
             {directory.isSuccess && filtered.length === 0 && (
               <div className="people-empty"><Icon name="users" /><strong>{active ? 'No matching people' : 'No members yet'}</strong><span>{active ? 'Try a different search or role.' : 'Members will appear here.'}</span>{active && <button type="button" onClick={() => { setQ(''); setRole(''); }}>Clear filters</button>}</div>
@@ -153,7 +174,7 @@ function PeopleScreen() {
           </label>
           <fieldset className="people-manage-fieldset"><legend>People</legend>
             <div className="people-manage-list">
-              {access.isPending && <p>Loading…</p>}
+              {access.isPending && <LoadingRows label="Loading board access…" rows={3} />}
               {access.isError && <p role="alert">{describeError(access.error)}</p>}
               {access.isSuccess && list.filter((m) => m.role !== 'owner').map((m) => {
                 const uid = m.userId ?? m.id;
@@ -207,4 +228,4 @@ function PeopleScreen() {
   );
 }
 
-export default function PeoplePage() { return <Suspense fallback={<p role="status">Loading People…</p>}><PeopleScreen /></Suspense>; }
+export default function PeoplePage() { return <Suspense fallback={<LoadingRows label="Loading people…" title />}><PeopleScreen /></Suspense>; }

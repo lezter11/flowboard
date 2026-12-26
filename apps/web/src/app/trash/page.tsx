@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -121,7 +122,7 @@ function TrashScreen() {
         </div>
         <div className="recovery-results"><span aria-live="polite">{needle ? `${filtered.length} matching ${filtered.length === 1 ? 'card' : 'cards'}` : 'Deleted cards'}</span><span>Nearest deadline first</span></div>
         <div id="trashList">
-          {trash.isPending && project && <div className="recovery-empty"><strong>Loading…</strong></div>}
+          {trash.isPending && project && <LoadingRows label="Loading deleted cards…" />}
           {trash.isError && <ErrorNote error={trash.error} ctx={{ role: normalizeRole(project?.role) }} onRetry={() => void trash.refetch()} />}
           {trash.isSuccess && filtered.length === 0 && (
             <div className="recovery-empty"><Icon name="trash" /><strong>{needle ? 'No matching cards' : 'Trash is empty'}</strong><span>{needle ? 'Try a different search.' : 'Nothing has been deleted in this project recently.'}</span>{needle && <button type="button" onClick={() => setQ('')}>Clear filters</button>}</div>
@@ -177,5 +178,5 @@ function TrashScreen() {
 }
 
 export default function TrashPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading trash…</div>}><TrashScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading trash…" title />}><TrashScreen /></Suspense>;
 }

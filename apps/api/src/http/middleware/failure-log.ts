@@ -20,6 +20,19 @@ export function logRequestFailure(c: Context, err: unknown, status: number, requ
   try { console.error(line); } catch { /* Logging must never change the answer. */ }
 }
 
+/** A person waits for anything above this. Uploads and imports move whole files, so they are allowed longer. */
+export const SLOW_REQUEST_MS = 1_000;
+export const SLOW_FILE_REQUEST_MS = 10_000;
+
+/** One line per slow request, with the same private-data rules as a failure. Fast requests write nothing. */
+export function logSlowRequest(c: Context, durationMs: number): void {
+  const file = /\/(image|images|imports?|card-import)(-[a-z]+)*(\/|$)/.test(c.req.path);
+  if (durationMs < (file ? SLOW_FILE_REQUEST_MS : SLOW_REQUEST_MS)) return;
+  try {
+    console.warn(JSON.stringify({ level: 'warn', event: 'request_slow', requestId: c.get('requestId'), method: c.req.method, route: safeRoute(c.req.path), status: c.res.status, durationMs: Math.round(durationMs) }));
+  } catch { /* Logging must never change the answer. */ }
+}
+
 /** Plain words stay. Ids, tokens and anything else a person could have typed become ":x". */
 export function safeRoute(path: string): string {
   return path.split('/').slice(0, 12).map((part) => (part === '' || part === 'v1' || /^[a-z]+(-[a-z]+){0,4}$/.test(part) && part.length <= 30 ? part : ':x')).join('/');

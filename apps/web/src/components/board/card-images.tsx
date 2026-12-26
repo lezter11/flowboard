@@ -105,7 +105,7 @@ function Lightbox({ images, index, onIndex, onClose }: { images: FinalizedImage[
         </div>
         <div className="lightbox-stage">
           {images.length > 1 && <button className="lightbox-nav prev" type="button" onClick={() => go(-1)} aria-label="Previous image"><Icon name="arrow-left" /></button>}
-          {url && <img src={url} alt={label} />}
+          {url && <img src={url} alt={label} width={image.width ?? undefined} height={image.height ?? undefined} />}
           {!url && <p role="status">{error ? 'This image could not be loaded.' : loading ? 'Loading…' : ''}</p>}
           {images.length > 1 && <button className="lightbox-nav next" type="button" onClick={() => go(1)} aria-label="Next image"><Icon name="arrow-right" /></button>}
         </div>

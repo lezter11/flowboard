@@ -13,6 +13,8 @@ interface SessionContextValue {
   state: SessionState;
   refetch: () => void;
   signOut: () => Promise<void>;
+  /** Every device. Throws and stays signed in if the server did not confirm, so nobody believes an old device is closed when it is not. */
+  signOutEverywhere: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -27,10 +29,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(()=>queryClient.getQueryCache().subscribe((event)=>{if(event.type!=='updated'||event.action.type!=='error')return;const error=event.query.state.error;if(error instanceof ApiError&&[401,403,404].includes(error.status)){if(error.status===401)redactProtectedDrafts();else redactRefusedDrafts(event.query.queryKey);}}),[queryClient]);
 
-  const signOut = useCallback(async () => {
-    try {
-      await api.logout();
-    } finally {
+  const leave = useCallback(() => {
       redactProtectedDrafts();
       queryClient.clear();
       // Clear any board data cached in browser storage by earlier builds.
@@ -42,8 +41,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // Storage can be blocked; nothing else is cached there.
       }
       window.location.assign('/signin');
-    }
   }, [queryClient]);
+  const signOut = useCallback(async () => { try { await api.logout(); } finally { leave(); } }, [leave]);
+  const signOutEverywhere = useCallback(async () => { await api.logoutEverywhere(); leave(); }, [leave]);
 
   const state = useMemo(() => sessionState(query.data,query.error,query.isError,describeError(query.error)),[query.data,query.error,query.isError]);
   const fingerprint = accessFingerprint(state);
@@ -63,7 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const trustedState:SessionState=state.status==='ready'&&verifiedActor!==state.session.actor.id?{status:'loading'}:state;
   useEffect(()=>{setCurrentSessionActor(trustedState.status==='ready'?trustedState.session.actor.id:null);},[trustedState]);
-  const value = useMemo(() => ({ state:trustedState, refetch: () => void query.refetch(), signOut }), [trustedState, query, signOut]);
+  const value = useMemo(() => ({ state:trustedState, refetch: () => void query.refetch(), signOut, signOutEverywhere }), [trustedState, query, signOut, signOutEverywhere]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Guide } from "./guide";
 import { useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -39,7 +40,7 @@ function Frame({ children }: { children: ReactNode }) {
       </>
     );
   } else if (state.status === 'loading') {
-    content = isBoard ? <BoardSkeleton /> : <div role="status" className="state-note">Loading your session…</div>;
+    content = isBoard ? <BoardSkeleton /> : <LoadingRows label="Loading your session…" title />;
   } else if (state.status === 'signedOut') {
     content = (
       <section className="state-note" aria-labelledby="signedOutTitle">

@@ -73,4 +73,19 @@ test('everyday limits, cleanup, mail retries and names on PostgreSQL', async (t)
     await getHistoricalPersonDisplays(f.pool, 'prj', ids); spy.mock.restore();
     assert.ok(queries <= 2, `${queries} reads`);
   });
+
+  await t.test('sign out everywhere ends every browser session of that person and nobody else', async () => {
+    const second = 'second-device-' + randomUUID();
+    await f.pool.query(`INSERT INTO sessions(id,user_id,expires_at,created_at) VALUES($1,$2,NOW()+interval '1 day',NOW())`, [second, owner.user.id]);
+    const count = async (id: string) => Number((await f.pool.query('SELECT count(*) AS n FROM sessions WHERE user_id=$1', [id])).rows[0].n);
+    const others = await count(viewer.user.id);
+    assert.equal((await f.app.request('/api/v1/session/logout-everywhere', { method: 'POST' })).status, 401);
+    assert.ok(await count(owner.user.id) >= 2);
+    const done = await f.request('POST', '/session/logout-everywhere', 'owner');
+    assert.equal(done.status, 204);
+    assert.match(done.headers.get('set-cookie') ?? '', /flowboard_session=;/);
+    assert.equal(await count(owner.user.id), 0);
+    assert.equal(await count(viewer.user.id), others);
+    assert.equal((await f.request('GET', '/session', 'owner')).status, 401);
+  });
 });

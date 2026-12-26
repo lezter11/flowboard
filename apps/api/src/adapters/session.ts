@@ -228,6 +228,11 @@ export async function revokeSession(
   await pool.query('DELETE FROM sessions WHERE id = $1', [storedSessionId]);
 }
 
+/** Ends every browser session of one person. Connected apps and access tokens have their own switches. */
+export async function revokeAllSessions(userId: string, clientOrPool?: pg.Pool | pg.ClientBase): Promise<void> {
+  await (clientOrPool ?? getPool()).query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+}
+
 export async function createDevUserAndSession(
   email: string,
   displayName: string,

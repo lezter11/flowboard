@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -64,7 +65,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       </section>
     );
   }
-  if (project.isPending) return <div role="status" className="state-note">Loading project…</div>;
+  if (project.isPending) return <LoadingRows label="Loading project…" title />;
   if (project.isError || !project.data) {
     const status = project.error instanceof ApiError ? project.error.status : 0;
     return (
@@ -126,7 +127,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 </div>
               </div>
               <div className="project-boards-panel" aria-live="polite">
-                {boardsQuery.isError ? <ErrorNote error={boardsQuery.error} onRetry={() => void boardsQuery.refetch()} /> : boardsQuery.isPending ? <p role="status" className="hint">Loading boards…</p> : boards.length === 0 ? (
+                {boardsQuery.isError ? <ErrorNote error={boardsQuery.error} onRetry={() => void boardsQuery.refetch()} /> : boardsQuery.isPending ? <LoadingRows label="Loading boards…" rows={3} /> : boards.length === 0 ? (
                   <div className="ph-board-empty">
                     <span className="ph-board-empty-icon" aria-hidden="true"><Icon name="board" /></span>
                     <div>
