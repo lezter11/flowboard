@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Guided database upgrade for one environment. Run it yourself: node scripts/upgrade-database.mjs uat
+// Guided database upgrade for one environment. Run it yourself: node scripts/upgrade-database.mjs uat [db.PROJECT.supabase.co]
+// With the database address (which is not a secret) it asks for the password only.
 // It asks for the migration connection string without showing it, never stores or prints it, checks that it is the
 // environment you named, lists what is missing, and changes nothing until you type yes.
 import { readFile, readdir } from 'node:fs/promises';
@@ -12,6 +13,8 @@ const ROLES = { uat: 'flowboard_uat_runtime', production: 'flowboard_prod_runtim
 const target = process.argv[2];
 if (!Object.hasOwn(ROLES, target ?? '')) { console.error('Say which database: node scripts/upgrade-database.mjs uat'); process.exit(2); }
 const role = ROLES[target];
+const host = process.argv[3];
+if (host !== undefined && !/^db\.[a-z0-9]+\.supabase\.co$/.test(host)) { console.error('The address should look like db.PROJECT.supabase.co'); process.exit(2); }
 const other = Object.values(ROLES).find((name) => name !== role);
 
 let hidden = false;
@@ -28,18 +31,28 @@ const ask = async (question, secret = false) => {
 };
 const stop = (message) => { console.error(`\nStopped: ${message}\nNothing was changed.`); process.exit(1); };
 
+// Some terminals wrap a paste in invisible marks, and copied values often carry quotes.
+const clean = (value) => value.replace(/\u001b?\[20[01]~/g, '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+const BLANK = /\[YOUR-(?:DATABASE-)?PASSWORD\]/i;
 let text = '';
-for (let tries = 1; ; tries += 1) {
-  text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+if (host) {
+  for (let tries = 1; !text; tries += 1) {
+    text = clean(await ask(`Paste the ${target.toUpperCase()} database password (nothing will appear), then press Enter: `, true));
+    if (!text && tries === 5) stop('no password was pasted.');
+    console.log(text ? 'Got it. Connecting...' : 'Nothing was pasted. Try again.');
+  }
+  if (BLANK.test(text)) stop('that is the connection string without its password. Run this again and paste only the password.');
+  if (!/^postgres(ql)?:\/\//i.test(text)) text = `postgresql://postgres:${encodeURIComponent(text)}@${host}:5432/postgres`;
+} else for (let tries = 1; ; tries += 1) {
+  text = clean(await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true)).replace(/^["']|["']$/g, '');
   if (/^postgres(ql)?:\/\/\S+@\S+$/i.test(text)) break;
   if (tries === 5) stop('no full connection string was pasted.');
   // Say what is wrong without repeating any of it.
   console.log(!text ? 'Nothing was pasted. Try again.' : /^postgres/i.test(text) ? 'That looks cut off. Copy the whole line from Supabase and try again.' : 'That does not start with postgresql://. In Supabase, copy the line under Session pooler and try again.');
 }
 // Supabase copies the string without the password. Ask for it separately and encode it, so special characters are safe.
-const BLANK = /\[YOUR-(?:DATABASE-)?PASSWORD\]/i;
 if (BLANK.test(text)) {
-  const password = await ask('Now paste the database password (it stays hidden too), then press Enter: ', true);
+  const password = clean(await ask('Now paste the database password (it stays hidden too), then press Enter: ', true));
   if (!password) stop('no password was entered.');
   text = text.replace(BLANK, () => encodeURIComponent(password));
 }
