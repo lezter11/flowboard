@@ -18,13 +18,15 @@ test('label inside a shared project is the project and the role, never someone e
   assert.equal(switcherLabel(null, [p('1', 'A', 'owner', true)]).subtitle, '1 project');
 });
 
-test('sidebar keeps both groups and a distant selection within six open links', () => {
+test('sidebar keeps both groups and puts a distant selection first within six open links', () => {
   const many = Array.from({ length: 9 }, (_, i) => p(String(i), 'Project ' + i, 'owner', true));
   const shared = p('shared', 'Team', 'member', false);
   const archived = p('old', 'Archive', 'owner', true, true);
-  const result = sidebarProjects([...many, shared, archived], '8');
-  assert.deepEqual(result.yours.map(item => item.id), ['0', '1', '2', '3', '8']);
-  assert.deepEqual(result.shared, [shared]);
-  assert.equal(sidebarProjects([...many, archived], 'old').yours.length, 6);
-  assert.deepEqual(sidebarProjects([archived]), { yours: [], shared: [] });
+  const all = [...many, shared, archived];
+  const shape = (id?: string) => sidebarProjects(all, id).map((group) => [group.key, group.rows.map((item) => item.id)]);
+  assert.deepEqual(shape('8'), [['yours', ['8', '0', '1', '2', '3']], ['shared', ['shared']]]);
+  assert.deepEqual(shape('shared')[0], ['shared', ['shared']], 'a shared selection brings its group to the top');
+  assert.deepEqual(shape('old')[0], ['archived', ['old']], 'an archived current project keeps its boards reachable');
+  assert.equal(shape('old')[1]![1]!.length, 5);
+  assert.deepEqual(sidebarProjects([archived]), []);
 });

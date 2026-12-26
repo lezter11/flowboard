@@ -21,3 +21,7 @@ Root tests.md records an earlier full browser failure in filtered drag before na
 ## Next
 
 Run the locked diagnostic with --nav in a browser-capable session and inspect the resulting screenshots before visual approval. Recheck the full browser suite separately.
+
+## Architect follow-up, 27 December
+
+Codex hit its usage limit after two rounds, so the architect finished this phase. The full browser suite failed only because an earlier step left a remembered merged view; the sidebar test now opens one board explicitly. Gemini's findings were fixed (the duplicate `--nav` path was removed, long-list and phone checks always run). Screenshots then showed the Boards list pushed out of view at 800px height and on phones: boards now sit under the current project, which is listed first, and the progress card hides below 861px. Tradeoff: a separate Boards section is easier to scan when the screen is tall, but nesting keeps the current board visible on ordinary laptops. Evidence: 477 web tests, web typecheck and the full local browser suite pass; screenshots at 1440, 1024, 390 px checked by eye. Not tested: a real phone, hosted UAT.

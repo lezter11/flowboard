@@ -21,14 +21,24 @@ export function switcherLabel(current: Item | null, projects: readonly Item[]): 
   return { title: 'Projects', subtitle: `${open} ${open === 1 ? 'project' : 'projects'}`, mark: 'PR' };
 }
 
-/** Reserve a place for each group and the current project before filling the six rows. */
-export function sidebarProjects<T extends Item>(projects: readonly T[], currentId?: string) {
+export interface SidebarGroup<T> { key: 'yours' | 'shared' | 'archived'; title: string; rows: T[] }
+
+/**
+ * Up to six open projects for the sidebar. The current project comes first, in the first group, so the boards hanging
+ * under it are never pushed out of view by the rest of the list. An archived current project gets its own group.
+ */
+export function sidebarProjects<T extends Item>(projects: readonly T[], currentId?: string): SidebarGroup<T>[] {
   const { yours, shared } = switcherGroups(projects);
   const ordered = [...yours, ...shared];
-  const ids = new Set([ordered.find(item => item.id === currentId)?.id, yours[0]?.id, shared[0]?.id].filter(Boolean));
+  const current = projects.find(item => item.id === currentId);
+  const ids = new Set([current && !current.isArchived ? current.id : undefined, yours[0]?.id, shared[0]?.id].filter(Boolean));
   for (const item of ordered) {
     if (ids.size >= 6) break;
     ids.add(item.id);
   }
-  return { yours: yours.filter(item => ids.has(item.id)), shared: shared.filter(item => ids.has(item.id)) };
+  const first = (rows: T[]) => rows.filter(item => ids.has(item.id)).sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId));
+  const groups: SidebarGroup<T>[] = [{ key: 'yours', title: 'Yours', rows: first(yours) }, { key: 'shared', title: 'Shared with you', rows: first(shared) }];
+  if (groups[1]!.rows.some(item => item.id === currentId)) groups.reverse();
+  if (current?.isArchived) groups.unshift({ key: 'archived', title: 'Archived', rows: [current] });
+  return groups.filter(group => group.rows.length);
 }

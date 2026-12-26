@@ -204,26 +204,26 @@ export function Rail() {
               <h2 className="nav-label" id="railProject">Projects</h2>
               {!!projects.length && <Link className="nav-add" href="/projects?new=1" aria-label="New project" data-tooltip="New project" data-tip-side="right" onClick={close}><Icon name="plus" /></Link>}
             </div>
-            <ProjectSwitcher projects={projects} current={project} onNavigate={close} />
+            <ProjectSwitcher projects={projects} current={project} onNavigate={close}>
+              {project && <section className="rail-boards" aria-label={`${project.name} boards`}>
+                <div className="nav-section rail-list-heading">
+                  <h4 className="nav-label">Boards</h4>
+                  {access.createBoard && (
+                    <button data-tour="create-board" className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
+                  )}
+                </div>
+                <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
+                  <li><NavLink tour="overview" href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
+                  {shown.map((item) => (
+                    <li key={item.id}>
+                      <NavLink tour="boards" href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                        mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
+                    </li>
+                  ))}
+                </ul>
+              </section>}
+            </ProjectSwitcher>
           </section>
-          {project && <section className="nav-group" aria-label={`${project.name} boards`}>
-            <div className="nav-section rail-list-heading">
-              <h2 className="nav-label" title={project.name}>Boards · {project.name}</h2>
-              {access.createBoard && (
-                <button data-tour="create-board" className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
-              )}
-            </div>
-
-              <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
-                <li><NavLink tour="overview" href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
-                {shown.map((item) => (
-                  <li key={item.id}>
-                    <NavLink tour="boards" href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
-                      mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
-                  </li>
-                ))}
-              </ul>
-          </section>}
         </div>
 
         {access.manage.length > 0 && (

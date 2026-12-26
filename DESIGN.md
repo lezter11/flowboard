@@ -1,12 +1,12 @@
 # Flowboard design direction
 
-27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. Local UI implementation, browser acceptance pending.
+27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
 ## Sidebar, board toolbar and glass — 26 December 2026
 
 This section replaces older notes on the navigation rail, the board toolbar and the header account menu. The look follows the owner's reference (Quire, Voxwell): calm, dense, solid.
 
-**Sidebar.** From top to bottom: logo and one collapse button; a full-width plum **New card** button with its `N` key; **Search** with `Cmd K` or `Ctrl K`; My tasks, Inbox, Activity; **Projects** with six direct links grouped by ownership and All projects, then **Boards** with Overview and every available board; **Manage**, folded by default; a progress card; the account row.
+**Sidebar.** From top to bottom: logo and one collapse button; a full-width plum **New card** button with its `N` key; **Search** with `Cmd K` or `Ctrl K`; My tasks, Inbox, Activity; **Projects**, up to six direct links grouped by ownership, the current one first with a **Boards** list (Overview, every available board, New board by role) nested under it, then All projects with the number left out; **Manage**, folded by default; a progress card (only above 860px of height, so boards stay in view); the account row.
 
 - Rows are 34px with line icons (44px on touch). Colour is kept for board dots and the plum button. One highlight slides to the current row.
 - A number appears only when it is exact: unread needs the whole list loaded, open tasks and progress come from the project overview. Otherwise there is no number.

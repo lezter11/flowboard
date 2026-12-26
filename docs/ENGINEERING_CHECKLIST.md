@@ -1,6 +1,6 @@
 # Engineering checklist: 50 concerns
 
-27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. Local UI implementation, browser acceptance pending.
+27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
 November 15 security repair covers coherent card reads (01, 03, 05, 07) and private Worker ingress through the Pages service binding (34). Release evidence tracks local verification and hosted rollout separately. See [security repair status](reviews/QUICK-SECURITY-AUDIT-20261115/FIXES.md).
 

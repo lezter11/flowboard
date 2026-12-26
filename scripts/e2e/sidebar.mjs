@@ -6,14 +6,14 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   const title = page.locator('#boardTitle');
   const quickAdd = page.getByRole('textbox', { name: /^New card title in / });
   const board = (name) => rail.getByRole('link', { name, exact: true });
-  await page.goto(`${base}/board?id=${fixture.board.id}`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/board?id=${fixture.board.id}&boards=${fixture.board.id}`, { waitUntil: 'networkidle' });
   const projects = rail.getByRole('region', { name: 'Projects', exact: true });
   await expect(projects.getByRole('link', { name: fixture.project.name, exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(projects.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/projects?new=1');
   await expect(projects.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/projects');
   const options = page.getByRole('button', { name: 'Board options', exact: true });
   await expect(options).toBeVisible();
-  if (output) {
+  {
     const session = '**/api/v1/session';
     await page.route(session, async route => {
       const response = await route.fetch();
@@ -35,7 +35,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       await route.fulfill({ response, json: body });
     });
     await page.reload({ waitUntil: 'networkidle' });
-    await expect(projects.locator('.rail-projects li')).toHaveCount(6);
+    await expect(projects.locator('.rail-projects > ul > li')).toHaveCount(6);
     await expect(projects.getByRole('region', { name: 'Shared with you' }).getByRole('link', { name: 'Alpha 7' })).toBeVisible();
     await expect(projects.getByRole('region', { name: 'Yours' }).getByRole('link', { name: fixture.project.name })).toHaveAttribute('aria-current', 'true');
     const collapse = rail.getByRole('button', { name: 'Collapse sidebar to icons' });
@@ -43,6 +43,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       await page.setViewportSize({ width, height: width > 768 ? 800 : 740 });
       if (width <= 768) {
         await expect(options).toBeInViewport();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'board scrolls sideways at ' + width);
         await page.getByRole('button', { name: 'Regression card 01', exact: true }).first().click();
         const actions = page.getByRole('button', { name: 'More card actions', exact: true });
         await expect(actions).toBeInViewport();
@@ -57,6 +58,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
         await expect(page.getByRole('dialog', { name: 'Main navigation' })).toBeVisible();
       }
       await expect(board(fixture.board.name)).toBeVisible();
+      await expect(board(fixture.board.name)).toBeInViewport({ ratio: 1 });
       const lists = rail.locator('.rail-lists');
       assert.ok(await lists.evaluate(el => el.scrollHeight > el.clientHeight));
       await board('Extra board 19').scrollIntoViewIfNeeded();
@@ -67,7 +69,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       await lists.evaluate(el => el.scrollTop = 0);
       for (const theme of ['light', 'dark']) {
         await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-        await page.screenshot({ path: output + '/' + width + '-' + theme + '.png' });
+        if (output) await page.screenshot({ path: output + '/' + width + '-' + theme + '.png' });
       }
       if (width <= 768) await page.keyboard.press('Escape');
       if (width === 1440) {
@@ -77,7 +79,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
         await expect(rail.getByRole('link', { name: 'Trash', exact: true })).toBeVisible();
         await expect(projects.getByRole('link', { name: 'New project' })).toBeVisible();
         assert.ok(await lists.evaluate(el => el.scrollWidth <= el.clientWidth));
-        await page.screenshot({ path: output + '/mini.png' });
+        if (output) await page.screenshot({ path: output + '/mini.png' });
         await collapse.click();
       }
     }
@@ -166,7 +168,7 @@ export async function sidebarRole({ page, expect, fixture, base, role }) {
   await expect(rail.getByRole('link', { name: /^(People|Import|Settings|Trash)$/, includeHidden: true })).toHaveCount(manages ? 4 : 0);
   await rail.getByRole('region', { name: role === 'owner' ? 'Yours' : 'Shared with you' }).getByRole('link', { name: fixture.project.name }).waitFor();
   await page.getByRole('button', { name: 'Board options', exact: true }).click();
-  for (const name of ['New board', 'Edit columns', 'Archive board']) {
+  for (const name of ['New board', 'Edit columns', 'Archive board', 'Invite people']) {
     await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(manages ? 1 : 0);
   }
   await expect(page.getByRole('menuitem', { name: 'Project overview' })).toBeVisible();

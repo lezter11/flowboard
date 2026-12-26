@@ -54,18 +54,6 @@ try {
   await context.addCookies([{ name: 'flowboard_session', value: fixture.people.owner.session.id,
     domain: '127.0.0.1', path: '/', sameSite: 'Lax', httpOnly: true }]);
   const page = await context.newPage();
-  if (process.argv.includes("--nav")) {
-    const base = "http://127.0.0.1:44932";
-    await sidebarFlow({ page, expect, fixture, base, output });
-    for (const role of ["owner", "manager", "member", "viewer"]) {
-      await context.clearCookies();
-      await context.addCookies([{ name: "flowboard_session", value: fixture.people[role].session.id, domain: "127.0.0.1", path: "/", httpOnly: true }]);
-      const tab = await context.newPage();
-      await sidebarRole({ page: tab, expect, fixture, base, role });
-      await tab.close();
-      console.log(role, "passed");
-    }
-  } else {
   await page.goto(`http://127.0.0.1:44932/board?id=${encodeURIComponent(fixture.board.id)}`, { waitUntil: 'networkidle', timeout: 60_000 });
   await page.getByText('Regression card 01', { exact: true }).first().waitFor({ timeout: 30_000 });
   observations.results.push({ name: 'Owner board with actual session and API', status: 'observed',
@@ -376,7 +364,7 @@ try {
   }
   if (process.env.FLOWBOARD_BROWSER_ROLE_FLOWS === 'true') {
     const base = 'http://127.0.0.1:44932';
-    await sidebarFlow({ page, expect, fixture, base });
+    await sidebarFlow({ page, expect, fixture, base, output });
     observations.results.push({ name: 'Sidebar opens boards, adds a card with N, keeps the project on Inbox, leaves a merged view and lets one-letter keys be turned off', status: 'pass' });
     for (const role of ['owner','manager','member','viewer']) {
       const isolated=await browser.newContext({viewport:{width:1440,height:1000}});
@@ -412,7 +400,6 @@ try {
   await tourFlow({ browser, api, expect, observations });
   await everydayFlow({ browser, api, expect, observations });
   observations.blockedExternalOrigins = [...blockedOrigins];
-  }
   observations.browser = await browser.version();
   observations.runStatus = 'passed';
   console.log(JSON.stringify(observations));
