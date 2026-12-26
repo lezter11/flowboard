@@ -57,6 +57,9 @@ export function Guide({ actor }: { actor: string }) {
   const replaying = useRef(false);
   const current = steps[index];
   const [paused, setPaused] = useState(false);
+  // True after Back or Next, until the page changes. Those may lead to a board step from another page.
+  const stepped = useRef(false);
+  useEffect(() => { stepped.current = false; }, [path]);
 
   function restoreFocus() {
     const replay = replaying.current;
@@ -162,7 +165,13 @@ export function Guide({ actor }: { actor: string }) {
           : current?.target;
         if (id === 'board-management' && path === '/project') {
           if (!document.querySelector('#projectContent[data-tour-ready=true]')) return;
-        } else if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
+        } else if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) {
+          if (stepped.current && board && path !== '/board') {
+            navigating = true;
+            router.push('/board?id=' + encodeURIComponent(board.id));
+          }
+          return;
+        }
         const catalogue: readonly TourStep[] = tours[id];
         const start = catalogue.findIndex(step => step.target === target);
         const resolved = resolveSteps(catalogue.filter(step => setupTarget(id, step.target, !!board, !!projects.length)));
@@ -351,8 +360,8 @@ export function Guide({ actor }: { actor: string }) {
     </div>
     <div className="guide-actions">
       <button onClick={() => finish(current ? 'skipped' : 'dismissed')}>{current ? 'Skip tour' : 'Not now'}</button>
-      {current && <button disabled={!index} onClick={() => setIndex(index - 1)}>Back</button>}
-      <button className="guide-primary" onClick={() => action === 'Finish' ? finish('completed') : setIndex(index + 1)}>
+      {current && <button disabled={!index} onClick={() => { stepped.current = true; setIndex(index - 1); }}>Back</button>}
+      <button className="guide-primary" onClick={() => { if (action === 'Finish') finish('completed'); else { stepped.current = true; setIndex(index + 1); } }}>
         {action}
       </button>
     </div>
