@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { ValidationError } from '@flowboard/contracts';
 import { HttpError } from '../errors.ts';
 import { REQUEST_ID_HEADER } from './correlation.ts';
+import { logRequestFailure } from './failure-log.ts';
 
 const STATUS_TO_DEFAULT_CODE: Record<number, string> = {
   400: 'MALFORMED_REQUEST',
@@ -18,8 +19,17 @@ const STATUS_TO_DEFAULT_CODE: Record<number, string> = {
   504: 'DEADLINE_EXCEEDED',
 };
 
-export const errorHandler: ErrorHandler<{ Variables: { requestId: string } }> = (err, c) => {
+type AppErrorHandler = ErrorHandler<{ Variables: { requestId: string } }>;
+
+export const errorHandler: AppErrorHandler = async (err, c) => {
   const requestId = c.get('requestId') || crypto.randomUUID();
+  const response = await answer(err, c, requestId);
+  // Every 5xx is logged with the same reference the person sees. Expected refusals (4xx) are not.
+  if (response.status >= 500) logRequestFailure(c, err, response.status, requestId);
+  return response;
+};
+
+function answer(err: Parameters<AppErrorHandler>[0], c: Parameters<AppErrorHandler>[1], requestId: string): Response | Promise<Response> {
   c.header(REQUEST_ID_HEADER, requestId);
   c.header('Cache-Control', 'no-store');
 
@@ -179,7 +189,7 @@ export const errorHandler: ErrorHandler<{ Variables: { requestId: string } }> = 
     },
     500,
   );
-};
+}
 
 export const notFoundHandler: NotFoundHandler<{ Variables: { requestId: string } }> = (c) => {
   const requestId = c.get('requestId') || crypto.randomUUID();

@@ -1,0 +1,35 @@
+import type { Context } from 'hono';
+
+/**
+ * One structured line for every request the server failed, so the reference number a person sees can be found again.
+ * Never the error message (drivers put SQL, addresses and values in it), a query string, a body or a person's details.
+ */
+export function logRequestFailure(c: Context, err: unknown, status: number, requestId: string): void {
+  const fields = err && typeof err === 'object' ? err as { name?: unknown; code?: unknown; stack?: unknown } : {};
+  const line = JSON.stringify({
+    level: 'error',
+    event: 'request_failed',
+    requestId,
+    status,
+    method: c.req.method,
+    route: safeRoute(c.req.path),
+    errorClass: typeof fields.name === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(fields.name) ? fields.name : typeof err,
+    ...(typeof fields.code === 'string' && /^[A-Z0-9_]{2,60}$/.test(fields.code) ? { code: fields.code } : {}),
+    at: frames(fields.stack),
+  });
+  try { console.error(line); } catch { /* Logging must never change the answer. */ }
+}
+
+/** Plain words stay. Ids, tokens and anything else a person could have typed become ":x". */
+export function safeRoute(path: string): string {
+  return path.split('/').slice(0, 12).map((part) => (part === '' || part === 'v1' || /^[a-z]+(-[a-z]+){0,4}$/.test(part) && part.length <= 30 ? part : ':x')).join('/');
+}
+
+/** Where it happened. The first stack line repeats the message, so only lines that name a place are kept. */
+function frames(stack: unknown): string[] {
+  if (typeof stack !== 'string') return [];
+  return stack.split('\n').flatMap((text) => {
+    const found = /^\s+at (?:async )?(?:([\w$.<>[\] ]{1,80}) \()?(?:.*[\\/])?([\w.-]{1,80}:\d+:\d+)\)?$/.exec(text);
+    return found ? [`${found[1] ?? 'anonymous'} ${found[2]}`] : [];
+  }).slice(0, 6);
+}

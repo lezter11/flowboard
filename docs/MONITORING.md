@@ -68,7 +68,8 @@ The critical availability window is 60 minutes because a single probe is 1 of 12
 | Cron jobs `purgeExpiredTrash`, `processOutboxLease` | Implemented (`apps/api/src/runtime/worker.ts`) |
 | Availability, 5xx rate, P95 latency, pool exhaustion metrics | **Planned.** No metrics source in the code; no dashboard or alert exists. |
 | Cloudflare notification rules (Worker exception, 5xx anomaly) | **Planned.** Not configured. |
-| External uptime probe | **Planned.** Not configured. |
+| External uptime probe | **In the code** (`.github/workflows/uptime.yml`), every 30 minutes. Starts once it is on `main`. GitHub emails whoever last edited the schedule. |
+| Failed requests | **Implemented.** Every 5xx writes one `request_failed` log line with the reference number people see (`apps/api/src/http/middleware/failure-log.ts`). Kept by Cloudflare Workers Logs. |
 
 ---
 
@@ -102,3 +103,20 @@ Before cutting over production traffic, verify the following. Items are unchecke
 - [ ] **Rollback anchors verified**:
   - Pre-cutover Worker version ID and Pages deployment ID recorded in `docs/RELEASE_BETA.md`.
   - Neon backup branch point confirmed active.
+
+---
+
+## 5. Looking up a reference number
+
+1. Ask the person for the reference shown with the error.
+2. In Cloudflare, open **Workers & Pages > flowboard-api > Observability** and search for that reference.
+3. The line says the status, the kind of page (`route`, without ids), the kind of error and the place in the code. It never holds messages, addresses, names or tokens, so ask the person what they were doing.
+
+Logs are kept for a limited time that depends on the Cloudflare plan. Check the current limit there.
+
+## 6. The site-down check
+
+- It asks `/signin` (website) and `/health/ready` (API and database) three times before it fails.
+- GitHub sends the email only if **Settings > Notifications > Actions** is on for that account.
+- GitHub can delay scheduled runs, and it pauses them after 60 days without activity in a public repository. For faster alerts, add a free external monitor on `https://flowboard-app.pages.dev/health/ready`.
+- Each run counts as one minute. That is free for a public repository. If the repository becomes private it would use about 1,440 of the monthly minutes, so change it to every few hours or use an external monitor instead.

@@ -9,6 +9,9 @@
   "compatibility_date": "2026-10-19",
   "compatibility_flags": ["nodejs_compat"],
   "dev": { "ip": "127.0.0.1", "port": 8787 },
+  // Keep the app's own log lines so a reported reference number can be looked up. Request-by-request logs stay off:
+  // they would store every address people open.
+  "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false } },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
@@ -48,6 +51,7 @@
       "name": "flowboard-api-uat",
       "workers_dev": false,
       "preview_urls": false,
+      "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false } },
       // The UAT database is in Sydney. Running the Worker beside it avoids a Singapore to Sydney trip per query.
       "placement": { "region": "aws:ap-southeast-2" },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "b1ed622add1d41b5a8575c6d03cc7bba" }],
