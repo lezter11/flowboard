@@ -121,6 +121,8 @@ export const tours = {
     {
       target: 'create-board',
       title: 'Make another board',
+      fallback: 'navigation',
+      fallbackBody: 'Open the menu and choose New board to give your project another set of columns.',
       body: 'Choose New board to give a separate part of your project its own columns and cards.',
       manageOnly: true,
     },
