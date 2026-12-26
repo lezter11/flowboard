@@ -128,12 +128,15 @@ html[data-theme="dark"] .nav-dot::before { background: var(--tone); }
   align-content: start;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 2px;
+  padding: 4px;
 }
 .rail-projects .nav-label { padding: 6px 10px 3px; text-transform: none; letter-spacing: normal; }
 .rail-projects [aria-current="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
-.rail-projects .nav-text { min-width: 0; }
+.rail-projects ul { padding: 0; margin: 0; list-style: none; }
+.project-hint { margin: 0; padding: 4px 10px; font-size: 12.5px; color: var(--muted); white-space: normal; }
+html[data-theme="dark"] .rail-projects [aria-current="true"] { background: var(--surface-3); }
 @media (min-width: 981px) {
+  html[data-rail="mini"] .project-hint,
   html[data-rail="mini"] .rail-projects .nav-label,
   html[data-rail="mini"] .rail-projects .icon { display: none; }
   html[data-rail="mini"] .rail-lists { width: 100%; justify-items: center; }

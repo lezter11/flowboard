@@ -18,8 +18,8 @@ const ROWS = '[role="menuitem"]:not([aria-disabled="true"])';
  * returns focus to the button, Tab closes. The highlight glides between rows. For picking a value use SelectMenu instead.
  * `children` is the button's content, `header` sits above the items and is not part of the menu.
  */
-export function MenuButton({ tour, label, menuLabel = label, items, className, triggerRef, header, extra, align = 'end', prefer = 'below', children }: {
-  tour?: string; label: string; menuLabel?: string; items: MenuItem[]; className?: string; triggerRef?: Ref<HTMLButtonElement>; header?: ReactNode; extra?: ReactNode;
+export function MenuButton({ tour, tooltip, label, menuLabel = label, items, className, triggerRef, header, extra, align = 'end', prefer = 'below', children }: {
+  tour?: string; tooltip?: string; label: string; menuLabel?: string; items: MenuItem[]; className?: string; triggerRef?: Ref<HTMLButtonElement>; header?: ReactNode; extra?: ReactNode;
   align?: 'start' | 'end'; prefer?: 'above' | 'below'; children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -62,7 +62,7 @@ export function MenuButton({ tour, label, menuLabel = label, items, className, t
   return (
     <>
       <button
-        data-tour={tour} className={className} type="button"
+        data-tour={tour} data-tooltip={tooltip} className={className} type="button"
         ref={(node) => { button.current = node; if (typeof triggerRef === 'function') triggerRef(node); else if (triggerRef) (triggerRef as { current: HTMLButtonElement | null }).current = node; }}
         aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => (open ? close(true) : show())}
@@ -93,7 +93,7 @@ export function MenuButton({ tour, label, menuLabel = label, items, className, t
   );
 }
 
-/** The overflow ("...") menu. The button is 44 px square on touch screens (.action-menu-trigger). */
+/** Keep the card action label visible on touch screens. */
 export function ActionMenu({ label, items, triggerRef, extra }: { label: string; items: MenuItem[]; triggerRef?: Ref<HTMLButtonElement>; extra?: ReactNode }) {
-  return <MenuButton label={label} items={items} triggerRef={triggerRef} extra={extra} className="btn sm card-options"><Icon name="more" />Actions<Icon name="chevron-down" /></MenuButton>;
+  return <MenuButton label={label} items={items} triggerRef={triggerRef} extra={extra} className="btn sm card-options" tooltip={label}><Icon name="more" />Actions<Icon name="chevron-down" /></MenuButton>;
 }

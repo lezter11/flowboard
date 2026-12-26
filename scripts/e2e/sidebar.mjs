@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /** Sidebar: boards under the project, New card and its N key, the last project kept on Inbox, and Manage only for people who manage that project. */
-export async function sidebarFlow({ page, expect, fixture, base }) {
+export async function sidebarFlow({ page, expect, fixture, base, output }) {
   const rail = page.locator('#rail');
   const title = page.locator('#boardTitle');
   const quickAdd = page.getByRole('textbox', { name: /^New card title in / });
@@ -13,6 +13,79 @@ export async function sidebarFlow({ page, expect, fixture, base }) {
   await expect(projects.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/projects');
   const options = page.getByRole('button', { name: 'Board options', exact: true });
   await expect(options).toBeVisible();
+  if (output) {
+    const session = '**/api/v1/session';
+    await page.route(session, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const [project] = body.data.accessibleProjects;
+      for (let i = 0; i < 8; i++) {
+        body.data.accessibleProjects.push({ ...project, id: crypto.randomUUID(), name: 'Alpha ' + i,
+          isOwned: i !== 7, role: i === 7 ? 'viewer' : 'owner' });
+      }
+      await route.fulfill({ response, json: body });
+    });
+    const boardList = '**/api/v1/projects/' + fixture.project.id + '/boards';
+    await page.route(boardList, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (let i = 0; i < 20; i++) {
+        body.data.push({ ...body.data[0], id: crypto.randomUUID(), name: 'Extra board ' + i });
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(projects.locator('.rail-projects li')).toHaveCount(6);
+    await expect(projects.getByRole('region', { name: 'Shared with you' }).getByRole('link', { name: 'Alpha 7' })).toBeVisible();
+    await expect(projects.getByRole('region', { name: 'Yours' }).getByRole('link', { name: fixture.project.name })).toHaveAttribute('aria-current', 'true');
+    const collapse = rail.getByRole('button', { name: 'Collapse sidebar to icons' });
+    for (const width of [1440, 1024, 390, 320, 421]) {
+      await page.setViewportSize({ width, height: width > 768 ? 800 : 740 });
+      if (width <= 768) {
+        await expect(options).toBeInViewport();
+        await page.getByRole('button', { name: 'Regression card 01', exact: true }).first().click();
+        const actions = page.getByRole('button', { name: 'More card actions', exact: true });
+        await expect(actions).toBeInViewport();
+        const box = await actions.boundingBox();
+        assert.ok(box.height >= 44 && box.width >= 44);
+        await page.getByRole('button', { name: 'Close card details' }).click();
+        await expect(options).toBeInViewport();
+        const size = await options.boundingBox();
+        assert.ok(size.height >= 44 && size.width >= 44);
+        await expect(options).toHaveAttribute('data-tooltip', 'Board options');
+        await page.getByRole('button', { name: 'Show navigation', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'Main navigation' })).toBeVisible();
+      }
+      await expect(board(fixture.board.name)).toBeVisible();
+      const lists = rail.locator('.rail-lists');
+      assert.ok(await lists.evaluate(el => el.scrollHeight > el.clientHeight));
+      await board('Extra board 19').scrollIntoViewIfNeeded();
+      await expect(board('Extra board 19')).toBeInViewport();
+      assert.ok(await lists.evaluate(el => el.scrollTop > 0));
+      await expect(rail.getByRole('button', { name: 'Manage', exact: true })).toBeInViewport();
+      await expect(rail.locator('.rail-user')).toBeInViewport();
+      await lists.evaluate(el => el.scrollTop = 0);
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
+        await page.screenshot({ path: output + '/' + width + '-' + theme + '.png' });
+      }
+      if (width <= 768) await page.keyboard.press('Escape');
+      if (width === 1440) {
+        await collapse.click();
+        await expect(collapse).toHaveAttribute('aria-pressed', 'true');
+        await expect(board(fixture.board.name)).toBeVisible();
+        await expect(rail.getByRole('link', { name: 'Trash', exact: true })).toBeVisible();
+        await expect(projects.getByRole('link', { name: 'New project' })).toBeVisible();
+        assert.ok(await lists.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await page.screenshot({ path: output + '/mini.png' });
+        await collapse.click();
+      }
+    }
+    await page.unroute(session);
+    await page.unroute(boardList);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.reload({ waitUntil: 'networkidle' });
+  }
   await options.press('Enter');
   await expect(page.getByRole('menuitem', { name: 'Edit columns' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -91,6 +164,13 @@ export async function sidebarRole({ page, expect, fixture, base, role }) {
   await expect(rail.getByRole('button', { name: 'New board', exact: true })).toHaveCount(manages ? 1 : 0);
   await expect(rail.getByRole('button', { name: 'New card', exact: true })).toHaveCount(role === 'viewer' ? 0 : 1);
   await expect(rail.getByRole('link', { name: /^(People|Import|Settings|Trash)$/, includeHidden: true })).toHaveCount(manages ? 4 : 0);
+  await rail.getByRole('region', { name: role === 'owner' ? 'Yours' : 'Shared with you' }).getByRole('link', { name: fixture.project.name }).waitFor();
+  await page.getByRole('button', { name: 'Board options', exact: true }).click();
+  for (const name of ['New board', 'Edit columns', 'Archive board']) {
+    await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(manages ? 1 : 0);
+  }
+  await expect(page.getByRole('menuitem', { name: 'Project overview' })).toBeVisible();
+  await page.keyboard.press('Escape');
   // Only the owner was given the second board, apart from people who can see every board.
   if (!manages) await expect(rail.getByRole('link', { name: fixture.hiddenBoard.name, exact: true })).toHaveCount(0);
   await page.locator('#boardTitle').focus();

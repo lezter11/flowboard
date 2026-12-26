@@ -1,19 +1,23 @@
-# Navigation only · 27 December 2026
+# Navigation review · 27 December 2026
 
 ## Actions
 
-The sidebar uses direct project links grouped by ownership, with up to six rows, All projects and a creation shortcut. The current open project and both groups get priority. The board list shows every available board and scrolls with projects above Manage. The selected project has a check and an outlined avatar. Board options and card Actions use the existing menu controls. Existing links, tour targets and role checks remain in use. Updated DESIGN.md, PROGRESS.md and the engineering checklist.
+The checkout already contained the direct project and board links, six-project selection logic, role-aware menu and design updates. Retained those changes and the existing navigation guards. No walkthrough, database or API changes.
+
+- Findings 1–2. Card Actions now has spacing, a single line and a minimum 44 by 44 touch target. The only ActionMenu caller is the card drawer. Its accessible name includes Actions. Board options uses the general overflow icon, chevron and tooltip with its desktop label and mobile touch target.
+- Findings 3 and 6–9. The empty hint wraps and hides in icon mode. The scrolling area has four pixels for a three-pixel focus ring. Project links use one truncation-aware tooltip. Named sections contain lists. The selected project uses the same dark surface as other selected rows.
+- Findings 4–5. Added a --nav path to scripts/e2e/diagnostic.mjs to run sidebarFlow and four sidebarRole cases independently of drag. Extended sidebar.mjs with synthetic long project and board lists, ownership, scrolling, account and management reachability, mini mode, phone drawer, menu permissions and target measurements. The screenshot loop covers both themes and five widths. These cases are written but unverified.
 
 ## Why and options
 
-A project link goes to its overview in one click. The old popup saved vertical space but added a step. Reserving a row for a shared project keeps it reachable even when six owned projects sort first. Long lists need scrolling. Reusing the board menu keeps permission decisions in one place.
+Using the existing menu keeps the same role decisions for a board owner and a viewer. A second mobile menu would need separate permission checks. The compact phone icon saves title space but needs a tooltip. The long-list test adds rows to local responses only, so it checks layout without creating projects. Separate role sessions exercise the real synthetic API.
 
 ## Evidence and limits
 
-477 web tests passed, including 13 focused tests. Independent review scored 8/10 provisionally before the collapsed selection adjustment. The normal web typecheck reported six TS2882 CSS import errors. With side-effect import checks disabled the remaining typecheck passed. Added browser assertions to scripts/e2e/sidebar.mjs and updated the board trigger in diagnostic.mjs.
+477 web tests passed, zero failures. Web typecheck passed. Both edited browser scripts passed Node syntax checks. The initial local server returned 404 with watcher exhaustion. Polling resolved startup. Under the required lock Chrome aborted with SIGABRT and Chromium headless shell with SIGTRAP before a page opened. Local failure records are artifacts/nav2/results.json and artifacts/nav3/results.json. No screenshots were produced or inspected. Visual, keyboard, phone, role and draft acceptance remain open.
 
-The first local Next attempt returned 404 on /signin with EMFILE watcher errors. WATCHPACK_POLLING=1000 resolved startup. The synthetic server used disposable loopback PostgreSQL. Chrome and Chromium headless shell aborted before opening a page. macOS denied bootstrap_check_in for Chromium's MachPortRendezvousServer (1100). No screenshots were produced or reviewed. No browser, screen reader, keyboard, mobile layout, draft guard or role acceptance claim. No hosted checks. A read-only git status command was issued before reading the no-git instruction.
+Root tests.md records an earlier full browser failure in filtered drag before navigation. The focused entry isolates it. The drag behavior remains unresolved. The earlier 142 checks and API shards (439, 477, 1184) are prior evidence only. No hosted acceptance.
 
 ## Next
 
-Run the synthetic browser suite under the required lock in a browser-capable session. Inspect both themes at 1440, 1024 and 390, check 320 and 421, mini rail, long lists, reduced motion, roles and draft navigation. Keep visual acceptance open.
+Run the locked diagnostic with --nav in a browser-capable session and inspect the resulting screenshots before visual approval. Recheck the full browser suite separately.

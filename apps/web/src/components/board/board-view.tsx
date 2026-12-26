@@ -584,7 +584,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
             )}
             <MenuButton
               className="btn sm board-options"
-              label="Board options"
+              label="Board options" tooltip="Board options"
               triggerRef={shell.fullscreenRef}
               items={[
                 ...(can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'New board', icon: 'plus', onSelect: () => setNewBoardOpen(true) }] : []),
@@ -596,7 +596,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 { kind: 'button' as const, label: shell.fullscreen ? 'Exit fullscreen' : 'Fullscreen', icon: shell.fullscreen ? 'minimize' : 'maximize', onSelect: () => shell.toggleFullscreen() },
               ]}
             >
-              <Icon name="columns" /><span className="action-label">Board options</span><Icon name="chevron-down" />
+              <Icon name="more" /><span className="action-label">Board options</span><Icon name="chevron-down" />
             </MenuButton>
           </div>
         </div>

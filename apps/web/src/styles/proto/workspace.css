@@ -127,8 +127,9 @@
 .invite-past { margin-top: 10px; } .invite-past summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 @media (max-width: 640px) { .invite-form { grid-template-columns: minmax(0, 1fr); } .invite-form .btn { margin-top: 0; } }
 
-.board-app .board-actions .board-options { gap: 6px; white-space: nowrap; }
+.btn.sm.card-options, .board-app .board-actions .board-options { gap: 6px; white-space: nowrap; }
 @media (max-width: 768px), (pointer: coarse) {
+  .btn.sm.card-options { min-width: 44px; min-height: 44px; }
   .board-app .board-actions .board-options { min-width: 44px; min-height: 44px; padding: 6px; gap: 2px; }
   .board-options .icon:last-child { width: 12px; }
 }

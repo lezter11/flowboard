@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import Link from 'next/link';
 import type { SessionProjectSummary } from '@flowboard/contracts';
 import { Icon } from '@/components/ui/icon';
@@ -8,26 +9,29 @@ export function ProjectSwitcher({ projects, current, onNavigate }: {
   current: SessionProjectSummary | null;
   onNavigate: () => void;
 }) {
+  const id = useId();
   const { yours, shared } = sidebarProjects(projects, current?.id);
 
   return (
     <>
       {([['Yours', yours], ['Shared with you', shared]] as const).map(([title, rows]) => {
         if (!rows.length) return null;
-        return <div key={title} className="rail-projects">
-          <h3 className="nav-label">{title}</h3>
-          {rows.map(item => (
-            <Link key={item.id} className="nav-item" aria-current={current?.id === item.id ? 'true' : undefined}
+        const heading = id + (title === 'Yours' ? '-owned' : '-shared');
+        return <section aria-labelledby={heading} key={title} className="rail-projects">
+          <h3 id={heading} className="nav-label">{title}</h3>
+          <ul>{rows.map(item => (
+            <li key={item.id}>
+            <Link className="nav-item" aria-current={current?.id === item.id ? 'true' : undefined}
               href={`/project?id=${encodeURIComponent(item.id)}`} onClick={onNavigate}
-              data-tooltip={item.name} data-tip-side="right" title={item.name}>
+              data-tooltip={item.name} data-tip-side="right" data-tip-when="cut">
               <span className="workspace-avatar" aria-hidden="true">{item.name.slice(0, 2).toUpperCase()}</span>
               <span className="nav-text">{item.name}</span>
               {current?.id === item.id && <Icon name="check" />}
-            </Link>
-          ))}
-        </div>;
+            </Link></li>
+          ))}</ul>
+        </section>;
       })}
-      {!yours.length && !shared.length && <p className="nav-text">Open All projects to find or create a project.</p>}
+      {!yours.length && !shared.length && <p className="project-hint">Open All projects to find or create a project.</p>}
       <Link className="nav-item" href="/projects" onClick={onNavigate} data-tooltip="All projects" data-tip-side="right" data-tip-when="cut">
         <Icon name="folder" /><span className="nav-text">All projects</span>
       </Link>
