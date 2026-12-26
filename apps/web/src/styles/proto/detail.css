@@ -353,6 +353,8 @@ select.control { appearance: none; padding-right: 26px; cursor: pointer; backgro
   animation: dialogIn 0.2s var(--ease) both;
   overflow: hidden;
 }
+.dialog-layer { grid-template-columns: minmax(0, 1fr); }
+.dialog > form { display: flex; flex-direction: column; min-height: 0; }
 .dialog.wide { width: min(520px, 100%); }
 .dialog-head { display: flex; align-items: flex-start; gap: 10px; padding: 17px 18px 0; }
 .dialog-head-copy { min-width: 0; flex: 1; }
@@ -361,9 +363,9 @@ select.control { appearance: none; padding-right: 26px; cursor: pointer; backgro
 .dialog-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); margin: -3px -4px 0 0; }
 .dialog-close:hover { background: var(--surface-3); color: var(--ink); }
 .dialog-body { padding: 15px 18px 4px; overflow-y: auto; }
-.dialog-foot { display: flex; align-items: center; gap: 7px; padding: 13px 18px 16px; }
+.dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; padding: 13px 18px 16px; }
 .dialog-foot .spacer { flex: 1; }
-.dialog-foot .btn { min-height: 34px; font-size: 13px; }
+.dialog-foot .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 34px; font-size: 13px; }
 .dialog-note {
   display: flex; align-items: flex-start; gap: 7px;
   margin: 0 18px 2px; padding: 8px 10px; border-radius: 7px;

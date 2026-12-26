@@ -6,8 +6,8 @@ import type { GuideId } from '@flowboard/contracts';
 import { useActiveProject } from '@/lib/active-project';
 import { api } from '@/lib/api';
 import { useRouter } from '@/lib/guarded-router';
-import { hasUnsaved } from '@/lib/unsaved';
-import { allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
+import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
+import { guideAction, allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
 import { tours, type TourStep } from '@/lib/tours';
 import { useShell } from './shell-context';
 import './guide.css';
@@ -188,8 +188,17 @@ export function Guide({ actor }: { actor: string }) {
         card.style.top = point.top + 'px';
       }
     }
+    // React portals and draft edits can appear without a scroll or resize.
+    const unsubscribe = subscribeUnsaved(position);
+    const dialogs = new MutationObserver(() => {
+      if (blocked()) position();
+    });
+    dialogs.observe(document.body, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ['aria-modal', 'open', 'role', 'hidden', 'data-state'],
+    });
     position();
-    if (current && !blocked()) card.focus({preventScroll:true});
+    if (current && !retired && !blocked()) card.focus({preventScroll:true});
     const observer = new ResizeObserver(position);
     observer.observe(card);
     if (target) observer.observe(target);
@@ -205,6 +214,8 @@ export function Guide({ actor }: { actor: string }) {
     window.addEventListener('keydown', escape, true);
     return () => {
       target?.removeAttribute('data-guided');
+      unsubscribe();
+      dialogs.disconnect();
       observer.disconnect();
       clearInterval(timer);
       window.removeEventListener('scroll', position, true);
@@ -214,7 +225,7 @@ export function Guide({ actor }: { actor: string }) {
   }, [active, current, index, steps.length]);
 
   if (!active || (index >= 0 && !current)) return null;
-  const last = index === steps.length - 1;
+  const action = guideAction(index, steps.length);
   return <aside data-guide="" role="region" ref={panel} tabIndex={-1}
     aria-labelledby="guide-title" aria-describedby="guide-copy"
     onKeyDown={event => { if (['n','N','/'].includes(event.key)) event.stopPropagation(); }}>
@@ -226,8 +237,8 @@ export function Guide({ actor }: { actor: string }) {
     <div className="guide-actions">
       <button onClick={() => finish(current ? 'skipped' : 'dismissed')}>{current ? 'Skip tour' : 'Not now'}</button>
       {current && <button disabled={!index} onClick={() => setIndex(index - 1)}>Back</button>}
-      <button className="guide-primary" onClick={() => last ? finish('completed') : setIndex(index + 1)}>
-        {current ? last ? 'Finish' : 'Next' : 'Start'}
+      <button className="guide-primary" onClick={() => action === 'Finish' ? finish('completed') : setIndex(index + 1)}>
+        {action}
       </button>
     </div>
   </aside>;

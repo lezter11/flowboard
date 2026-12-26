@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { tours, type TourStep } from '../src/lib/tours.ts';
-import { allowedStep, chooseGuide, placeGuide, remember, remembered } from '../src/lib/guide-state.ts';
+import { guideAction, allowedStep, chooseGuide, placeGuide, remember, remembered } from '../src/lib/guide-state.ts';
 
 test('only the server-selected unseen guide is offered, including before migration', () => {
   const data = { available:false, eligible:'welcome', seen:[] } as const;
@@ -59,4 +59,11 @@ test('each release has a tour and every short step points at a real source attri
       assert.ok(step.body.length <= 150 && (step.fallbackBody?.length ?? 0) <= 150,step.body);
     }
   }
+});
+
+test('starting an offer with no resolved targets cannot complete the tour', () => {
+  assert.equal(guideAction(-1, 0), 'Start');
+  assert.equal(guideAction(0, 1), 'Finish');
+  assert.equal(guideAction(0, 2), 'Next');
+  assert.equal(guideAction(1, 2), 'Finish');
 });

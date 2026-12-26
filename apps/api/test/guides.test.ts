@@ -15,7 +15,7 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   };
   const put = async (actor = 'owner') => {
     const response = await f.request('PUT', path + '/welcome', actor, { outcome: 'completed' });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, response.ok ? undefined : await response.text());
     return guideReceiptResponseSchema.parse(await response.json()).data.available;
   };
   await f.pool.query("UPDATE users SET created_at='2026-12-25 23:59:59+00' WHERE id=$1", [f.actors.owner!.user.id]);
@@ -43,8 +43,27 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   });
   assert.equal(denied.status, 403);
   assert.deepEqual((await get()).seen, []);
-  assert.deepEqual(await Promise.all(Array.from({ length: 3 }, () => put())), Array(3).fill(true));
-  assert.deepEqual((await get()).seen, ['welcome']);
+  // Reproduce a refused PostgreSQL connection without stopping a shared server.
+  const unavailable = t.mock.method(f.pool, 'query', () => {
+    throw Object.assign(new Error('database system is in recovery mode'), { code: '57P03' });
+  });
+  try {
+    const refused = await f.request('PUT', path + '/welcome', 'owner', { outcome: 'completed' });
+    assert.equal(refused.status, 503);
+    assert.equal(refused.headers.get('Retry-After'), '1');
+    const payload = await refused.json();
+    assert.equal(payload.error.code, 'SERVICE_UNAVAILABLE');
+    assert.doesNotMatch(JSON.stringify(payload), /57P03|recovery mode/);
+  } finally {
+    unavailable.mock.restore();
+  }
+  assert.deepEqual((await get()).seen, []);
+  for (let round = 0; round < 100; round++) {
+    await f.pool.query('DELETE FROM user_guides WHERE user_id=$1', [f.actors.owner!.user.id]);
+    const results = await Promise.all(Array.from({ length: 8 }, () => put()));
+    assert.deepEqual(results, Array(8).fill(true));
+    assert.deepEqual((await get()).seen, ['welcome']);
+  }
   assert.deepEqual((await get('viewer')).seen, []);
   assert.equal((await f.request('PUT', path + '/welcome', 'viewer', { outcome: 'skipped' })).status, 200);
   assert.equal((await f.request('PUT', path + '/welcome', 'owner', { outcome: 'dismissed' })).status, 200);

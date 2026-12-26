@@ -44,3 +44,8 @@ export function placeGuide(width: number, height: number, box: {width:number; he
   if (target.left >= box.width + 26) return { top, left: target.left - box.width - 14 };
   return null;
 }
+
+export function guideAction(index: number, count: number) {
+  if (index < 0) return 'Start';
+  return index === count - 1 ? 'Finish' : 'Next';
+}

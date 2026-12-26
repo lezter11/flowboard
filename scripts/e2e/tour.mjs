@@ -12,6 +12,7 @@ async function workSnapshot(pool) {
 export async function tourFlow({ browser, api, expect, observations }) {
   const { pool, people, board } = await api.fixture({ guidesSeen: false });
   await pool.query("UPDATE users SET created_at='2025-01-01' WHERE id=$1", [people.owner.user.id]);
+  await pool.query("UPDATE users SET created_at='2026-12-27' WHERE id IN ($1,$2)", [people.outsider.user.id, people.viewer.user.id]);
   const before = await workSnapshot(pool);
   const base = 'http://127.0.0.1:44932';
   async function visit(role, path, width, expectedOutcome, run) {
@@ -23,7 +24,39 @@ export async function tourFlow({ browser, api, expect, observations }) {
       const page = await context.newPage();
       const guide = page.locator('[data-guide]');
       const press = name => guide.getByRole('button', { name, exact: true }).click();
-      await page.goto(base + path, { waitUntil: 'networkidle', timeout: 60_000 });
+      if (role === 'outsider') {
+        // Hold eligibility until a real draft exists, then verify the offer waits for discard.
+        const release = Promise.withResolvers();
+        await page.route('**/api/v1/me/guides', async route => {
+          await release.promise;
+          await route.continue();
+        });
+        await page.goto(base + path, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await page.setViewportSize({ width: 421, height: 844 });
+        await page.getByRole('button', { name: 'Create your first project' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Project name').fill('Keep this draft');
+        for (const width of [421, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          const buttons = dialog.locator('.dialog-foot button');
+          await expect(buttons).toHaveCount(3);
+          for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 });
+          await expect(guide).toHaveCount(0);
+        }
+        const loaded = page.waitForResponse(response => response.url().endsWith('/me/guides'));
+        release.resolve();
+        assert.ok((await loaded).ok());
+        await page.waitForLoadState('networkidle');
+        await expect(guide).toHaveCount(0);
+        await dialog.getByRole('button', { name: 'Close and keep draft' }).click();
+        await expect(dialog).toHaveCount(0);
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'welcome' })));
+        await expect(guide).toHaveCount(0);
+        await page.getByRole('button', { name: 'Create your first project' }).click();
+        await expect(dialog.getByLabel('Project name')).toHaveValue('Keep this draft');
+        await dialog.getByRole('button', { name: 'Discard draft' }).click();
+        await page.setViewportSize({ width, height: 844 });
+      } else await page.goto(base + path, { waitUntil: 'networkidle', timeout: 60_000 });
       await expect(guide).toContainText('Want a quick look around?', { timeout: 15_000 });
       await press('Start');
       await expect(guide).toBeFocused();
@@ -48,6 +81,8 @@ export async function tourFlow({ browser, api, expect, observations }) {
   await visit('outsider', '/projects', 1280, 'skipped', async (page, guide, press) => {
     await expect(guide).toContainText('Your first project');
     await press('Skip tour');
+    await expect(guide).toHaveCount(0);
+
   });
 
   await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
