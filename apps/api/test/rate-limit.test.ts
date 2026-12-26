@@ -149,7 +149,7 @@ test('window: the invitation route counts in the invite bucket with its 60-secon
 
 test('window: when the counter throws, the request fails closed with 503 and the route is not reached', async () => {
   const logged: string[] = [];
-  const original = console.error;
+  const original = console.error; let requestId = '';
   console.error = (line: string) => logged.push(line);
   try {
     const app = createApp(async () => {}, {
@@ -159,13 +159,16 @@ test('window: when the counter throws, the request fails closed with 503 and the
     const res = await app.request('/api/v1/auth/google', { headers: CLIENT, redirect: 'manual' });
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('retry-after'), '1');
-    const body = (await res.json()) as { error: { code: string } };
+    const body = (await res.json()) as { error: { code: string; requestId: string } };
+    requestId = body.error.requestId;
     assert.equal(body.error.code, 'SERVICE_UNAVAILABLE');
   } finally {
     console.error = original;
   }
   assert.deepEqual(logged.map((line) => JSON.parse(line)), [
     { level: 'error', event: 'rate_limit_store_error', bucket: 'auth', errorClass: 'Error' },
+    // The line support looks for: it carries the reference the person sees.
+    { level: 'error', event: 'request_failed', requestId, status: 503, method: 'GET', route: '/api/v1/auth/google', errorClass: 'answered', at: [] },
   ]);
   assert.ok(!logged.join('').includes('203.0.113.7'));
 });
