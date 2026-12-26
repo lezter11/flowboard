@@ -117,7 +117,13 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await drawer.getByRole('link', { name: board.name, exact: true }).click();
     await expect(drawer).toHaveCount(0);
     await expect(guide).toContainText('Your boards');
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await expect(page.locator('[data-guided][data-tour="boards"]')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('[data-guided][data-tour="navigation"]')).toBeVisible();
+    await expect(guide).toContainText('Your boards');
     await page.setViewportSize({ width: 320, height: 640 });
+    await expect(guide).toContainText('Your boards');
     for (let i = 0; i < 7; i++) {
       await expect(guide).toBeInViewport({ ratio: 1 });
       await expect(guide).not.toContainText(/Add work|Move a card/);
@@ -144,9 +150,56 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await page.keyboard.press('n');
     await page.keyboard.press('/');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await press('Next');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(guide).toContainText('Add work');
+      const button = page.locator(width === 390
+        ? '#addCardBtn[data-guided][data-tour="new-card"]'
+        : '#rail [data-guided][data-tour="new-card"]');
+      await expect(button).toBeVisible();
+      if (width === 1440) {
+        const control = page.locator('#rail [data-tour="new-card"]');
+        await control.evaluate(node => node.style.translate = '0 -200vh');
+        await expect(button).toHaveCount(0);
+        await page.waitForTimeout(500);
+        await expect(guide).toContainText('Add work');
+        await expect(guide).toBeInViewport({ ratio: 1 });
+        await control.evaluate(node => node.style.removeProperty('translate'));
+        await expect(button).toBeVisible();
+        await control.evaluate(node => node.style.visibility = 'hidden');
+        await expect(guide).toBeHidden();
+        await page.keyboard.press('Escape');
+        await control.evaluate(node => node.style.removeProperty('visibility'));
+        await expect(guide).toBeVisible();
+        await expect(guide).toContainText('Add work');
+      }
+      await button.click();
+      const title = page.locator('[data-tour-block] textarea');
+      await expect(guide).toHaveCount(0);
+      await title.click();
+      await page.keyboard.type('a');
+      await page.keyboard.press('Backspace');
+      await expect(title).toHaveValue('');
+      await expect(title).toBeFocused();
+      await page.keyboard.type('hello');
+      await expect(title).toHaveValue('hello');
+      await title.fill('');
+      await page.keyboard.press('Escape');
+      await expect(title).toHaveCount(0);
+      await expect(guide).toContainText('Add work');
+      const receipt = await pool.query("SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id]);
+      assert.equal(receipt.rowCount, 0);
+    }
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await press('Back');
     await page.keyboard.press('Escape');
     await expect(guide).toHaveCount(0);
     await expect(account).toBeFocused();
+    const welcome = async () => (await pool.query("SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id])).rows[0]?.outcome;
+    await expect.poll(welcome).toBe('skipped');
+    // Forget that receipt, so the checks below prove what the second run saves by itself.
+    await pool.query("DELETE FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id]);
     await account.click();
     await page.getByRole('menuitem', { name: 'Take the tour' }).click();
     await expect(guide).toContainText('Your boards');
@@ -160,10 +213,35 @@ export async function tourFlow({ browser, api, expect, observations }) {
       await expect(surface).toHaveCount(0);
       await expect(control).toBeVisible();
     }
+    await press('Next');
+    await press('Next');
+    await expect(guide).toContainText('Inside a card');
+    const field = page.locator('#searchInput');
+    await field.click();
+    await page.keyboard.type('zzz qqq');
+    await expect(page.locator('[data-tour="card"]:visible')).toHaveCount(0);
+    await page.keyboard.type('ABC');
+    await expect(field).toHaveValue('zzz qqqABC');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    expect((await pool.query("SELECT 1 FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id])).rowCount).toBe(0);
+    await field.fill('');
+    await expect(page.locator('[data-tour="card"]:visible').first()).toBeVisible();
+    await field.blur();
+    await expect(guide).toContainText('Inside a card');
     await exercise('card', page.getByRole('dialog', { name: /^Card details/ }));
     for (let i = 0; i < 7 && !(await guide.getByText('Move a card', { exact: true }).isVisible()); i++) {
       await press('Next');
     }
+    await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
+    // Scrolling the highlighted card away must keep the step and must not pull the board back.
+    const move = await page.locator('[data-tour="move"][data-guided]').elementHandle();
+    await move.evaluate(node => { node.closest('.card').style.translate = '0 -200vh'; });
+    await expect(page.locator('[data-tour="move"][data-guided]')).toHaveCount(0);
+    await page.waitForTimeout(900);
+    await expect(guide).toContainText('Move a card');
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await move.evaluate(node => node.closest('.card').style.removeProperty('translate'));
     await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
     await exercise('filter', page.locator('.filter-panel'));
     await press('Next');
@@ -189,6 +267,21 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(guide).toContainText('Plan by date');
     await expect(guide).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/settings?tab=releases', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Show me: Board management' }).click();
+    await expect(guide).toContainText('1 of 3');
+    await page.locator('[data-guided][data-tour="navigation"]').click();
+    await page.getByRole('dialog', { name: 'Main navigation' }).getByRole('link', { name: 'Overview', exact: true }).click();
+    await expect(page).toHaveURL(/\/project\?/);
+    await expect(guide).toContainText('1 of 3');
+    await press('Next');
+    await expect(guide).toContainText('Your boards');
+    await press('Next');
+    await expect(guide).toContainText('Make another board');
+    await expect(page.locator('[data-guided][data-tour="create-board"]')).toBeVisible();
+    await press('Skip tour');
   });
 
   assert.deepEqual(await workSnapshot(pool), before);
@@ -202,7 +295,15 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(guide).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(project).toBeVisible();
-    await project.click();
+    await press('Next');
+    await expect(guide).toContainText('Search everywhere');
+    const create = page.locator('[data-tour="create-project"]:visible').first();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(guide).toContainText('Search everywhere');
+      await create.click({ trial: true, timeout: 3000 });
+    }
+    await create.click();
     await dialog.getByLabel('Project name').fill('Guided project');
     await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
     await page.locator('[data-guided][data-tour="create-board"]').click();

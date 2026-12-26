@@ -79,7 +79,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const tone = projectTone(p.id);
 
   return (
-    <section id="projectContent" aria-labelledby="projectTitle">
+    <section id="projectContent" data-tour-ready={!boardsQuery.isPending} aria-labelledby="projectTitle">
       <div className="project-overview-heading">
         <div className="project-overview-identity">
           <div className={`project-root-node tone-${tone}`} role="img" aria-label="Project"><span aria-hidden="true">{projectMark(p.name)}</span></div>
@@ -122,7 +122,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 </div>
                 <div className="page-actions">
                   {can(role, 'manageBoard') && <div role="group" aria-label="Board status"><button className="btn" type="button" aria-pressed={!includeArchived} onClick={() => setShowArchived(false)}>Active boards</button><button className="btn" type="button" aria-pressed={includeArchived} onClick={() => setShowArchived(true)}>Archived boards</button></div>}
-                  {canCreate && <button data-tour="create-board" className="btn primary" type="button" onClick={() => setCreating(true)}>New board</button>}
+                  {canCreate && <button data-tour-manage={canCreate} data-tour="create-board" className="btn primary" type="button" onClick={() => setCreating(true)}>New board</button>}
                 </div>
               </div>
               <div className="project-boards-panel" aria-live="polite">

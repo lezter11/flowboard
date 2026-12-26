@@ -157,3 +157,62 @@ Fixed both ambiguous creation locators, indefinite pause handling, board detours
 Root and web typechecks passed. Web 464/464, contracts 142/142. Standalone guides initially passed 1/2 with a session fixture returning 503. With NODE_ENV=test and local harness and identity test database URLs, guides passed 2/2. No backend changes or full API rerun. OpenAPI matched 127 operations and 270 schemas, embedded SQL matched 33 migrations. Production web build and browser script syntax passed.
 
 Both locked browser attempts failed before the walkthrough. Watchpack hit EMFILE and /signin returned 404 until startup timed out. Polling compiled sign-in but Chrome exited with SIGABRT on launch. The architect still needs to verify project creation through Finish and reload in a browser and obtain independent backend approval. No hosted checks or deployment.
+
+## Round 12 — findings-11.md and tests-11.md (worktree root)
+
+- T5-M1. QuickAddForm now marks the entire open form with data-tour-block. The guide pauses even with an empty title. Deleting the last letter no longer makes an open form look closed.
+- T5-M2. One typing() check protects preparation, step positioning, focus, focus restoration and Escape. It covers inputs, textareas, selects and editable content outside the guide. When search hides a card the guide waits until focus leaves the field before looking again. This delays instructions while a cursor stays in a field, but keeps typing intact. The quiet offer can stay visible without claiming Escape.
+- T5-M3. The welcome list identifies the outstanding creation step. A change from no project to project or no board to board advances setup even from Search or Inbox. Closing Search alone keeps the same instruction. Later setup hints prefer the bottom of the screen when the highlight fits above them. Unit assertions cover both detours and unchanged setup.
+- T5-L1. The project New board control exposes its existing canCreate decision. Board management can continue in Overview and use the navigation fallback on a narrow board. Other board-specific tours still wait for the board.
+- T5-L2. Before dropping an unavailable target the guide checks for a different visible control for that instruction. It pauses to recalculate the instructions when one exists. A missing trigger with no replacement still retires.
+- T5-L3. scripts/e2e/tour.mjs adds real title clicks, erase and retype, cancel and absent welcome receipt at 1440 and 390, filtering away a card while typing and pressing Escape, Next before project creation after the original cancellation, sidebar resizing and phone Overview through New board. The existing work comparison precedes intentional setup writes.
+
+### Target audit by source inspection
+
+| Target | Following the instruction and how work gets priority |
+|---|---|
+| create-project, create-board | Naming and template dialogs pause via modal detection. Saving changes setup eligibility. |
+| boards, overview, inbox, activity, import, trash | Links navigate to the board, project summary, assignments, recent changes, spreadsheet import or recovery page. Navigation can replace the highlighted link. The guide recalculates disconnected targets. Forms, confirmation dialogs and unsaved edits pause it. Downloads alone open no editor. |
+| navigation | The phone rail becomes a navigation dialog, so the guide hides while a person picks a destination. |
+| new-card | Both board entry points open the inline title and assignee form. The new marker covers its full lifetime including empty text. |
+| card | Details opens a dialog for status, people, checklists, comments, history, previews and duplicate actions. The dialog blocks the guide throughout. |
+| move | Move opens a dialog. Dragging directly uses the board's drag behavior. No drag is triggered by the guide. Direct drag has no dedicated tour blocker and was not exercised. |
+| filter, view | The filter and saved view popovers pause the guide. Typing in a field also protects focus. |
+| layout | Calendar changes the board layout inline. The guide rechecks the highlighted node. The phone View fallback opens a blocking popover. |
+| search | Global Search opens a dialog. The separate board title search uses the typing guard. |
+
+### Local verification
+
+Root and web typechecks passed. Web 464/464, contracts 142/142 and PostgreSQL guides 2/2 passed. OpenAPI matched 127 operations and 270 schemas. All 33 embedded migrations matched. Previous round results in tests-11.md are historical.
+
+Production web build passed. Browser script syntax passed. The first locked run protected prior evidence and stopped. With fresh output the watcher reported EMFILE and /signin returned 404 until the startup deadline. With polling the browser process aborted at launch (SIGABRT). No browser scenario ran here. The phone Overview assertion was added after starting the diagnostic. The architect needs to run the final locked suite, including both title widths, setup, resize, search and Overview. No full API rerun, independent approval, hosted checks, commit, push or deployment.
+
+## Round 13 — findings-12.md and tests-12.md
+
+Round 12 recorded a browser failure with Inside a card at 1 of 4. That is consistent with losing Your boards. The log alone cannot establish the order of resize events.
+
+- The guide now hides during a failed measurement and retries after 350 ms. A valid measurement cancels the retry. This gives the phone menu time to replace the rail before the guide drops a genuinely missing step. The cost is a short delay when a control really disappears. Replacement lookup excludes the old node, including for New card. Effect cleanup cancels pending retries.
+- Board management on Overview waits for project content and a settled boards query before checking permissions. Otherwise a Manager can lose Make another board while the page loads.
+- Focus restoration clears replay state before protecting a typing user's focus. I found no dedicated browser regression for this early return. Add work now asks for a title and priority in the selected column.
+- Browser assertions now check Your boards at 320 px, the owner's absent welcome receipt after search Escape, Inside a card after blur, and New project clickability during Search at 390 and 1440 px. Existing checks cover the resize fallback, hidden trigger retirement and phone Overview.
+
+Fresh local checks passed. Root and web typechecks, web 464/464, contracts 142/142, local PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and browser script syntax.
+
+The locked diagnostic first protected existing evidence, then required explicit test mode. With fresh output, test mode and the synthetic UI database, Chrome aborted at launch with SIGABRT. Zero browser scenarios ran. Architect rerun required for resize, setup, search, Overview, focus and unchanged-work assertions. No full API suite or independent approval claimed.
+
+## Round 14 — findings-13.md and tests-13.md
+
+The supplied failure log shows the desktop rail button outside the viewport at the phone click. The guide now clears its marker during the 350 ms retry, ignores Escape and avoids initial focus while pending, and restores the marker after recovery. Move needs its highlight before checking opacity because the board normally reveals it on hover. A usable control outside the viewport parks the guide in the corner and loses the outline until it returns. This preserves progress without scrolling the user back. Missing or inert controls still go through replacement or retirement.
+
+The owner browser case waits for the exact desktop or phone button. It moves the desktop button beyond the viewport for longer than the retry, checks the guide stays on screen and recovers the same button, then simulates temporary invisibility and presses Escape. This simulates clipping with CSS translation. It does not exercise native wheel scrolling. The root report contains historical duplicate headings. Following the architect's reporting decision, this round records evidence here only.
+
+Root and web typechecks passed, web 464/464, contracts 142/142, synthetic PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and tour script syntax passed. A concurrent web typecheck failed during build output regeneration and passed independently after the build. The full API suite was not rerun.
+
+Locked diagnostic attempts with separate and standard Next output returned /signin 404 with watcher EMFILE errors. WATCHPACK_POLLING=1500 allowed startup, then Chromium aborted with SIGABRT. Zero browser scenarios verified locally. Architect rerun needed for resize, scroll recovery, pending Escape, phone Overview, focus, completion and unchanged-work checks. Independent approval remains open.
+
+# Finished by the architect after round 14
+
+Codex could not start a browser, so the last items were closed by hand in real Chrome:
+- The Move step no longer drops out when its card is scrolled away: its button is transparent by design, so opacity is not checked for it.
+- Creating the first project after pressing Next now always leads on. The project list could refresh after the form closed, when the tour was already back on Search.
+- The browser flow forgets the first replay's receipt before proving what the second one saves, checks scrolling on the Move step, and matches the Overview link exactly.

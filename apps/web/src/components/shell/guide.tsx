@@ -14,14 +14,20 @@ import { continuation, guideHidden, preparationState, waitingForBoard, hasUsable
 import { useShell } from './shell-context';
 import './guide.css';
 
-function blocked() {
-  return hasUnsaved() || !!document.querySelector('[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[role=dialog]:not([hidden]),[role=alertdialog]:not([hidden]),[popover]:popover-open');
+function typing() {
+  const field = document.activeElement;
+  return field instanceof HTMLElement && !field.closest('[data-guide]') &&
+    (field.matches('input,textarea,select') || field.isContentEditable);
 }
 
-function visible(name?: string) {
+function blocked() {
+  return hasUnsaved() || !!document.querySelector('[data-tour-block],[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[role=dialog]:not([hidden]),[role=alertdialog]:not([hidden]),[popover]:popover-open');
+}
+
+function visible(name?: string, exclude?: HTMLElement) {
   if (!name) return;
   return Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`)).find(node =>
-    !node.closest('[inert],[aria-hidden=true],:disabled') && node.checkVisibility({visibilityProperty:true, opacityProperty:name !== 'move'})
+    node !== exclude && !node.closest('[inert],[aria-hidden=true],:disabled') && node.checkVisibility({visibilityProperty:true, opacityProperty:name !== 'move'})
     && node.offsetWidth && node.offsetHeight);
 }
 
@@ -53,8 +59,11 @@ export function Guide({ actor }: { actor: string }) {
   const [paused, setPaused] = useState(false);
 
   function restoreFocus() {
+    const replay = replaying.current;
+    replaying.current = false;
+    if (typing()) return;
     // Navigation can replace the rail, and a phone drawer becomes inert when closed.
-    const back = replaying.current
+    const back = replay
       ? visible('account') ?? menuRef.current
       : origin.current;
     if (back?.isConnected && !back.closest('[inert],[aria-hidden=true],:disabled') &&
@@ -62,7 +71,6 @@ export function Guide({ actor }: { actor: string }) {
       back.focus({preventScroll:true});
     }
     if (!back || document.activeElement !== back) document.getElementById('main')?.focus({preventScroll:true});
-    replaying.current = false;
   }
 
   const busy = useRef(false);
@@ -118,12 +126,11 @@ export function Guide({ actor }: { actor: string }) {
     let empty = 0;
     let searching = 0;
     function prepare() {
-      if (!id || navigating || blocked()) return;
+      if (!id || navigating || blocked() || typing()) return;
       if (paused && index < 0) {
         setPaused(false);
         return;
       }
-      if (!paused && document.querySelector('input:focus,textarea:focus,[contenteditable=true]:focus')) return;
       if (!active) {
         if (path === '/board' && !document.querySelector('[data-tour-edit]')) return;
         if (remembered(actor, id)) return;
@@ -151,9 +158,11 @@ export function Guide({ actor }: { actor: string }) {
       if (paused) {
         // A dialog can replace the whole board. Resolve fresh nodes in catalogue order.
         const target = id === 'welcome'
-          ? continuation(current?.target, !!projects.length, !!board)
+          ? continuation(current?.target, !!projects.length, !!board, steps.find(step => step.target.startsWith('create-'))?.target)
           : current?.target;
-        if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
+        if (id === 'board-management' && path === '/project') {
+          if (!document.querySelector('#projectContent[data-tour-ready=true]')) return;
+        } else if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
         const catalogue: readonly TourStep[] = tours[id];
         const start = catalogue.findIndex(step => step.target === target);
         const resolved = resolveSteps(catalogue.filter(step => setupTarget(id, step.target, !!board, !!projects.length)));
@@ -189,6 +198,14 @@ export function Guide({ actor }: { actor: string }) {
     return () => clearInterval(check);
   }, [paused, current, resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router, toast]);
 
+  // The project list can refresh after its form has closed and the tour is back on a later step.
+  // Look again as soon as the first project or board exists, so its steps are not lost.
+  const setupStep = active === 'welcome' ? steps.find(step => step.target.startsWith('create-'))?.target : undefined;
+  const setupDone = !!setupStep && continuation(setupStep, !!projects.length, hasUsableBoard(boardsLoaded, boards)) !== setupStep;
+  useEffect(() => {
+    if (setupDone) setPaused(true);
+  }, [setupDone, steps]);
+
   function finish(outcome: Outcome) {
     if (!active) return;
     busy.current = true;
@@ -222,29 +239,60 @@ export function Guide({ actor }: { actor: string }) {
       return;
     }
     if (target) {
-      target.setAttribute('data-guided', '');
       target.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
     }
     let retired = false;
+    let retry: number | undefined;
+    let settled = false;
     function position() {
       if (!card || retired) return;
-      if (blocked()) {
+      if (blocked() || (current && typing())) {
         retired = true;
         card.style.display = 'none';
         setPaused(true);
         return;
       }
       const rect = target?.getBoundingClientRect();
-      const point = placeGuide(innerWidth, innerHeight, card.getBoundingClientRect(), rect);
+      const box = card.getBoundingClientRect();
+      const setup = steps.find(step => step.target.startsWith('create-'));
+      const bottom = placeGuide(innerWidth, innerHeight, box);
+      const outside = rect && (rect.bottom <= 0 || rect.right <= 0 ||
+        rect.top >= innerHeight || rect.left >= innerWidth);
+      const point = outside ? bottom : setup && setup !== current && rect && bottom && rect.bottom + 14 <= bottom.top
+        ? bottom : placeGuide(innerWidth, innerHeight, box, rect);
       if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
-          rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
-          target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
+          target.closest('[inert],[aria-hidden=true],:disabled') ||
+          // Move is transparent until hover or highlight, so its opacity says nothing.
+          !target.checkVisibility({visibilityProperty:true, opacityProperty:current?.target !== 'move'}))) {
+        // Let the rail transition and React's inert update settle before dropping a step.
+        target.removeAttribute('data-guided');
+        if (retry === undefined) {
+          card.style.visibility = 'hidden';
+          retry = window.setTimeout(() => {
+            settled = true;
+            position();
+          }, 350);
+          return;
+        }
+        if (!settled) return;
         retired = true;
+        const replacement = visible(current?.target, target) ?? visible(current?.fallback, target);
+        if (replacement && replacement !== target) {
+          setPaused(true);
+          return;
+        }
         const { remaining, outcome } = retireStep(steps, index);
         if (outcome) finish(outcome);
         else setSteps(remaining);
         return;
       }
+      clearTimeout(retry);
+      retry = undefined;
+      settled = false;
+      // Keep the same step while the user scrolls. Only highlight an on-screen control.
+      if (outside) target?.removeAttribute('data-guided');
+      else if (target && !target.hasAttribute('data-guided')) target.setAttribute('data-guided', '');
+      card.style.visibility = '';
       if (point) {
         card.style.left = point.left + 'px';
         card.style.top = point.top + 'px';
@@ -253,15 +301,16 @@ export function Guide({ actor }: { actor: string }) {
     // React portals and draft edits can appear without a scroll or resize.
     const unsubscribe = subscribeUnsaved(position);
     const dialogs = new MutationObserver(() => {
-      if (blocked()) position();
+      if (blocked() || (current && typing())) position();
     });
     dialogs.observe(document.body, {
       subtree: true, childList: true, attributes: true,
       attributeFilter: ['aria-modal', 'open', 'role', 'hidden', 'data-state'],
     });
+    document.addEventListener('focusin', position, true);
     document.addEventListener('toggle', position, true);
     position();
-    if (current && !retired && !blocked()) card.focus({preventScroll:true});
+    if (current && retry === undefined && !retired && !blocked() && !typing()) card.focus({preventScroll:true});
     const observer = new ResizeObserver(position);
     observer.observe(card);
     if (target) observer.observe(target);
@@ -269,7 +318,7 @@ export function Guide({ actor }: { actor: string }) {
     window.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !retired && !blocked() && (current || card?.contains(document.activeElement))) {
+      if (event.key === 'Escape' && retry === undefined && !retired && !blocked() && !typing() && (current || card?.contains(document.activeElement))) {
         event.stopPropagation();
         finish(current ? 'skipped' : 'dismissed');
       }
@@ -278,9 +327,11 @@ export function Guide({ actor }: { actor: string }) {
     return () => {
       target?.removeAttribute('data-guided');
       unsubscribe();
+      document.removeEventListener('focusin', position, true);
       document.removeEventListener('toggle', position, true);
       dialogs.disconnect();
       observer.disconnect();
+      clearTimeout(retry);
       clearInterval(timer);
       window.removeEventListener('scroll', position, true);
       window.removeEventListener('resize', position);

@@ -65,7 +65,7 @@ export function QuickAddForm({ column, session, people, busy, unresolved, failur
 
   return (
     <div className="quick-add">
-      <form className="quick-add-form" onSubmit={submit}>
+      <form data-tour-block="" className="quick-add-form" onSubmit={submit}>
         <label className="sr-only" htmlFor={`quickAdd-${column.id}`}>New card title in {column.name}</label>
         <textarea id={`quickAdd-${column.id}`} rows={2} maxLength={200} placeholder="Card title…" value={title} readOnly={controlsLocked} data-autofocus onKeyDown={keydown} onChange={(event) => { setTitle(event.target.value); setError(''); }} autoFocus />
         <label className="quick-add-priority-label" htmlFor={`quickAddPriority-${column.id}`}>Priority <span aria-hidden="true">*</span></label>

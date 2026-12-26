@@ -71,9 +71,9 @@ export function restoreGuideFocus(panel: Pick<Node, 'contains'> | null, focused:
   if (panel?.contains(focused)) restore();
 }
 
-export function continuation(target: string | undefined, project: boolean, board: boolean) {
-  if (target === 'create-project' && project) return board ? 'boards' : 'create-board';
-  if (target === 'create-board' && board) return 'boards';
+export function continuation(target: string | undefined, project: boolean, board: boolean, setup = target) {
+  if (setup === 'create-project' && project) return board ? 'boards' : 'create-board';
+  if (setup === 'create-board' && board) return 'boards';
   return target;
 }
 

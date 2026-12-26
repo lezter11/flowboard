@@ -116,6 +116,13 @@ test('preparation timeout leaves focus alone after the person moves outside the 
 });
 
 test('closing a surface preserves the instruction until setup advances', () => {
+  for (const target of ['search', 'inbox']) {
+    assert.equal(continuation(target, false, false, 'create-project'), target);
+    assert.equal(continuation(target, true, false, 'create-project'), 'create-board');
+    assert.equal(continuation(target, true, false, 'create-board'), target);
+    assert.equal(continuation(target, true, true, 'create-board'), 'boards');
+    assert.equal(continuation(target, true, true, 'create-project'), 'boards');
+  }
   assert.equal(continuation(undefined, true, true), undefined);
   assert.equal(continuation('create-project', false, false), 'create-project');
   assert.equal(continuation('create-project', true, false), 'create-board');
