@@ -28,12 +28,18 @@ const ask = async (question, secret = false) => {
 };
 const stop = (message) => { console.error(`\nStopped: ${message}\nNothing was changed.`); process.exit(1); };
 
-const text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+let text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+// Supabase copies the string without the password. Ask for it separately and encode it, so special characters are safe.
+const BLANK = /\[YOUR-(?:DATABASE-)?PASSWORD\]/i;
+if (BLANK.test(text)) {
+  const password = await ask('Now paste the database password (it stays hidden too), then press Enter: ', true);
+  if (!password) stop('no password was entered.');
+  text = text.replace(BLANK, () => encodeURIComponent(password));
+}
 let url;
 try { url = new URL(text); } catch { stop('that is not a complete connection string. If the password has special characters, copy it again from Supabase.'); }
 if (!['postgres:', 'postgresql:'].includes(url.protocol)) stop('it should start with postgresql://');
 if (url.port === '6543') stop('this is the transaction pooler. In Supabase choose "Session pooler" or "Direct connection" (port 5432).');
-if (text.includes('YOUR-PASSWORD')) stop('replace [YOUR-PASSWORD] with the database password first.');
 const local = ['localhost', '127.0.0.1'].includes(url.hostname);
 url.search = '';
 // Encrypted, but Supabase signs with its own certificate authority, so the certificate is not checked against the system list.
