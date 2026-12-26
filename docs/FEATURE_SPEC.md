@@ -134,7 +134,7 @@ Shared auth/session/CSRF, project authorization, bounded SQL/HTTP/queues, idempo
 
 ## 12. Deferred product scope
 
-No automatic adoption of AI agents, financial/vendor analytics, billing, sprints, WIP enforcement, time tracking, dependencies/subtasks, automations/webhooks, public sharing, board-only guest grants, custom roles/fields, external mention emails, arbitrary file types, live presence, realtime collaborative text or offline writes. Keep them as future proposals only if a real requirement emerges. Move Undo, owner transfer and reversible project/board archive are final release-hardening slices (S6), not prerequisites for a first working board.
+No automatic adoption of AI agents, financial/vendor analytics, billing, sprints, WIP enforcement, time tracking, dependencies/subtasks, automations and outgoing webhooks (the signed GitHub webhook below is the one exception), public sharing, board-only guest grants, custom roles/fields, external mention emails, arbitrary file types, live presence, realtime collaborative text or offline writes. Keep them as future proposals only if a real requirement emerges. Move Undo, owner transfer and reversible project/board archive are final release-hardening slices (S6), not prerequisites for a first working board.
 
 ## 13. Delivery order
 
@@ -166,3 +166,14 @@ These are additive and need no database change.
 - **Figma preview**: `figma.com` design, file, board, proto, slides and deck links on a card have Show preview. Nothing is requested from Figma before that click. The frame address is built from the checked file type, key and node ids, on `https://embed.figma.com` only, in a sandboxed frame. The site policy (`apps/web/public/_headers`) allows frames from that one host. Figma decides who may see a private file.
 - **Copy helpers**: the card menu copies the card key and a branch name such as `flo-42-fix-login` (a-z, 0-9 and hyphens, at most 60 characters).
 - **Card covers are not built.** The thumbnail endpoint still returns the full image, up to 10 MiB each, so a board of covers would download the originals. Real small thumbnails come first.
+
+## GitHub pull requests on cards (GIT-01) — 2026-12-26
+
+Setup, security and rollback: [GITHUB_INTEGRATION.md](GITHUB_INTEGRATION.md). Built, not yet independently reviewed.
+
+- **Connect**: in Settings → Project, an Owner or Project Manager connects one project. Flowboard shows a webhook address and a secret. The secret is shown once. Members and viewers do not see this section.
+- **Link**: a pull request belongs to a card when the card key (`WEB-101`, any case) is in its branch name, title or the first 20,000 characters of its description. At most 10 cards per pull request. Only open cards on open boards of the connected project count. Taking the key out takes the link away.
+- **On the card**: number, repository, title, link and state (open, draft, merged, closed). Readers are exactly the people who can read the card. A card without pull requests shows nothing.
+- **History and inbox**: opened, linked, merged, closed and reopened appear in the card history as done by GitHub. Assignees who can open the card get an inbox alert when a pull request is merged or closed.
+- **Repositories**: an optional list of up to 20 repositories. Pull requests from forks of public repositories are ignored, because anyone on GitHub can open one.
+- **Not built**: moving a card when its pull request is merged, reviews and checks, issues and commits, GitHub Enterprise Server, and changing the repository list without reconnecting.

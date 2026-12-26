@@ -12,6 +12,7 @@ import { cardDrawerFlow } from './card-drawer.mjs';
 import { searchPaletteFlow } from './search-palette.mjs';
 import { touchDragFlow } from './touch-drag.mjs';
 import { viewsFlow } from './views.mjs';
+import { githubFlow } from './github.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = process.env.FLOWBOARD_BROWSER_REPORT_DIR ?? path.join(root, 'artifacts/browser');
@@ -393,6 +394,7 @@ try {
     }
   }
   if (process.env.FLOWBOARD_BROWSER_BOARD_FLOWS === 'true') await viewsFlow({ browser, api, expect, output, observations });
+  if (process.env.FLOWBOARD_BROWSER_BOARD_FLOWS === 'true') await githubFlow({ browser, api, expect, output, observations });
   observations.blockedExternalOrigins = [...blockedOrigins];
   observations.browser = await browser.version();
   observations.runStatus = 'passed';

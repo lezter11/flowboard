@@ -124,7 +124,7 @@ export async function githubFlow({ browser, api, expect, output, observations })
     assert.equal((await call('viewer', 'GET', `/api/v1/cards/${cards[0].id}/pull-requests`)).data.length, 3, 'cards keep what they had');
     await manager.context.close();
     assert.deepEqual(blocked, [], 'nothing outside this machine was requested');
-    observations.push({ flow: 'github', passed: true });
+    observations.results.push({ name: 'GitHub connects with a one-time secret, signed deliveries show pull requests on the card, and a new secret or a disconnect stops the old one', status: 'pass' });
   } finally {
     await owner.context.close();
     if (previousOrigin === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = previousOrigin;

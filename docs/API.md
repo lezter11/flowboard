@@ -198,6 +198,8 @@ Every write below records one activity_log row in the same transaction as the wr
 | member_removed | PATCH (status removed) or DELETE member | project | Owner, manager | removed a member | userId, role |
 | member_reinstated | PATCH (status back to active) | project | Owner, manager | reinstated a member | userId, role |
 | member_left | POST /projects/:pid/leave | project | Owner, manager | left the project | userId, role |
+| github_connected, github_secret_replaced, github_disconnected | GitHub connection routes | project | Owner, manager | connected this project to GitHub | none (the secret is never logged) |
+| pull_request_opened, _linked, _merged, _closed, _reopened | Signed GitHub delivery | board (card) | Owner, or grant holder | GitHub merged pull request #12 for this card | number, repository, source `{type:"github"}`. actorId is the person who connected the project, so show "GitHub" as the actor. The title is never logged |
 
 Scope rules. Board rows are visible to the owner and to members who hold a grant on that board. Project rows are visible only to the owner and managers, in the feed and in the overview's recentActivity (B-6). Members and viewers never see them in either place. No row ever carries an invitation token, a token hash, or an invitee email address.
 
@@ -286,6 +288,19 @@ Added after a docs drift audit (docs/reviews/HAIKU-AUDIT-20261031/docs-drift.md)
 | GET /health/ready | Root readiness. 200 `{data:{status:"ready"}}` when the database answers. 503 `DATABASE_UNAVAILABLE` otherwise. |
 | GET /api/v1/system/status | Operator route. Needs the administrative secret header (`x-dev-secret`); otherwise 403 `FORBIDDEN`. Returns the applied migrations and which rate-limit bindings the runtime sees (booleans only). |
 | POST /api/v1/system/migrate | Operator route, **mutates the schema**. Needs the administrative secret. Applies pending migrations; on failure returns 500 `MIGRATION_FAILED`. Use only under the deployment runbook. |
+
+### GitHub pull requests (GIT-01, migration 0033)
+
+| Route | Behaviour |
+|---|---|
+| GET /api/v1/projects/:pid/github | Owner or Project Manager; member/viewer 403, others 404. `{data:{available, connection}}`. `available:false` means migration 0033 has not run or `CURSOR_SECRET`/`APP_ORIGIN` is missing. Never returns the secret |
+| POST /api/v1/projects/:pid/github | Body `{repositories?: string[]}` (owner/name, at most 20, strict). 201 `{data:{connection, secret}}`; the only time this secret is shown. Already connected: 409 `GITHUB_ALREADY_CONNECTED`. Not ready: 409 `GITHUB_NOT_AVAILABLE`. No Idempotency-Key: a receipt must not hold a secret, and one active connection per project already stops a repeat |
+| POST /api/v1/projects/:pid/github/:id/secret | Body `{expectedVersion}`. New secret, shown once; the old one stops at once. A repeat is 409 `STALE_VERSION` |
+| DELETE /api/v1/projects/:pid/github/:id | Disconnects. Safe to repeat; also allowed in an archived project. Pull requests stay on cards |
+| GET /api/v1/cards/:cid/pull-requests | Same access as the card, else 404. Newest first, at most 50. `[]` before migration 0033 |
+| POST /api/v1/webhooks/github/:id | Called by GitHub. Needs `X-Hub-Signature-256` over the exact body, `X-GitHub-Event`, `X-GitHub-Delivery` and `Content-Type: application/json`. Every failed check is the same 401 `UNAUTHORIZED`. 200 `{data:{result}}` with `pong`, `processed`, `duplicate` or `ignored`; 202 `ignored` for an event or action Flowboard does not use. Wrong content type 400 `INVALID_CONTENT_TYPE`, over 1 MiB 413, over 300 pull request deliveries a minute per connection 429, busy board 503 (nothing saved; send it again) |
+
+Personal access tokens and MCP credentials cannot use any of these routes.
 
 ### QUOTA_EXCEEDED scopes and remedies (complete)
 
