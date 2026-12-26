@@ -14,3 +14,11 @@ Local changes for findings-8.md and tests-8.md. All four findings were valid. In
 Root and web typechecks passed. Web 461/461, contracts 142/142, guides, OpenAPI parity and route authorization 627/627 combined, separate cookie mutation matrix 61/61. The standalone guide run (2/2) overlaps the 627. OpenAPI check passed for 127 operations and 270 schemas. Embedded migration check matched 33. Production web build and node --check scripts/e2e/tour.mjs passed.
 
 Browser verification is pending. The initial diagnostic refused to overwrite old evidence. A fresh locked full run hit EMFILE and repeated sign-in 404s until startup timed out. With polling and separate output, the locked diagnostic reached sign-in but bundled Chromium and installed Chrome both exited with SIGABRT before any scenario ran. The browser script received additional assertions afterward and passed syntax checking only. The architect needs to run the locked browser suite against this source and obtain an independent backend review before closure. No hosted validation, commit, push or deployment.
+
+## Round 10 — latest local verification, 2026-12-26
+
+Fixed both ambiguous creation locators, indefinite pause handling, board detours and loading, release setup filtering and hidden routes. See docs/reviews/TOUR-20261226/CODEX_REPORT.md for the six findings.
+
+Root and web typechecks passed. Web 464/464, contracts 142/142. Standalone guides initially passed 1/2 with a session fixture returning 503. With NODE_ENV=test and local harness and identity test database URLs, guides passed 2/2. No backend changes or full API rerun. OpenAPI matched 127 operations and 270 schemas, embedded SQL matched 33 migrations. Production web build and browser script syntax passed.
+
+Both locked browser attempts failed before the walkthrough. Watchpack hit EMFILE and /signin returned 404 until startup timed out. Polling compiled sign-in but Chrome exited with SIGABRT on launch. The architect still needs to verify project creation through Finish and reload in a browser and obtain independent backend approval. No hosted checks or deployment.

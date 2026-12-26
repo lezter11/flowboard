@@ -10,7 +10,7 @@ import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
 import { guideAction, allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
 import { tours, type TourStep } from '@/lib/tours';
 import { useToast } from '../ui/toasts';
-import { continuation, hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '@/lib/guide-state';
+import { continuation, guideHidden, preparationState, waitingForBoard, hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '@/lib/guide-state';
 import { useShell } from './shell-context';
 import './guide.css';
 
@@ -113,7 +113,7 @@ export function Guide({ actor }: { actor: string }) {
 
   useEffect(() => {
     const id = active ?? offer;
-    if (!id || path === '/' || path === '/add-card') return;
+    if (!id || guideHidden(path)) return;
     let navigating = false;
     let empty = 0;
     let searching = 0;
@@ -134,7 +134,9 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (index < 0 || (steps.length && !paused)) return;
-      if (!resume && ++searching > 33) {
+      const state = preparationState(paused, resume, searching);
+      if (state === 'search') searching++;
+      if (state === 'expired') {
         setActive(null);
         setOffer(null);
         setPaused(false);
@@ -148,12 +150,13 @@ export function Guide({ actor }: { actor: string }) {
       const destination = board ? '/board' : projectId ? '/project' : '/projects';
       if (paused) {
         // A dialog can replace the whole board. Resolve fresh nodes in catalogue order.
-        const target = continuation(current?.target, !!projects.length, !!board);
-        if (board && path === '/board' && !document.querySelector('[data-tour-edit]')) return;
-        if (target === 'boards' && current?.target.startsWith('create-') && path !== '/board') return;
+        const target = id === 'welcome'
+          ? continuation(current?.target, !!projects.length, !!board)
+          : current?.target;
+        if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
         const catalogue: readonly TourStep[] = tours[id];
         const start = catalogue.findIndex(step => step.target === target);
-        const resolved = resolveSteps(catalogue.filter(step => setupTarget(step.target, !!board, !!projects.length)));
+        const resolved = resolveSteps(catalogue.filter(step => setupTarget(id, step.target, !!board, !!projects.length)));
         const next = resolved.findIndex(step => catalogue.findIndex(item => item.target === step.target) >= start);
         if (next < 0 || (target?.startsWith('create-') && resolved[next]?.target !== target)) return;
         setSteps(resolved);
@@ -168,7 +171,7 @@ export function Guide({ actor }: { actor: string }) {
       }
       if (board && !document.querySelector('[data-tour-edit]')) return;
       const targets = resolveSteps(tours[id]).filter(step =>
-        setupTarget(step.target, !!board, !!projects.length));
+        setupTarget(id, step.target, !!board, !!projects.length));
       if (targets.length) {
         setResume(false);
         setSteps(targets);
@@ -285,7 +288,7 @@ export function Guide({ actor }: { actor: string }) {
     };
   }, [active, current, index, steps, paused, path, boardId]);
 
-  if (paused || !active || (index >= 0 && !current)) return null;
+  if (guideHidden(path) || paused || !active || (index >= 0 && !current)) return null;
   const action = guideAction(index, steps.length);
   return <aside data-guide="" role="region" ref={panel} tabIndex={-1}
     aria-labelledby="guide-title" aria-describedby="guide-copy"

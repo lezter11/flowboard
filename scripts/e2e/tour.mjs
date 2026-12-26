@@ -204,11 +204,11 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(project).toBeVisible();
     await project.click();
     await dialog.getByLabel('Project name').fill('Guided project');
-    await dialog.getByRole('button', { name: 'Create project' }).click();
+    await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
     await page.locator('[data-guided][data-tour="create-board"]').click();
     await expect(guide).toHaveCount(0);
     await dialog.getByLabel('Board name').fill('Guided board');
-    await dialog.getByRole('button', { name: 'Create board' }).click();
+    await dialog.getByRole('button', { name: 'Create board', exact: true }).click();
     await expect(page.locator('#boardTitle')).toHaveText('Guided board');
     await expect(guide).toContainText('Your boards');
     for (let i = 0; i < 8; i++) {

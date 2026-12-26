@@ -119,3 +119,11 @@ Local results this round
 - Root and web typechecks passed. Web 460/460, contracts 142/142, affected PostgreSQL guides 2/2. New unit cases cover loaded archived-only boards and whether timeout cleanup restores focus inside versus outside the guide. They exercise the decisions directly without mounting React or waiting ten seconds.
 - OpenAPI generation and check passed (127 operations, 270 schemas). Migration embedding and check passed (33). Isolated npm run build:web exited 0, compiled successfully and generated 20/20 static pages.
 - Locked npm run test:browser with polling exited 1 at Chromium launch (SIGABRT, kill EPERM during cleanup). Zero flows ran. The architect still needs to run the locked diagnostic on a browser-capable host to verify sidebar Escape and focus, tour roles, drafts, phone layouts, replay, persistence, shortcuts and work snapshot. Full API suite was not rerun. Independent backend review and approval remain pending.
+
+## Round 10 — findings-9.md and tests-9.md
+
+All six findings accepted. The previous browser run stopped before submitting the project. Both creation forms now select their submit buttons by exact accessible name. The close buttons have longer names.
+
+Only initial discovery counts unsuccessful attempts. A paused guide can wait through setup and delayed board rendering. After a detour to Settings or Overview, board instructions wait for the person to return so the guide can check the actual controls and permissions. This avoids forcing navigation but requires returning to the board. Welcome alone advances setup and filters creation steps. Board management can retain New board for managers with a visible control. Entry and add-card routes suppress both preparation and display.
+
+Three new web tests cover release scope, 100 simulated preparation cycles including a delayed board, and route guards. These checks exercise the decisions used by the component. Browser evidence is recorded in TOUR_REPORT.md.
