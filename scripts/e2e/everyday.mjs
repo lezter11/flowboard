@@ -63,6 +63,7 @@ export async function everydayFlow({ browser, api, expect, observations }) {
     await page.goto(`${base}/board?id=${board.id}`, { waitUntil: 'networkidle', timeout: 60_000 });
     await page.locator('.card-open').first().click();
     await expect(page.locator('.drawer.is-open')).toBeVisible();
+    await expect(page.locator('.drawer')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('.drawer')).toHaveCount(0);
 
