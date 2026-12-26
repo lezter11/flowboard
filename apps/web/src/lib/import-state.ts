@@ -1,4 +1,4 @@
-import type { CommitImportInput, ImportRow, ImportState, ImportStatus } from '@flowboard/contracts';
+import type { CommitImportInput, ImportRow, ImportState, ImportStatus, PersonDisplay } from '@flowboard/contracts';
 import { formatPersonName } from './person-name.ts';
 import { ApiError } from './api.ts';
 import { createRetainedCommand } from './retained-command.ts';
@@ -21,3 +21,5 @@ export function createImportSessions(){
 export const importSessions=createImportSessions();
 
 export function importReceiptActors(status:ImportStatus){return {uploader:status.createdBy?formatPersonName(status.createdBy,'Former project member'):status.createdById?'Former project member':'Unknown uploader',confirmer:status.committedBy?formatPersonName(status.committedBy,'Former project member'):status.committedById?'Former project member':status.state==='committed'?'Unknown confirmer':null};}
+/** Names for the assignees of a row. Someone who has left since the preview is named as such; an id is never shown. */
+export function importAssigneeNames(ids:readonly string[],people:readonly PersonDisplay[]|undefined){return ids.map((id)=>{const person=people?.find((p)=>p.id===id);return person?formatPersonName(person,'Project member'):people?'Former project member':'…';}).join(', ');}

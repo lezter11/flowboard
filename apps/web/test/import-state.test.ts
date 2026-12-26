@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, ApiError } from '../src/lib/api.ts';
-import { createImportSessions, importReceiptActors, importedCardHref, importRowLabel, importProcessing, importMappingValue, importRowsPage, importStateText, unknownImportStatuses } from '../src/lib/import-state.ts';
+import { createImportSessions, importAssigneeNames, importReceiptActors, importedCardHref, importRowLabel, importProcessing, importMappingValue, importRowsPage, importStateText, unknownImportStatuses } from '../src/lib/import-state.ts';
 import type { ImportStatus } from '@flowboard/contracts';
 const status={id:'batch',version:2,state:'ready',previewDigest:'digest',rows:[{rowNumber:51,status:'Unmapped',errors:[{code:'UNRECOGNIZED_STATUS'}]}],nextCursor:'51'} as ImportStatus;
 test('retained receipt links have a nonempty safe label without resurrecting original content',()=>{
@@ -31,3 +31,5 @@ test('workbook status labels cannot select inherited object keys as mappings',()
 
 test('receipt attribution uses backend facts and never invents the current viewer',()=>{assert.deepEqual(importReceiptActors({...status,state:'committed'}),{uploader:'Unknown uploader',confirmer:'Unknown confirmer'});assert.equal(importReceiptActors({...status,createdBy:{id:'actor',displayName:'Uploader',avatarUrl:null,activeInProject:true},committedBy:{id:'other',displayName:'Confirmer',avatarUrl:null,activeInProject:true},state:'committed'}).confirmer,'Confirmer');});
 test('prototype-like source status is encoded as mappingEntries, not stripped record keys',async()=>{const old=globalThis.fetch;let body:unknown;globalThis.fetch=async(_url,init)=>{body=JSON.parse(String(init?.body));return Response.json({data:status});};try{await api.updateImportMappings('batch',{mappings:{['__proto__']:'column',constructor:'other'},expectedVersion:2});assert.deepEqual(body,{mappings:{},mappingEntries:[{sourceStatus:'__proto__',columnId:'column'},{sourceStatus:'constructor',columnId:'other'}],expectedVersion:2});}finally{globalThis.fetch=old;}});
+test('the preview names assignees and never shows an id',()=>{const mei={id:'usr_1',displayName:'Mei Lin',avatarUrl:null,activeInProject:true,nameSuffix:2};
+  assert.equal(importAssigneeNames(['usr_1','usr_gone'],[mei]),'Mei Lin (2), Former project member');assert.equal(importAssigneeNames(['usr_1'],undefined),'…');});

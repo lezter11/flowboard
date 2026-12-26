@@ -8,11 +8,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ImportRow, ImportStatus } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
 import { can, normalizeRole } from '@/lib/roles';
+import { useProjectPeople } from '@/lib/assignee-people';
 import { useProjectBoards } from '@/lib/portfolio';
 import { useSession } from '@/lib/session';
 import { useCursorFeed } from '@/lib/cursor-feed';
 import { discardRefusedRows } from '@/lib/feed-state';
-import { importReceiptActors, importProcessing, importMappingValue, importRowsPage, importSessions, importedCardHref, importRowLabel, importStateText, unknownImportStatuses } from '@/lib/import-state';
+import { importReceiptActors, importProcessing, importMappingValue, importRowsPage, importSessions, importedCardHref, importAssigneeNames, importRowLabel, importStateText, unknownImportStatuses } from '@/lib/import-state';
 import { useMemoryValue, useMemoryDirty } from '@/lib/use-memory-draft';
 import { usePollKeys } from '@/components/polling';
 import { Icon } from '@/components/ui/icon';
@@ -23,7 +24,7 @@ import { useToast } from '@/components/ui/toasts';
 
 const MAX_BYTES=5*1024*1024;
 const reportName='flowboard-import-report.csv';
-function Counts({status}:{status:ImportStatus}){return <div className="preview-summary">{([['Nonempty rows',status.counts.total],['New',status.counts.new],['Already imported',status.counts.existing],['Invalid',status.counts.invalid],['Conflicts',status.counts.conflict],['Created',status.counts.created],['Skipped',status.counts.skipped]] as const).map(([label,count])=><div className="preview-stat" key={label}><span className="label">{label}</span><span className="value">{count}</span></div>)}</div>;}
+function Counts({status}:{status:ImportStatus}){return <div className="preview-summary">{([['Rows with data',status.counts.total],['New',status.counts.new],['Already imported',status.counts.existing],['Invalid',status.counts.invalid],['Conflicts',status.counts.conflict],['Created',status.counts.created],['Skipped',status.counts.skipped]] as const).map(([label,count])=><div className="preview-stat" key={label}><span className="label">{label}</span><span className="value">{count}</span></div>)}</div>;}
 
 function ImportScreen(){
   const params=useSearchParams(); const router=useRouter();const queryClient=useQueryClient();const toast=useToast();const {state}=useSession();
@@ -54,7 +55,7 @@ function ImportScreen(){
   const draft=useSyncExternalStore(batchSession.subscribe,batchSession.get,batchSession.get);
   const rowsKey=useMemo(()=>['import-rows',batchId,actorId,status?.version,status?.state,status?.previewDigest] as const,[batchId,actorId,status?.version,status?.state,status?.previewDigest]);
   const rowFeed=useCursorFeed<ImportRow & {id:string}>(rowsKey,async(cursor,signal)=>importRowsPage((await api.getImportStatus(batchId,{cursor,signal})).data,status!),!!status&&!importProcessing(status.state));
-  const rows=rowFeed.items;const unknown=unknownImportStatuses(rows);
+  const rows=rowFeed.items;const people=useProjectPeople(status?.projectId,rows.some((row)=>row.assigneeIds.length>0));const unknown=unknownImportStatuses(rows);
   const [file,setFile]=useMemoryValue<File|null>(['import-file',actorId,project?.id??'',board?.id??''],null);const [fileError,setFileError]=useState('');const input=useRef<HTMLInputElement>(null);
   const [confirm,setConfirm]=useState(false);const [downloadError,setDownloadError]=useState<unknown>(null);const [downloading,setDownloading]=useState(false);
   const clearFileDirty=useMemoryDirty(['import-file',actorId,project?.id??'',board?.id??'','dirty'],!!file&&!batchId);
@@ -95,7 +96,7 @@ function ImportScreen(){
         {batchSession.command.unresolved()&&<p className="hint" role="status">Your cards may already be added. Try again to check; nothing is added twice. <button className="btn" type="button" disabled={commit.isPending||!writable} onClick={()=>commit.mutate()}>Try again</button></p>}
         {!!unknown.length&&<fieldset disabled={!writable||locked||mapping.isPending}><legend>Choose a column for each status we did not recognise</legend>{unknown.map((source)=><div className="field" key={source}><label htmlFor={`map-${encodeURIComponent(source)}`}>{source}</label><select id={`map-${encodeURIComponent(source)}`} className="control" value={importMappingValue(draft.mappings,source)} onChange={(e)=>batchSession.update({mappings:{...draft.mappings,[source]:e.target.value}})}><option value="">Choose a column</option>{columns.map((c)=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>)}<button className="btn" type="button" disabled={!unknown.every((source)=>!!importMappingValue(draft.mappings,source))} onClick={()=>mapping.mutate()}>{mapping.isPending?'Checking…':'Save and check again'}</button><p className="field-help">Fix any other problems in your file, then upload it again. {rowFeed.hasNextPage?'Load all rows to see if there are more.':''}</p></fieldset>}
         {rows.some(row=>row.contentRedacted)&&<p className="field-help">The row details have been deleted after a set time. Results and card links are still here.</p>}
-        <div className="table-wrap"><table className="data-table preview-table"><thead><tr><th>Row</th><th>External ID</th><th>Title</th><th>Priority</th><th>Due date</th><th>Assignees</th><th>Status</th><th>Result</th></tr></thead><tbody>{rows.map((row)=>{const href=importedCardHref(status.boardId,row);return <tr key={row.rowNumber}><td>{row.rowNumber}</td><td className="mono">{row.contentRedacted?'Removed':row.externalId||'Missing'}</td><td>{href?<Link href={href}>{importRowLabel(row)}</Link>:row.contentRedacted?'Content removed':importRowLabel(row)}</td><td>{row.contentRedacted?'Removed':row.priority}</td><td>{row.contentRedacted?'Removed':row.dueDate??'—'}</td><td>{row.contentRedacted?'Removed':row.assigneeIds.length?row.assigneeIds.join(', '):'—'}</td><td>{row.contentRedacted?'Removed':row.status??'Default column'}</td><td><strong>{row.outcome.replaceAll('_',' ')}</strong>{row.errors.map((error,index)=><p className="row-message" key={`${error.field}-${index}`}>Row {row.rowNumber} · {error.field}: {error.message}</p>)}</td></tr>;})}</tbody></table></div>
+        <div className="table-wrap"><table className="data-table preview-table"><thead><tr><th>Row</th><th>External ID</th><th>Title</th><th>Priority</th><th>Due date</th><th>Assignees</th><th>Status</th><th>Result</th></tr></thead><tbody>{rows.map((row)=>{const href=importedCardHref(status.boardId,row);return <tr key={row.rowNumber}><td>{row.rowNumber}</td><td className="mono">{row.contentRedacted?'Removed':row.externalId||'Missing'}</td><td>{href?<Link href={href}>{importRowLabel(row)}</Link>:row.contentRedacted?'Content removed':importRowLabel(row)}</td><td>{row.contentRedacted?'Removed':row.priority}</td><td>{row.contentRedacted?'Removed':row.dueDate??'—'}</td><td>{row.contentRedacted?'Removed':row.assigneeIds.length?importAssigneeNames(row.assigneeIds,people.data):'—'}</td><td>{row.contentRedacted?'Removed':row.status??'Default column'}</td><td><strong>{row.outcome.replaceAll('_',' ')}</strong>{row.errors.map((error,index)=><p className="row-message" key={`${error.field}-${index}`}>Row {row.rowNumber} · {error.field}: {error.message}</p>)}</td></tr>;})}</tbody></table></div>
         <FeedControls name="import rows" queryKey={rowsKey} feed={rowFeed} loaded={rows.length} />
         {rowFeed.error instanceof ApiError&&rowFeed.error.code==='STALE_CURSOR'&&<button className="btn" type="button" onClick={()=>void statusQuery.refetch()}>Reload import</button>}
         {status.state==='committed'&&<div className="note success"><Icon name="check-circle" /><span><strong>{status.counts.created} cards created, {status.counts.skipped} skipped.</strong> Use the links above to open them. Comments and images are not imported.</span></div>}
