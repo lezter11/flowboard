@@ -52,7 +52,8 @@ export function guideAction(index: number, count: number) {
 
 export function retireStep<T>(steps: readonly T[], index: number) {
   // Several phone instructions can point to the same navigation button.
-  return steps.filter((_, position) => position !== index);
+  const remaining = steps.filter((_, position) => position !== index);
+  return { remaining, outcome: index >= remaining.length ? 'skipped' as const : null };
 }
 
 export function setupTarget(target: string, board: boolean, project: boolean) {

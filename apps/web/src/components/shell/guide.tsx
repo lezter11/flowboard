@@ -67,11 +67,11 @@ export function Guide({ actor }: { actor: string }) {
   const busy = useRef(false);
   const [resume, setResume] = useState(false);
   useEffect(() => {
-    if (resume && path === '/board' && boardsLoaded && boards.length) {
+    if (resume && path === '/board' && boardsLoaded && boards.some(item => !item.isArchived)) {
       setActive('welcome');
       setIndex(0);
     }
-  }, [resume, path, boardsLoaded, boards.length]);
+  }, [resume, path, boardsLoaded, boards]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,7 +149,7 @@ export function Guide({ actor }: { actor: string }) {
       setActive(null);
       setOffer(null);
       setIndex(-1);
-      restoreFocus();
+      if (panel.current?.contains(document.activeElement)) restoreFocus();
       clearInterval(check);
     }, 10000);
     return () => { clearInterval(check); clearTimeout(timeout); };
@@ -204,8 +204,8 @@ export function Guide({ actor }: { actor: string }) {
           rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
           target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
         retired = true;
-        const remaining = retireStep(steps, index);
-        if (index >= remaining.length) finish('completed');
+        const { remaining, outcome } = retireStep(steps, index);
+        if (outcome) finish(outcome);
         else setSteps(remaining);
         return;
       }

@@ -65,14 +65,15 @@ export async function tourFlow({ browser, api, expect, observations }) {
       await expect(guide).toBeFocused();
       await expect(page.locator('[data-guided]')).toBeInViewport();
       await expect(guide).toBeInViewport({ ratio: 1 });
-      await run(page, guide, press);
-      await expect(guide).toHaveCount(0);
-      const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
-      await expect.poll(async () => {
+            const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
+      const checkReceipt = () => expect.poll(async () => {
         const { rows } = await pool.query('SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id=$2',
           [people[role].user.id, guideId]);
         return rows[0]?.outcome;
       }).toBe(expectedOutcome);
+      await run(page, guide, press, checkReceipt);
+      await expect(guide).toHaveCount(0);
+      await checkReceipt();
       await page.reload({ waitUntil: 'networkidle' });
       await expect(guide).toHaveCount(0);
     } finally {
@@ -81,13 +82,14 @@ export async function tourFlow({ browser, api, expect, observations }) {
   }
 
   // The outsider owns no projects. The tour should point out creation without submitting a form.
-  await visit('outsider', '/projects', 390, 'completed', async (page, guide, press) => {
+  await visit('outsider', '/projects', 390, 'skipped', async (page, guide, press, checkReceipt) => {
     await expect(guide).toContainText('Your first project');
     await press('Next');
     await expect(guide).toContainText('Search everywhere');
     // Removing the shared trigger should retire each unavailable instruction exactly once.
     await page.locator('[data-guided]').evaluate(node => node.style.setProperty('display', 'none', 'important'));
     await expect(guide).toHaveCount(0);
+    await checkReceipt();
     await page.locator('[data-tour="navigation"]').evaluateAll(nodes => nodes.forEach(node => node.style.removeProperty('display')));
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'welcome' })));
     await expect(guide).toContainText('Your first project');

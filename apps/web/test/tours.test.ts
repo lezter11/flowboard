@@ -77,10 +77,12 @@ test('starting an offer with no resolved targets cannot complete the tour', () =
 test('retiring a shared phone control preserves subsequent instructions and terminates', () => {
   const menu = {};
   const steps = [menu, {}, menu, menu];
-  const next = retireStep(steps, 2);
+  const { remaining: next, outcome } = retireStep(steps, 2);
+  assert.equal(outcome, null);
   assert.deepEqual(next, steps.slice(0, 3));
   assert.equal(guideAction(2, next.length), 'Finish');
-  assert.deepEqual(retireStep([menu], 0), []);
+  assert.deepEqual(retireStep([menu], 0), { remaining: [], outcome: 'skipped' });
+  assert.deepEqual(retireStep(['setup', menu], 1), { remaining: ['setup'], outcome: 'skipped' });
   assert.deepEqual(tours.welcome.filter(step => setupTarget(step.target,false,false)).map(step => step.target),
     ['create-project','search','inbox']);
 });

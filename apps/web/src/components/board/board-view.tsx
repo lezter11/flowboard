@@ -91,7 +91,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
-      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
+      if (!singleKeysEnabled() || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || el?.closest('[data-guide], input, textarea, select, [contenteditable="true"], dialog, [role="dialog"]')) return;
       event.preventDefault();
       document.getElementById('searchInput')?.focus();
     };
