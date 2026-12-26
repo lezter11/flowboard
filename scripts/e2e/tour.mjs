@@ -321,5 +321,57 @@ export async function tourFlow({ browser, api, expect, observations }) {
     }
     assert.fail('Setup never reached Finish');
   }, setup.people);
+  await pool.query("UPDATE users SET created_at='2026-12-27' WHERE id IN ($1,$2)", [setup.people.member.user.id, setup.people.manager.user.id]);
+  const home = '/board?id=' + setup.board.id;
+  await visit('member', home, 1440, 'skipped', async (page, guide, press) => {
+    for (let i = 0; i < 7 && !(await guide.getByText('Move a card', { exact: true }).isVisible()); i++) await press('Next');
+    // Do exactly what the step says: drag straight across, where the tour card itself is sitting.
+    const card = page.locator('.card:has([data-guided])');
+    const title = await card.getByRole('heading').innerText();
+    const from = await card.boundingBox();
+    const tour = await guide.boundingBox();
+    const next = await page.locator('.column').nth(1).boundingBox();
+    const y = Math.max(from.y + from.height / 2, tour.y + 20);
+    const x = Math.min(next.x + next.width / 2, tour.x + tour.width - 20);
+    assert.ok(x > next.x && x > tour.x && x < tour.x + tour.width && y < tour.y + tour.height, 'the drop point must be under the tour card: ' + JSON.stringify({ x, y, from, tour, next }));
+    await page.mouse.move(from.x + 60, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 90, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(x, y, { steps: 12 });
+    await expect(guide).toHaveCSS('opacity', '0');
+    await page.mouse.up();
+    await expect(page.locator('.column').nth(1).getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(guide).toHaveCSS('opacity', '1');
+    await expect(guide).toContainText('Move a card');
+    await press('Skip tour');
+  }, setup.people);
+  await visit('manager', home, 1440, 'skipped', async (page, guide, press) => {
+    await press('Skip tour');
+    const manage = page.locator('#rail [aria-controls="navgroup-manage"]');
+    if (await manage.getAttribute('aria-expanded') === 'false') await manage.click();
+    await expect(page.locator('#rail [data-tour="trash"]')).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'collaboration' })));
+    await expect(guide).toContainText('1 of 4');
+    await press('Next');
+    await page.locator('[data-guided][data-tour="activity"]').click();
+    await expect(page).toHaveURL(/\/activity/);
+    await expect(guide).toContainText('Catch up with the team');
+    // Back leads to a step about cards, so it must take people to the board.
+    await press('Back');
+    await expect(page).toHaveURL(/\/board\?/);
+    await expect(guide).toContainText('Follow the conversation');
+    await press('Next');
+    await press('Next');
+    await page.locator('[data-guided][data-tour="import"]').click();
+    await expect(page).toHaveURL(/\/import/);
+    await expect(guide).toContainText('Bring work in from Excel');
+    await page.keyboard.press('Meta+k');
+    await expect(guide).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(guide).toContainText('Bring work in from Excel');
+    await press('Next');
+    await expect(guide).toContainText('Recover a card');
+    await press('Finish');
+  }, setup.people);
   observations.results.push({ name: 'Welcome on empty account, viewer on phone, release, replay, focus and unchanged work', status: 'pass' });
 }

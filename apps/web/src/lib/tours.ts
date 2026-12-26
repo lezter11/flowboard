@@ -140,17 +140,16 @@ export const tours = {
       fallback: 'navigation',
       fallbackBody: 'Open the menu and choose Activity to see recent changes across the project.',
     },
+    // The sidebar shows Import and Trash only to people who may use them.
     {
       target: 'import',
       title: 'Bring work in from Excel',
       body: 'Choose Import and download the template. You can review your cards before adding them.',
-      manageOnly: true,
     },
     {
       target: 'trash',
       title: 'Recover a card',
       body: 'Choose Trash to find recently deleted cards. You have 24 hours to restore a card.',
-      manageOnly: true,
     },
   ],
 } satisfies Record<string, readonly TourStep[]>;

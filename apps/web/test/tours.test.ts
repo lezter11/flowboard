@@ -34,8 +34,11 @@ test('readers skip changes and members skip management', () => {
     .filter(step => allowedStep(step as TourStep,edit,manage)).map(step => step.target);
   assert.ok(!targets(false,false).includes('move'));
   assert.ok(targets(true,false).includes('move'));
-  assert.ok(!targets(true,false).includes('trash'));
-  assert.ok(targets(true,true).includes('trash'));
+  const duplicate = tours['card-workflow'].find(step => step.title === 'Spot repeated work') as TourStep;
+  assert.ok(!allowedStep(duplicate,true,false));
+  assert.ok(allowedStep(duplicate,true,true));
+  // Import and Trash have no rule here: the sidebar only shows those links to people who may use them.
+  assert.match(readFileSync(new URL('../src/components/shell/rail.tsx', import.meta.url),'utf8'), /access\.manage\.map\(\(item\) => <NavLink tour=\{item\}/);
 });
 
 test('skip if there is no room beside the highlighted control', () => {

@@ -45,3 +45,6 @@
 
 /* Visibility is measured immediately after highlighting the normally transparent button. */
 .card .card-move[data-guided] { transition: none; }
+
+/* The Move step asks for a drag, so the card must not cover the column people drop on. */
+body:has(.card.is-dragging, [data-touch-dragging]) [data-guide] { opacity: 0; pointer-events: none; }
