@@ -199,3 +199,13 @@ Round 12 recorded a browser failure with Inside a card at 1 of 4. That is consis
 Fresh local checks passed. Root and web typechecks, web 464/464, contracts 142/142, local PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and browser script syntax.
 
 The locked diagnostic first protected existing evidence, then required explicit test mode. With fresh output, test mode and the synthetic UI database, Chrome aborted at launch with SIGABRT. Zero browser scenarios ran. Architect rerun required for resize, setup, search, Overview, focus and unchanged-work assertions. No full API suite or independent approval claimed.
+
+## Round 14 — findings-13.md and tests-13.md
+
+The supplied failure log shows the desktop rail button outside the viewport at the phone click. The guide now clears its marker during the 350 ms retry, ignores Escape and avoids initial focus while pending, and restores the marker after recovery. Move needs its highlight before checking opacity because the board normally reveals it on hover. A usable control outside the viewport parks the guide in the corner and loses the outline until it returns. This preserves progress without scrolling the user back. Missing or inert controls still go through replacement or retirement.
+
+The owner browser case waits for the exact desktop or phone button. It moves the desktop button beyond the viewport for longer than the retry, checks the guide stays on screen and recovers the same button, then simulates temporary invisibility and presses Escape. This simulates clipping with CSS translation. It does not exercise native wheel scrolling. The root report contains historical duplicate headings. Following the architect's reporting decision, this round records evidence here only.
+
+Root and web typechecks passed, web 464/464, contracts 142/142, synthetic PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and tour script syntax passed. A concurrent web typecheck failed during build output regeneration and passed independently after the build. The full API suite was not rerun.
+
+Locked diagnostic attempts with separate and standard Next output returned /signin 404 with watcher EMFILE errors. WATCHPACK_POLLING=1500 allowed startup, then Chromium aborted with SIGABRT. Zero browser scenarios verified locally. Architect rerun needed for resize, scroll recovery, pending Escape, phone Overview, focus, completion and unchanged-work checks. Independent approval remains open.

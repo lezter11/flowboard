@@ -154,7 +154,27 @@ export async function tourFlow({ browser, api, expect, observations }) {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(guide).toContainText('Add work');
-      await page.locator('[data-guided][data-tour="new-card"]').click();
+      const button = page.locator(width === 390
+        ? '#addCardBtn[data-guided][data-tour="new-card"]'
+        : '#rail [data-guided][data-tour="new-card"]');
+      await expect(button).toBeVisible();
+      if (width === 1440) {
+        const control = page.locator('#rail [data-tour="new-card"]');
+        await control.evaluate(node => node.style.translate = '0 -200vh');
+        await expect(button).toHaveCount(0);
+        await page.waitForTimeout(500);
+        await expect(guide).toContainText('Add work');
+        await expect(guide).toBeInViewport({ ratio: 1 });
+        await control.evaluate(node => node.style.removeProperty('translate'));
+        await expect(button).toBeVisible();
+        await control.evaluate(node => node.style.visibility = 'hidden');
+        await expect(guide).toBeHidden();
+        await page.keyboard.press('Escape');
+        await control.evaluate(node => node.style.removeProperty('visibility'));
+        await expect(guide).toBeVisible();
+        await expect(guide).toContainText('Add work');
+      }
+      await button.click();
       const title = page.locator('[data-tour-block] textarea');
       await expect(guide).toHaveCount(0);
       await title.click();

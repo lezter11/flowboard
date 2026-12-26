@@ -231,7 +231,6 @@ export function Guide({ actor }: { actor: string }) {
       return;
     }
     if (target) {
-      target.setAttribute('data-guided', '');
       target.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
     }
     let retired = false;
@@ -249,12 +248,18 @@ export function Guide({ actor }: { actor: string }) {
       const box = card.getBoundingClientRect();
       const setup = steps.find(step => step.target.startsWith('create-'));
       const bottom = placeGuide(innerWidth, innerHeight, box);
-      const point = setup && setup !== current && rect && bottom && rect.bottom + 14 <= bottom.top
+      const outside = rect && (rect.bottom <= 0 || rect.right <= 0 ||
+        rect.top >= innerHeight || rect.left >= innerWidth);
+      // Move is normally transparent until hover or highlight.
+      if (!outside && current?.target === 'move' && target && !target.hasAttribute('data-guided')) {
+        target.setAttribute('data-guided', '');
+      }
+      const point = outside ? bottom : setup && setup !== current && rect && bottom && rect.bottom + 14 <= bottom.top
         ? bottom : placeGuide(innerWidth, innerHeight, box, rect);
       if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
-          rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
           target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
         // Let the rail transition and React's inert update settle before dropping a step.
+        target.removeAttribute('data-guided');
         if (retry === undefined) {
           card.style.visibility = 'hidden';
           retry = window.setTimeout(() => {
@@ -278,6 +283,9 @@ export function Guide({ actor }: { actor: string }) {
       clearTimeout(retry);
       retry = undefined;
       settled = false;
+      // Keep the same step while the user scrolls. Only highlight an on-screen control.
+      if (outside) target?.removeAttribute('data-guided');
+      else if (target && !target.hasAttribute('data-guided')) target.setAttribute('data-guided', '');
       card.style.visibility = '';
       if (point) {
         card.style.left = point.left + 'px';
@@ -296,7 +304,7 @@ export function Guide({ actor }: { actor: string }) {
     document.addEventListener('focusin', position, true);
     document.addEventListener('toggle', position, true);
     position();
-    if (current && !retired && !blocked() && !typing()) card.focus({preventScroll:true});
+    if (current && retry === undefined && !retired && !blocked() && !typing()) card.focus({preventScroll:true});
     const observer = new ResizeObserver(position);
     observer.observe(card);
     if (target) observer.observe(target);
@@ -304,7 +312,7 @@ export function Guide({ actor }: { actor: string }) {
     window.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !retired && !blocked() && !typing() && (current || card?.contains(document.activeElement))) {
+      if (event.key === 'Escape' && retry === undefined && !retired && !blocked() && !typing() && (current || card?.contains(document.activeElement))) {
         event.stopPropagation();
         finish(current ? 'skipped' : 'dismissed');
       }
