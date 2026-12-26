@@ -30,3 +30,6 @@ Flowboard cannot delete projects today. Add ONLY deletion of sample projects:
 
 ## Rules
 Do not use git (the architect's script commits for you). Do not push, deploy, call hosted services or read secrets. Add focused tests and extend scripts/e2e; never weaken a test. Anything that starts a browser, next dev or next build goes through `/usr/bin/lockf -k /Users/shubham/.codex/worktrees/overnight/browser.lock`. Write docs/reviews/NEXT-UI-20261227/CODEX_REPORT.md honestly (what changed, decisions and alternatives, real test numbers, what is unfinished).
+
+## Note added 27 December, 05:00
+Phase "nav" is finished (commit ed75187): boards are nested under the current project in the sidebar. Do not redo it; build walkthrough steps against that layout. In the sample project keep the steps short and the scope as small as the brief allows. Screenshot and browser tests need the test database variables already exported in your environment.
