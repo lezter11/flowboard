@@ -7,6 +7,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import pg from 'pg';
+import { databaseTls, untrusted, UNTRUSTED } from './lib/database-tls.mjs';
 import { runMigrations } from '../apps/api/src/adapters/migrations.ts';
 
 process.noDeprecation = true; // The pg driver's advice to developers would only confuse the person running this.
@@ -63,8 +64,8 @@ if (!['postgres:', 'postgresql:'].includes(url.protocol)) stop('it should start 
 if (url.port === '6543') stop('this is the transaction pooler. In Supabase choose "Session pooler" or "Direct connection" (port 5432).');
 const local = ['localhost', '127.0.0.1'].includes(url.hostname);
 url.search = '';
-// Encrypted, but Supabase signs with its own certificate authority, so the certificate is not checked against the system list.
-const settings = { connectionString: url.href, connectionTimeoutMillis: 15_000, ...(local ? {} : { ssl: { rejectUnauthorized: false } }) };
+// Supabase signs with its own certificate authority, so the server is checked against that one.
+const settings = { connectionString: url.href, connectionTimeoutMillis: 15_000, ...databaseTls(local) };
 let pool = new pg.Pool({ ...settings, max: 1 });
 pool.on('error', () => {});
 const rows = async (sql, values) => (await pool.query(sql, values)).rows;
@@ -128,7 +129,7 @@ try {
 } catch (error) {
   // Driver messages can include the address or login, so show only the kind of problem.
   const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'UNKNOWN';
-  const hint = { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found. On a home network, use "Session pooler" instead of "Direct connection".', EHOSTUNREACH: 'use "Session pooler" instead of "Direct connection".', ENETUNREACH: 'use "Session pooler" instead of "Direct connection".' }[code];
+  const hint = untrusted(error) ? UNTRUSTED : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found. On a home network, use "Session pooler" instead of "Direct connection".', EHOSTUNREACH: 'use "Session pooler" instead of "Direct connection".', ENETUNREACH: 'use "Session pooler" instead of "Direct connection".' }[code];
   console.error(`\nIt did not finish while ${stage} (${code})${hint ? `: ${hint}` : '.'}\n${changed ? 'The upgrade itself was saved; only the permission step is left. Run this command again.' : 'A failed upgrade is undone by the database, so it is safe to run this command again.'}`);
   process.exitCode = 1;
 } finally { lines.close(); await pool.end().catch(() => {}); }

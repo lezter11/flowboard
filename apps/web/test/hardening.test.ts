@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { api, ApiError } from '../src/lib/api.ts';
 import { timeLimited } from '../src/lib/error-codes.ts';
 import { withGrant, withRead, withRole } from '../src/lib/instant-updates.ts';
-import { hasHiddenDetails, prepareImage, type ImageEnv } from '../src/lib/image-prepare.ts';
+import { hasHiddenDetails, prepareImage, withoutHiddenDetails, type ImageEnv } from '../src/lib/image-prepare.ts';
 
 const bytes = (...parts: Array<number[] | string>) => new Uint8Array(parts.flatMap((part) => (typeof part === 'string' ? [...part].map((c) => c.charCodeAt(0)) : part)));
 const SOF = [0xff, 0xc0, 0, 11, 8, 0, 60, 0, 80, 1, 1, 0x11, 0];
@@ -67,4 +67,56 @@ test('a role or board access change shows for that person only', () => {
   assert.deepEqual(withGrant(access, 'u2', true, { userId: 'u2' }), { accessRevision: 7, grants: [{ userId: 'u1' }, { userId: 'u2' }] });
   assert.deepEqual(withGrant(access, 'u1', true, { userId: 'u1' })!.grants, [{ userId: 'u1' }]);
   assert.deepEqual(withGrant(access, 'u1', false, { userId: 'u1' })!.grants, []);
+});
+
+test('a photo whose details cannot be removed is refused, never sent with them', async () => {
+  const drawn = { decode: async () => ({ width: 80, height: 60 }), hasAlpha: async () => false, encode: async () => null, sha256: async () => 'x' };
+  const broken: Array<Partial<ImageEnv>> = [{}, { encode: async () => { throw new Error('memory'); } }, { decode: async () => { throw new Error('unreadable'); } }];
+  for (const part of broken) {
+    await assert.rejects(prepareImage(new File([located], 'home.jpg', { type: 'image/jpeg' }), { ...drawn, ...part }), (error: unknown) => (error as { reason?: string }).reason === 'hidden-details');
+    // The same trouble with a clean file still sends the original.
+    assert.equal((await prepareImage(new File([plain], 'home.jpg', { type: 'image/jpeg' }), { ...drawn, ...part })).blob.size, plain.length);
+  }
+});
+
+test('an animated picture keeps every frame and loses its details', async () => {
+  const chunk = (name: string, data: number[]) => [...bytes(name), data.length, 0, 0, 0, ...data, ...(data.length % 2 ? [0] : [])];
+  const vp8x = [0x02 | 0x08 | 0x04, 0, 0, 0, 79, 0, 0, 59, 0, 0]; const frame = chunk('ANMF', [1, 2, 3]);
+  const body = [...chunk('VP8X', vp8x), ...chunk('ANIM', [0, 0, 0, 0, 0, 0]), ...frame, ...frame, ...chunk('EXIF', [7, 7, 7]), ...chunk('XMP ', [8, 8])];
+  const animated = bytes('RIFF', [body.length + 4, 0, 0, 0], 'WEBP', body);
+  const env: ImageEnv = { decode: async () => { throw new Error('not needed'); }, hasAlpha: async () => false, encode: async () => null, sha256: async () => 'x' };
+  const sent = await prepareImage(new File([animated], 'party.webp', { type: 'image/webp' }), env);
+  const out = new Uint8Array(await sent.blob.arrayBuffer());
+  assert.equal(hasHiddenDetails(animated), true); assert.equal(hasHiddenDetails(out), false);
+  assert.equal(new DataView(out.buffer).getUint32(4, true), out.length - 8); assert.equal(sent.byteLength, out.length);
+  assert.equal(out[20], 0x02, 'still marked as animated, no longer as holding details');
+  assert.equal(String.fromCharCode(...out).split('ANMF').length - 1, 2);
+  // A file that ends too early is refused.
+  assert.equal(withoutHiddenDetails(animated.slice(0, -3)), null);
+  await assert.rejects(prepareImage(new File([animated.slice(0, -3)], 'party.webp', { type: 'image/webp' }), env), (error: unknown) => (error as { reason?: string }).reason === 'hidden-details');
+});
+
+test('a picture or report that stops halfway ends with a clear message', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => ({ ok: true, headers: new Headers({ 'content-type': 'text/csv' }), blob: () => new Promise((_resolve, reject) => {
+    init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+  }) }));
+  for (const start of [() => api.fetchImageBlob('img_1'), () => api.getImportReport('imp_1')]) {
+    const slow = start(); const ended = assert.rejects(slow, (error: unknown) => error instanceof ApiError && error.code === 'REQUEST_TIMEOUT');
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    t.mock.timers.tick(120_000); await ended;
+  }
+});
+
+test('an upload that stops moving ends; one that keeps moving does not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let xhr: any;
+  (globalThis as any).XMLHttpRequest = class { upload: any = {}; constructor() { xhr = this; } open() {} setRequestHeader() {} getResponseHeader() { return null; } send() {} abort() { this.onabort(); } onabort() {} };
+  t.after(() => { delete (globalThis as any).XMLHttpRequest; });
+  let over = false;
+  const upload = api.putImageContent('upl_1', new Blob(['x'])).finally(() => { over = true; });
+  const ended = assert.rejects(upload, (error: unknown) => error instanceof ApiError && error.code === 'REQUEST_TIMEOUT');
+  for (let i = 0; i < 4; i += 1) { t.mock.timers.tick(50_000); xhr.upload.onprogress({ lengthComputable: true, loaded: i, total: 9 }); }
+  await Promise.resolve(); assert.equal(over, false);
+  t.mock.timers.tick(60_000); await ended;
 });

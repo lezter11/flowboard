@@ -154,6 +154,8 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
 
   // 1. Correlation middleware: assigns or validates x-request-id and sets requestId in context
   app.use('*', correlationMiddleware);
+  // 2. Timing starts here, so sign-in, token and limit checks count towards the time a person waited.
+  app.use('*', timingMiddleware);
   // OAuth/consent forms own a bounded cancellable16KiB reader and actual work
   // lifetime before the general body buffer, cookie policy and rate middleware.
   app.use('*', hostedOAuthBodyMiddleware({
@@ -207,9 +209,6 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
     options?.windowCounter ?? ((c) => postgresWindowCounter(getPool(c))),
     rateLimitOptions,
   ));
-
-  // 2. Timing middleware: measures request duration and attaches Server-Timing header
-  app.use('*', timingMiddleware);
 
   // A single isolate owns one buffered image write/full decode at a time. This
   // precedes Hono's body buffer and bounds slow streamed bodies independently.

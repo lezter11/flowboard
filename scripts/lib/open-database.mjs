@@ -1,6 +1,7 @@
 // Opens one environment's database for a guided command: asks for the password without showing it, checks that it is the
 // environment that was named, and works in Flowboard's own schema as the owner of its tables.
 import pg from 'pg';
+import { databaseTls, untrusted, UNTRUSTED } from './database-tls.mjs';
 
 const ROLES = { uat: 'flowboard_uat_runtime', production: 'flowboard_prod_runtime' };
 export class Stop extends Error {}
@@ -12,7 +13,7 @@ export async function openDatabase(target, host, ask) {
   for (let tries = 0; !password && tries < 5; tries += 1) password = await ask(`Paste the ${target.toUpperCase()} database password (nothing will appear), then press Enter: `, true);
   if (!password) throw new Stop('no password was pasted.');
   if (/^postgres(ql)?:\/\//i.test(password)) throw new Stop('that is a connection string. Paste only the password.');
-  const client = new pg.Client({ host: server, port: Number(port), user: 'postgres', database: 'postgres', password, connectionTimeoutMillis: 15_000, ...(local ? {} : { ssl: { rejectUnauthorized: false } }) });
+  const client = new pg.Client({ host: server, port: Number(port), user: 'postgres', database: 'postgres', password, connectionTimeoutMillis: 15_000, ...databaseTls(local) });
   client.on('error', () => {});
   try {
     await client.connect();
@@ -29,4 +30,4 @@ export async function openDatabase(target, host, ask) {
 }
 
 /** What went wrong in plain words. Driver messages can name the server or login, so they are never shown. */
-export const explain = (error) => (error instanceof Stop ? error.message : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code] ?? `something went wrong (${error?.code ?? 'unknown'}).`);
+export const explain = (error) => (error instanceof Stop ? error.message : untrusted(error) ? UNTRUSTED : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code] ?? `something went wrong (${error?.code ?? 'unknown'}).`);

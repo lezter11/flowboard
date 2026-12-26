@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
+import { logRequestFailure } from './failure-log.ts';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
 
@@ -18,4 +19,6 @@ export const correlationMiddleware: MiddlewareHandler<{
   c.header(REQUEST_ID_HEADER, requestId);
   await next();
   c.header(REQUEST_ID_HEADER, requestId);
+  // The one place every answer passes, so a 5xx that a route answers itself is logged as well.
+  if (c.res.status >= 500) logRequestFailure(c, c.error, c.res.status, requestId);
 };

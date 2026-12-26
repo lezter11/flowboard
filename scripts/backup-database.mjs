@@ -10,6 +10,7 @@ import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { databaseTls, dumpTls, untrusted, UNTRUSTED } from './lib/database-tls.mjs';
 import { prompt } from './lib/hidden-prompt.mjs';
 
 process.noDeprecation = true;
@@ -55,7 +56,7 @@ try {
   const login = { host: server, port: Number(port), user: local ? process.env.FLOWBOARD_BACKUP_TEST_USER ?? 'postgres' : 'postgres', database: local ? process.env.FLOWBOARD_BACKUP_TEST_DATABASE ?? 'postgres' : 'postgres' };
 
   stage = 'connecting';
-  client = new pg.Client({ ...login, password, connectionTimeoutMillis: 15_000, ...(local ? {} : { ssl: { rejectUnauthorized: false } }) });
+  client = new pg.Client({ ...login, password, connectionTimeoutMillis: 15_000, ...databaseTls(local) });
   client.on('error', () => {});
   await client.connect();
   stage = 'checking the database';
@@ -79,7 +80,7 @@ try {
   saved = path.join(folder, `${name}.dump`); part = `${saved}.part`;
   await writeFile(part, '', { mode: 0o600 });
   await run('pg_dump', ['--format=custom', '--no-owner', '--no-acl', `--schema=${schema}`, `--snapshot=${snapshot}`, `--file=${part}`],
-    { env: { PGHOST: login.host, PGPORT: String(login.port), PGUSER: login.user, PGDATABASE: login.database, PGPASSWORD: password, PGSSLMODE: local ? 'disable' : 'require', PGCONNECT_TIMEOUT: '15' } });
+    { env: { PGHOST: login.host, PGPORT: String(login.port), PGUSER: login.user, PGDATABASE: login.database, PGPASSWORD: password, ...dumpTls(local), PGCONNECT_TIMEOUT: '15' } });
   await rename(part, saved); part = undefined;
   const hash = createHash('sha256'); for await (const chunk of createReadStream(saved)) hash.update(chunk);
   console.log(`Saved: ${saved} (${Math.max(1, Math.round((await stat(saved)).size / 1024))} KB)`);
@@ -131,7 +132,7 @@ try {
   console.log('\nThe file holds real customer data. Keep it on this computer or in a private, encrypted place.\nTell Claude what the CHECK or OK lines say; they contain no secrets.');
   if (!tested || / of /.test(pictures)) process.exitCode = 1;
 } catch (error) {
-  const hint = { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code];
+  const hint = untrusted(error) ? UNTRUSTED : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code];
   console.error(`\nStopped while ${stage}: ${error instanceof Stop ? error.message : hint ?? error?.code ?? 'unknown problem'}\nThe database was only read, never changed.`);
   process.exitCode = 1;
 } finally {

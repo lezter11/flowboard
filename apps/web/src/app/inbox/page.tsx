@@ -137,7 +137,7 @@ export default function InboxPage() {
                 : visible.map(row)}
             </div>
           </div>
-          <div className="stream-foot"><span className="tabular">{visible.length} of {items.length} loaded</span><FeedControls name="notifications" queryKey={queryKey} feed={feed} loaded={items.length} /></div>
+          <div className="stream-foot"><span className="tabular">{feed.isPending ? '—' : `${visible.length} of ${items.length} loaded`}</span><FeedControls name="notifications" queryKey={queryKey} feed={feed} loaded={items.length} /></div>
         </section>
 
         <aside className="inbox-detail" aria-labelledby="detailTitle" tabIndex={-1}>

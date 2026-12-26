@@ -22,9 +22,10 @@
 .list-loading-row > .bone + .bone { margin-top: 2px; }
 .list-loading-row > .bone:last-child { margin-top: 8px; }
 
-/* A new page fades in instead of appearing with a jump. Nothing moves, and people who asked for less motion see no fade. */
+/* A new page fades in instead of appearing with a jump. Nothing moves, and people who asked for less motion see no fade.
+   It never starts at 0: the walkthrough looks for its steps while a page appears, and skips what is fully transparent. */
 @media (prefers-reduced-motion: no-preference) { :where(.page > *) { animation: page-in 140ms ease-out; } }
-@keyframes page-in { from { opacity: 0; } }
+@keyframes page-in { from { opacity: .4; } }
 
 /* An opened card must be visible at once here, or the browser refuses to give it focus and Escape cannot close it. */
 @media (prefers-reduced-motion: reduce) { .drawer.is-open { transition: none !important; } }

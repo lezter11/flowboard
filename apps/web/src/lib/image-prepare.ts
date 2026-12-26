@@ -24,7 +24,7 @@ export const WEBP_QUALITY = 0.82;
 export const JPEG_QUALITY = 0.85;
 const RETRY_QUALITIES = [0.7, 0.55];
 
-export type PrepareFailure = 'unsupported-type' | 'too-large-input' | 'too-many-pixels' | 'still-too-large' | 'unreadable' | 'conversion-required';
+export type PrepareFailure = 'unsupported-type' | 'too-large-input' | 'too-many-pixels' | 'still-too-large' | 'unreadable' | 'conversion-required' | 'hidden-details';
 export class PrepareError extends Error {
   readonly reason: PrepareFailure;
   constructor(reason: PrepareFailure, message: string) { super(message); this.name = 'PrepareError'; this.reason = reason; }
@@ -151,6 +151,30 @@ export function hasHiddenDetails(b: Uint8Array): boolean {
   return false;
 }
 
+/** An animated WebP without its hidden details; every frame stays as it was. Null when the file is not laid out as expected. */
+export function withoutHiddenDetails(b: Uint8Array): Uint8Array<ArrayBuffer> | null {
+  const tag = (o: number) => String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WEBP') return null;
+  const kept: Uint8Array[] = [];
+  for (let o = 12; o < b.length;) {
+    if (o + 8 > b.length) return null;
+    const size = (b[o + 4]! | (b[o + 5]! << 8) | (b[o + 6]! << 16) | (b[o + 7]! << 24)) >>> 0;
+    const end = o + 8 + size + (size & 1);
+    if (end > b.length) return null;
+    if (!['EXIF', 'XMP '].includes(tag(o))) {
+      const chunk = b.slice(o, end);
+      // The header says which kinds of details follow. They are gone, so its two bits go too.
+      if (tag(o) === 'VP8X') chunk[8] = chunk[8]! & ~0x0c;
+      kept.push(chunk);
+    }
+    o = end;
+  }
+  const length = kept.reduce((sum, chunk) => sum + chunk.length, 12);
+  const out = new Uint8Array(length); out.set(b.subarray(0, 12)); new DataView(out.buffer).setUint32(4, length - 8, true);
+  let at = 12; for (const chunk of kept) { out.set(chunk, at); at += chunk.length; }
+  return hasHiddenDetails(out) ? null : out;
+}
+
 /** The alpha check only needs a sample, so it never reads more than this many pixels per side. */
 export const ALPHA_SAMPLE_SIDE = 256;
 export function alphaSampleSize(width: number, height: number): { width: number; height: number } {
@@ -191,13 +215,17 @@ export async function prepareImage(file: File, env: ImageEnv): Promise<Prepared>
   if (file.size > INPUT_MAX_BYTES) throw new PrepareError('too-large-input', 'This file is too large to prepare in the browser (over 40 MB).');
 
   let requiresColorConversion=false;
+  let cleanse=false;
   const keep = async (note: string, outcome: Prepared['outcome'], dims: { width: number; height: number } | null): Promise<Prepared> => {
     if(requiresColorConversion)throw new PrepareError('conversion-required','This JPEG needs color conversion. Export an RGB JPEG or PNG, or try a browser that can convert this image.');
+    // The original is never sent while it still says where or when it was taken.
+    if(cleanse)throw new PrepareError('hidden-details','This photo holds hidden details, such as where it was taken, and this browser could not remove them. Take a screenshot of the photo and add that instead.');
     if (file.size > SERVER_MAX_BYTES) throw new PrepareError('still-too-large', 'This image is over 10 MB and could not be made smaller. Try a smaller image.');
     const sha = await env.sha256(await file.arrayBuffer());
     return { blob: file, filename: file.name, contentType: file.type as AcceptedType, byteLength: file.size, sha256: sha, width: dims?.width ?? null, height: dims?.height ?? null, outcome, originalBytes: file.size, note };
   };
 
+  cleanse=hasHiddenDetails(new Uint8Array(await file.arrayBuffer()));
   // Cheap header read first, so a 40-megapixel file is refused before we decode it.
   const head = new Uint8Array(await file.slice(0, 1024 * 1024).arrayBuffer());
   if(file.type==='image/jpeg'){
@@ -212,6 +240,11 @@ export async function prepareImage(file: File, env: ImageEnv): Promise<Prepared>
   // Re-encoding would flatten an animation to one frame: keep the original, or refuse when it cannot be uploaded as is.
   if (file.type === 'image/webp' && isAnimatedWebp(head)) {
     if (file.size > SERVER_MAX_BYTES) throw new PrepareError('still-too-large', 'This animated image is over 10 MB. Animated images are uploaded as they are, so try a smaller one.');
+    if (cleanse) {
+      const clean = withoutHiddenDetails(new Uint8Array(await file.arrayBuffer()));
+      if (!clean) return await keep('', 'unchanged', known);
+      return { blob: new Blob([clean], { type: file.type }), filename: file.name, contentType: 'image/webp', byteLength: clean.length, sha256: await env.sha256(clean.buffer), width: known?.width ?? null, height: known?.height ?? null, outcome: 'optimised', originalBytes: file.size, note: `${mb(clean.length)}, animated; hidden photo details removed` };
+    }
     return await keep(`${mb(file.size)}, animated; uploading the original`, 'unchanged', known);
   }
 
@@ -222,7 +255,6 @@ export async function prepareImage(file: File, env: ImageEnv): Promise<Prepared>
     if (source.width * source.height > SERVER_MAX_PIXELS) throw new PrepareError('too-many-pixels', `This image is ${(source.width * source.height / 1e6).toFixed(0)} megapixels. The limit is 20.`);
     const initialPlan = decide(source);
     // A small photo is normally sent as it is, unless that would share where and when it was taken.
-    const cleanse=hasHiddenDetails(new Uint8Array(await file.arrayBuffer()));
     const plan:Decision = (requiresColorConversion||cleanse)&&initialPlan.action==='original'
       ?{action:'encode',width:source.width,height:source.height,resized:false}:initialPlan;
     if (plan.action === 'original') return await keep(`${mb(file.size)}, already small`, 'unchanged', source);

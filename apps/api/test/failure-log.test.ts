@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { Hono } from 'hono';
+import { createApp } from '../src/http/app.ts';
 import { HttpError } from '../src/http/errors.ts';
 import { correlationMiddleware } from '../src/http/middleware/correlation.ts';
 import { errorHandler } from '../src/http/middleware/error-handler.ts';
@@ -66,4 +67,20 @@ test('only slow requests are logged, files get longer, and nothing private is wr
   assert.deepEqual([line.event, line.method, line.route, line.durationMs], ['request_slow', 'GET', '/api/v1/boards/:x/cards', 1235]);
   assert.match(line.requestId, /./);
   assert.doesNotMatch(lines.join(), /salary|titleQuery/);
+});
+
+test('a 5xx that a route or a check answers itself is logged once with the same reference, and waiting before the route counts', async (t) => {
+  const lines = capture(t); const slow: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => { slow.push(line); });
+  const failures = () => lines.map((line) => JSON.parse(line)).filter((line) => line.event === 'request_failed');
+  const down = createApp(async () => { throw new Error('postgres://secret'); }, { rateLimitBindingsRequired: true, windowCounter: () => ({ consume: async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); throw new Error('counter down'); } }), rateLimiter: () => ({ limit: async () => ({ success: true }) }) });
+  const ready = await down.request('/health/ready');
+  assert.equal(ready.status, 503);
+  assert.deepEqual(failures().map((line) => [line.status, line.route, line.requestId]), [[503, '/health/ready', (await ready.json() as any).error.requestId]]);
+  const start = await down.request('/api/v1/auth/google/start', { headers: { 'cf-connecting-ip': '192.0.2.9' } });
+  assert.equal(start.status, 503);
+  assert.equal(failures().length, 2); assert.equal(failures()[1].requestId, (await start.json() as any).error.requestId);
+  const waited = slow.map((line) => JSON.parse(line)).find((line) => line.event === 'request_slow');
+  assert.ok(waited.durationMs >= 1_050, 'the limit check is part of the wait');
+  assert.doesNotMatch([...lines, ...slow].join(), /secret/);
 });

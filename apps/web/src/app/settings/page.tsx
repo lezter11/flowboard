@@ -39,7 +39,7 @@ function SettingsScreen() {
   const [endAllError, setEndAllError] = useState('');
   const endAll = async () => {
     setEndingAll(true); setEndAllError('');
-    try { await signOutEverywhere(); } catch (error) { setEndAllError(`You are still signed in. ${describeError(error)}`); setEndingAll(false); }
+    try { await signOutEverywhere(); } catch (error) { setEndAllError(error instanceof ApiError && error.status ? `You are still signed in. ${describeError(error)}` : 'We could not confirm this. Some browsers may already be signed out. Check your connection and try again.'); setEndingAll(false); }
   };
   const shell = useShell();
   const toast = useToast();

@@ -20,9 +20,12 @@ export async function accountSummary(client, email) {
 export async function removeAccount(client, email) {
   await client.query('BEGIN');
   try {
-    const { id, owned } = await accountSummary(client, email);
-    if (owned.length) throw new RemovalRefused(`this person still owns ${owned.length} project${owned.length === 1 ? '' : 's'}: ${owned.map((item) => item.name).join(', ')}.`);
+    // First stop anything the person is doing now: the lock that creating a project takes, then the person's row (same order as the app). Then look.
+    const { id } = await accountSummary(client, email);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:user:${id}`]);
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [id]);
+    const { owned } = await accountSummary(client, email);
+    if (owned.length) throw new RemovalRefused(`this person still owns ${owned.length} project${owned.length === 1 ? '' : 's'}: ${owned.map((item) => item.name).join(', ')}.`);
     // Sign out everywhere, and end every access token and connected app.
     for (const table of ['sessions', 'personal_access_tokens', 'mcp_oauth_connections', 'mcp_oauth_authorization_requests', 'user_guides']) await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [id]);
     // Ending a membership also clears the person's board access (trigger from migration 0007).
@@ -31,6 +34,9 @@ export async function removeAccount(client, email) {
     await client.query('DELETE FROM notifications WHERE user_id = $1', [id]);
     await client.query('DELETE FROM idempotency_receipts WHERE actor_id = $1', [id]);
     const former = `deleted-${id.replace(/[^a-z0-9]/gi, '').slice(-32).toLowerCase()}@deleted.invalid`;
+    // An invitation email that is still waiting holds the address and the link. It is dropped, not sent.
+    await client.query(`UPDATE outbox SET status = 'failed', settled_at = NOW(), payload = jsonb_build_object('invitationId', payload->>'invitationId')
+      WHERE event_type = 'invitation.created' AND payload->>'invitationId' IN (SELECT id FROM project_invitations WHERE lower(btrim(email)) = lower(btrim($1)))`, [email]);
     await client.query(`UPDATE project_invitations SET status = CASE WHEN status = 'pending' THEN 'revoked' ELSE status END, email = $2, updated_at = NOW() WHERE lower(btrim(email)) = lower(btrim($1))`, [email, former]);
     await client.query(`UPDATE users SET email = $2, display_name = 'Deleted person', first_name = NULL, last_name = NULL, name_confirmed_at = NOW(), avatar_url = NULL,
       google_issuer = NULL, google_subject = NULL, google_email_conflict = FALSE, updated_at = NOW() WHERE id = $1`, [id, former]);

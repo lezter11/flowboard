@@ -87,14 +87,17 @@ export default {
     // Worker requests. Real Hyperdrive pooling is a later hosted verification.
     const connectionString = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
     if (!connectionString) {
+      const requestId = crypto.randomUUID();
+      console.error(JSON.stringify({ level: 'error', event: 'request_failed', requestId, status: 500, code: 'CONFIG_ERROR' }));
       return new Response(
         JSON.stringify({
           error: {
             code: 'CONFIG_ERROR',
             message: 'Missing HYPERDRIVE or DATABASE_URL binding in Worker environment.',
+            requestId,
           },
         }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } },
+        { status: 500, headers: { 'Content-Type': 'application/json', 'x-request-id': requestId } },
       );
     }
 

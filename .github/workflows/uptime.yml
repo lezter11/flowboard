@@ -16,11 +16,13 @@ jobs:
     steps:
       - name: Ask the website, the API and the database for an answer
         run: |
+          # /health/jobs arrives with a later release than this file may. Until then the site sends it to sign-in (302) or answers 404, which is not an outage.
           check() {
             # Three tries over about a minute, so one lost request does not raise an alarm.
             for try in 1 2 3; do
               code=$(curl --silent --max-time 15 --output body.txt --write-out '%{http_code}' "https://flowboard-app.pages.dev$1" || true)
               if [ "$code" = 200 ] && grep -q "$2" body.txt; then echo "OK $1"; return 0; fi
+              if [ "$1" = /health/jobs ] && { [ "$code" = 302 ] || [ "$code" = 404 ]; }; then echo "::notice::$1 is not live yet"; return 0; fi
               echo "Try $try: $1 answered ${code:-nothing}"; sleep 20
             done
             echo "::error::Flowboard production is not answering at $1"; return 1

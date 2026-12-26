@@ -112,7 +112,22 @@ function parseRetryAfter(value: string | null): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.ceil(n) : null;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+/** Whole files need longer than a normal answer: 10 MB in two minutes is a slow phone connection. */
+const FILE_LIMIT_MS = 120_000;
+/** An upload may take as long as it needs while it still moves. */
+const UPLOAD_STALL_MS = 60_000;
+
+/** Downloads a file within the time limit; the limit covers every byte. */
+async function download<T>(path: string, read: (response: Response) => Promise<T>): Promise<T> {
+  const limit = timeLimited(null, FILE_LIMIT_MS);
+  try { return await read(await fetch(path, { credentials: 'same-origin', signal: limit.signal })); }
+  catch (error) {
+    if (limit.timedOut()) throw new ApiError(0, 'REQUEST_TIMEOUT', TIMEOUT_MESSAGE);
+    throw isNetworkFailure(error) ? new ApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE) : error;
+  } finally { limit.done(); }
+}
+
+async function request<T>(path: string, { limitMs, ...options }: RequestInit & { limitMs?: number } = {}): Promise<T> {
   const url = path;
   const headers = new Headers(options.headers || {});
   
@@ -121,7 +136,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   // The limit covers the whole answer, not only its first byte.
-  const limit = timeLimited(options.signal);
+  const limit = timeLimited(options.signal, limitMs);
   let response: Response;
   let data;
   try {
@@ -157,7 +172,11 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
     xhr.open('PUT', path);
     xhr.withCredentials = true;
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = (event) => { if (event.lengthComputable) opts.onProgress?.(event.loaded / event.total); };
+    let stalled = false; let timer: ReturnType<typeof setTimeout>;
+    const moving = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; xhr.abort(); }, UPLOAD_STALL_MS); };
+    xhr.onloadend = () => clearTimeout(timer);
+    moving();
+    xhr.upload.onprogress = (event) => { moving(); if (event.lengthComputable) opts.onProgress?.(event.loaded / event.total); };
     xhr.onload = () => {
       let data: { error?: { code?: string; message?: string; details?: unknown } } | null = null;
       try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
@@ -165,7 +184,7 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
       reject(new ApiError(xhr.status, data?.error?.code || 'HTTP_ERROR', data?.error?.message || `HTTP request failed with status ${xhr.status}`, data?.error?.details));
     };
     xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE));
-    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+    xhr.onabort = () => { clearTimeout(timer); reject(stalled ? new ApiError(0, 'REQUEST_TIMEOUT', TIMEOUT_MESSAGE) : new DOMException('Upload cancelled', 'AbortError')); };
     if (opts.signal) { if (opts.signal.aborted) { reject(new DOMException('Upload cancelled', 'AbortError')); return; } opts.signal.addEventListener('abort', () => xhr.abort(), { once: true }); }
     xhr.send(blob);
   });
@@ -208,13 +227,14 @@ export const api = {
   },
   /** Image bytes as a Blob. The caller turns it into an object URL and revokes it; no image URL is ever put on the page. */
   async fetchImageBlob(imageId: string, kind: 'content' | 'thumbnail' = 'content'): Promise<Blob> {
-    const response = await fetch(`/api/v1/images/${encodeURIComponent(imageId)}/${kind}`, { credentials: 'same-origin' }).catch((error: unknown) => { throw isNetworkFailure(error) ? new ApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE) : error; });
+    return download(`/api/v1/images/${encodeURIComponent(imageId)}/${kind}`, async (response) => {
     if (!response.ok) {
       let body: { error?: { code?: string; message?: string } } | null = null;
       try { body = await response.json(); } catch { /* not JSON */ }
       throw new ApiError(response.status, body?.error?.code || 'HTTP_ERROR', body?.error?.message || `HTTP request failed with status ${response.status}`);
     }
     return response.blob();
+    });
   },
   async deleteImage(imageId: string, expectedVersion: number, idempotencyKey?: string): Promise<void> {
     await request<unknown>(`/api/v1/images/${encodeURIComponent(imageId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify({ expectedVersion }) });
@@ -346,7 +366,7 @@ export const api = {
     const form = new FormData();
     form.set('file', file);
     form.set('defaultColumnId', defaultColumnId);
-    return request<ImportStatusResponse>(`/api/v1/boards/${encodeURIComponent(boardId)}/imports`, { method: 'POST', body: form });
+    return request<ImportStatusResponse>(`/api/v1/boards/${encodeURIComponent(boardId)}/imports`, { method: 'POST', body: form, limitMs: FILE_LIMIT_MS });
   },
 
   async getImportStatus(importId:string, options:{limit?:number;cursor?:string;signal?:AbortSignal}={}):Promise<ImportStatusResponse> {
@@ -359,12 +379,11 @@ export const api = {
     return request(`/api/v1/imports/${encodeURIComponent(importId)}/mappings`,{method:'POST',body:JSON.stringify({mappings:{},mappingEntries,expectedVersion:input.expectedVersion})});
   },
   async getImportReport(importId:string):Promise<Blob> {
-    let response:Response;
-    try {response=await fetch(`/api/v1/imports/${encodeURIComponent(importId)}/report`,{credentials:'same-origin'});}
-    catch(error){if(isNetworkFailure(error)) throw new ApiError(0,'NETWORK_ERROR',NETWORK_MESSAGE);throw error;}
+    return download(`/api/v1/imports/${encodeURIComponent(importId)}/report`,async(response)=>{
     if(!response.ok){const payload=await response.json().catch(()=>null);throw new ApiError(response.status,payload?.error?.code??'HTTP_ERROR','Could not download the import report.');}
     if(!response.headers.get('content-type')?.toLowerCase().startsWith('text/csv')) throw new ApiError(502,'INVALID_RESPONSE','The import report was not a CSV file.');
     return response.blob();
+    });
   },
 
   async commitImport(importId: string, input: CommitImportInput, idempotencyKey?: string): Promise<ImportStatusResponse> {

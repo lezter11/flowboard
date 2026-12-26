@@ -52,7 +52,7 @@ async function answers(address, wanted, tries = 6) {
 async function main() {
   const commit = git('rev-parse', 'HEAD');
   if (git('status', '--porcelain')) throw new Refused('there are unsaved changes. Commit them first, so what is checked is what goes live.');
-  const runs = JSON.parse(run('gh', ['run', 'list', '--repo', REPOSITORY, '--workflow', 'ci.yml', '--commit', commit, '--limit', '20', '--json', 'databaseId,headSha,status,conclusion']));
+  const runs = JSON.parse(run('gh', ['run', 'list', '--repo', REPOSITORY, '--workflow', 'ci.yml', '--commit', commit, '--event', 'push', '--limit', '20', '--json', 'databaseId,headSha,status,conclusion']));
   const problem = checksVerdict(runs, commit);
   if (problem) throw new Refused(problem);
   const before = current();
