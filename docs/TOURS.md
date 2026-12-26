@@ -5,3 +5,5 @@ Write steps in apps/web/src/lib/tours.ts. Use one short title and one or two sen
 Add a matching release in the Settings release notes panel. Register its ID in GUIDE_IDS in packages/contracts and extend the SQL check with a new additive migration. Set the server release date and eligible release in the guides route at publication. Regenerate OpenAPI and embedded migrations, then run the web, contract, guide, auth matrix and browser tests. Verify on a narrow phone with a Viewer and on desktop with an Owner. Confirm that opening a tour never submits a work form.
 
 A browser remembers each outcome under the signed-in account ID. A successful eligibility read retries missing receipts after an upgrade. If the read fails, automatic prompts wait for a later load. Manual replay remains available. The first saved outcome wins, so replaying cannot erase the original choice.
+
+The confirmed first-tour cutoff is 2026-12-26 00:00 UTC. People who joined at or after that instant have never had a tour, so they qualify for welcome. Earlier accounts qualify for plan-and-link. Keep this boundary separate from the date shown in release notes.

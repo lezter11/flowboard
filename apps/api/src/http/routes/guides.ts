@@ -21,12 +21,13 @@ guideRoutes.get('/', authMiddleware, async (c) => {
     "SELECT created_at >= TIMESTAMPTZ '2026-12-26 00:00:00+00' AS newcomer FROM users WHERE id=$1",
     [actor.id],
   );
+  if (!account.rows[0]) throw HttpError.unauthorized();
   const ready = await available(pool);
   const seen = ready ? (await pool.query<{ guide_id: GuideId }>(
     'SELECT guide_id FROM user_guides WHERE user_id=$1 ORDER BY guide_id', [actor.id],
   )).rows.map(row => row.guide_id) : [];
   const data: GuidesResponse = {
-    eligible: account.rows[0]?.newcomer ? 'welcome' : 'plan-and-link',
+    eligible: account.rows[0].newcomer ? 'welcome' : 'plan-and-link',
     available: ready,
     seen,
   };
@@ -38,7 +39,7 @@ guideRoutes.put('/:guideId', authMiddleware, async (c) => {
   const actor = c.get('actor');
   if (!actor) throw HttpError.unauthorized();
   const id = parseOrThrow(guideIdSchema, c.req.param('guideId'));
-  const { outcome } = parseOrThrow(guideInputSchema, await c.req.json().catch(() => null));
+  const { outcome } = parseOrThrow(guideInputSchema, await c.req.json());
   const pool = getPool(c);
   const ready = await available(pool);
   if (ready) {

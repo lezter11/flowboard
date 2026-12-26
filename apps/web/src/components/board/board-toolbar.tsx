@@ -57,7 +57,7 @@ export function BoardToolbar({ lead, filters, onFilters, people, columns, locked
   const clearMenu = { assignees: EMPTY_FILTERS.assignees, due: EMPTY_FILTERS.due, priority: EMPTY_FILTERS.priority, column: EMPTY_FILTERS.column };
 
   const narrow = useMedia(NARROW);
-  const layoutSwitch = <SegmentedControl label="Layout" className="layout-switch" value={view} onChange={onView}
+  const layoutSwitch = <SegmentedControl tour="layout" label="Layout" className="layout-switch" value={view} onChange={onView}
     segments={(Object.keys(LAYOUT_NAMES) as BoardLayout[]).map((value) => ({ value, label: LAYOUT_NAMES[value], icon: value }))} />;
 
   return (

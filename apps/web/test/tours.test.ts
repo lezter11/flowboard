@@ -1,3 +1,5 @@
+import { GUIDE_IDS } from '@flowboard/contracts';
+import { retireStep, setupTarget } from '../src/lib/guide-state.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -47,13 +49,17 @@ test('each release has a tour and every short step points at a real source attri
   const root = new URL('../src/', import.meta.url);
   const source = readdirSync(root,{recursive:true,encoding:'utf8'}).filter(path => path.endsWith('.tsx'))
     .map(path => readFileSync(new URL(path,root),'utf8')).join('\n');
+  assert.deepEqual(Object.keys(tours).sort(), [...GUIDE_IDS].sort());
+  const rail = readFileSync(new URL('components/shell/rail.tsx', root), 'utf8');
+  const manage = rail.match(/const MANAGE:[^=]+= \{([^]*?)\n\};/)?.[1] ?? '';
+  const keys = Array.from(manage.matchAll(/(\w+):\s*\{\s*label:/g), match => match[1]);
   const notes = readFileSync(new URL('components/settings/release-notes-panel.tsx',root),'utf8');
   assert.deepEqual(Object.keys(tours).slice(1).sort(), Array.from(notes.matchAll(/^    id: '([^']+)'/gm), m => m[1]).sort());
   for (const steps of Object.values(tours)) {
     for (const step of steps as readonly TourStep[]) {
       for (const name of [step.target, step.fallback].filter(Boolean)) {
         assert.ok(source.includes(`data-tour="${name}"`) || source.includes(`tour="${name}"`) ||
-          (source.includes('tour={item}') && source.includes(`'${name}'`)), name);
+          (rail.includes('access.manage.map((item) => <NavLink tour={item}') && keys.includes(name!)), name);
       }
       assert.ok(step.title.length <= 35,step.title);
       assert.ok(step.body.length <= 150 && (step.fallbackBody?.length ?? 0) <= 150,step.body);
@@ -66,4 +72,23 @@ test('starting an offer with no resolved targets cannot complete the tour', () =
   assert.equal(guideAction(0, 1), 'Finish');
   assert.equal(guideAction(0, 2), 'Next');
   assert.equal(guideAction(1, 2), 'Finish');
+});
+
+test('retiring a shared phone control preserves subsequent instructions and terminates', () => {
+  const menu = {};
+  const steps = [menu, {}, menu, menu];
+  const next = retireStep(steps, 2);
+  assert.deepEqual(next, steps.slice(0, 3));
+  assert.equal(guideAction(2, next.length), 'Finish');
+  assert.deepEqual(retireStep([menu], 0), []);
+  assert.deepEqual(tours.welcome.filter(step => setupTarget(step.target,false,false)).map(step => step.target),
+    ['create-project','search','inbox']);
+});
+
+test('storage denied by the browser still remembers a dismissal in memory', () => {
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, get() { throw new Error('blocked'); }});
+  try {
+    remember('private','welcome','dismissed');
+    assert.equal(remembered('private','welcome'),'dismissed');
+  } finally { Reflect.deleteProperty(globalThis,'localStorage'); }
 });

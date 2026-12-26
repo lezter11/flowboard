@@ -1,3 +1,4 @@
+import { routeAuthFixture } from './support/route-auth-fixture.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { guidesResponseSchema, guideReceiptResponseSchema } from '@flowboard/contracts';
@@ -43,33 +44,53 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   });
   assert.equal(denied.status, 403);
   assert.deepEqual((await get()).seen, []);
-  // Reproduce a refused PostgreSQL connection without stopping a shared server.
-  const unavailable = t.mock.method(f.pool, 'query', () => {
-    throw Object.assign(new Error('database system is in recovery mode'), { code: '57P03' });
+  const malformed = await f.app.request(url, {
+    method: 'PUT', headers: { cookie, origin: 'http://localhost', 'content-type': 'application/json' }, body: '{',
+  });
+  assert.equal(malformed.status, 400);
+  assert.equal((await malformed.json()).error.code, 'MALFORMED_REQUEST');
+  // Simulate deletion between session validation and the guide-specific account read.
+  const query = f.pool.query.bind(f.pool);
+  const missing = t.mock.method(f.pool, 'query', (sql: unknown, ...args: unknown[]) => {
+    if (typeof sql === 'string' && sql.includes('AS newcomer FROM users')) return Promise.resolve({ rows: [] });
+    return Reflect.apply(query, f.pool, [sql, ...args]);
   });
   try {
-    const refused = await f.request('PUT', path + '/welcome', 'owner', { outcome: 'completed' });
-    assert.equal(refused.status, 503);
-    assert.equal(refused.headers.get('Retry-After'), '1');
-    const payload = await refused.json();
-    assert.equal(payload.error.code, 'SERVICE_UNAVAILABLE');
-    assert.doesNotMatch(JSON.stringify(payload), /57P03|recovery mode/);
+    assert.equal((await f.request('GET', path, 'owner')).status, 401);
   } finally {
-    unavailable.mock.restore();
+    missing.mock.restore();
   }
-  assert.deepEqual((await get()).seen, []);
-  for (let round = 0; round < 100; round++) {
-    await f.pool.query('DELETE FROM user_guides WHERE user_id=$1', [f.actors.owner!.user.id]);
-    const results = await Promise.all(Array.from({ length: 8 }, () => put()));
-    assert.deepEqual(results, Array(8).fill(true));
-    assert.deepEqual((await get()).seen, ['welcome']);
-  }
+  const results = await Promise.all(Array.from({ length: 8 }, () => put()));
+  assert.deepEqual(results, Array(8).fill(true));
+  assert.deepEqual((await get()).seen, ['welcome']);
   assert.deepEqual((await get('viewer')).seen, []);
   assert.equal((await f.request('PUT', path + '/welcome', 'viewer', { outcome: 'skipped' })).status, 200);
   assert.equal((await f.request('PUT', path + '/welcome', 'owner', { outcome: 'dismissed' })).status, 200);
-  const records = await f.pool.query('SELECT user_id, outcome FROM user_guides ORDER BY outcome');
+  assert.equal((await f.request('PUT', path + '/plan-and-link', 'viewer', { outcome: 'dismissed' })).status, 200);
+  assert.deepEqual((await get('viewer')).seen, ['plan-and-link', 'welcome']);
+  assert.deepEqual((await get()).seen, ['welcome']);
+  const records = await f.pool.query("SELECT user_id, outcome FROM user_guides WHERE guide_id='welcome' ORDER BY outcome");
   assert.deepEqual(records.rows, [
     { user_id: f.actors.owner!.user.id, outcome: 'completed' },
     { user_id: f.actors.viewer!.user.id, outcome: 'skipped' },
   ]);
+});
+
+test('guide reads and writes require a live browser session', async t => {
+  const f = await routeAuthFixture(t);
+  const credentials: Record<string,string>[] = [
+    {}, { cookie: 'flowboard_session=' + f.actors.expired!.session.id },
+    { authorization: 'Bearer ' + f.pat.token },
+    { authorization: 'Bearer ' + (await f.hosted()).accessToken },
+  ];
+  for (const headers of credentials) {
+    for (const method of ['GET', 'PUT']) {
+      const url = 'http://localhost/api/v1/me/guides' + (method === 'PUT' ? '/welcome' : '');
+      const response = await f.app.request(url, {
+        method, headers: { ...headers, origin: 'http://localhost', 'content-type': 'application/json' },
+        body: method === 'PUT' ? JSON.stringify({ outcome: 'completed' }) : null,
+      });
+      assert.equal(response.status, headers.authorization === "Bearer " + f.pat.token ? 403 : 401, method);
+    }
+  }
 });

@@ -9,11 +9,13 @@ import { useRouter } from '@/lib/guarded-router';
 import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
 import { guideAction, allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
 import { tours, type TourStep } from '@/lib/tours';
+import { useToast } from '../ui/toasts';
+import { retireStep, setupTarget } from '@/lib/guide-state';
 import { useShell } from './shell-context';
 import './guide.css';
 
 function blocked() {
-  return hasUnsaved() || !!document.querySelector('[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[data-state=open][role=dialog]');
+  return hasUnsaved() || !!document.querySelector('[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[role=dialog]:not([hidden]),[role=alertdialog]:not([hidden]),[popover]:popover-open');
 }
 
 function visible(name?: string) {
@@ -36,6 +38,7 @@ function resolveSteps(steps: readonly TourStep[]) {
 
 export function Guide({ actor }: { actor: string }) {
   const { closeNav, overlay, menuRef } = useShell();
+  const toast = useToast();
   const path = usePathname();
   const router = useRouter();
   const { projects, projectId, boards, boardsLoaded, boardId } = useActiveProject();
@@ -53,19 +56,22 @@ export function Guide({ actor }: { actor: string }) {
     const back = replaying.current
       ? visible('account') ?? menuRef.current
       : origin.current;
-    (back?.isConnected ? back : document.getElementById('main'))?.focus({preventScroll:true});
+    if (back?.isConnected && !back.closest('[inert],[aria-hidden=true],:disabled') &&
+        back.checkVisibility({visibilityProperty:true, opacityProperty:true})) {
+      back.focus({preventScroll:true});
+    }
+    if (!back || document.activeElement !== back) document.getElementById('main')?.focus({preventScroll:true});
     replaying.current = false;
   }
 
   const busy = useRef(false);
-  const resume = useRef(false);
+  const [resume, setResume] = useState(false);
   useEffect(() => {
-    if (resume.current && path === '/board' && boardsLoaded && boards.length) {
-      resume.current = false;
+    if (resume && path === '/board' && boardsLoaded && boards.length) {
       setActive('welcome');
       setIndex(0);
     }
-  }, [path, boardsLoaded, boards.length]);
+  }, [resume, path, boardsLoaded, boards.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +91,12 @@ export function Guide({ actor }: { actor: string }) {
   useEffect(() => {
     function replay(event: Event) {
       const id = (event as CustomEvent<GuideId>).detail;
-      if (!Object.hasOwn(tours, id) || hasUnsaved()) return;
+      if (!Object.hasOwn(tours, id)) return;
+      if (hasUnsaved()) {
+        toast('Save or discard your draft before starting the tour.');
+        return;
+      }
+      setResume(false);
       busy.current = true;
       replaying.current = true;
       if (overlay) closeNav(false);
@@ -96,7 +107,7 @@ export function Guide({ actor }: { actor: string }) {
     }
     window.addEventListener('take-tour', replay);
     return () => window.removeEventListener('take-tour', replay);
-  }, [closeNav, overlay, menuRef]);
+  }, [closeNav, overlay, toast]);
 
   useEffect(() => {
     const id = active ?? offer;
@@ -124,13 +135,16 @@ export function Guide({ actor }: { actor: string }) {
       }
       if (board && !document.querySelector('[data-tour-edit]')) return;
       const targets = resolveSteps(tours[id]).filter(step =>
-        step.target === 'create-project' ? !projects.length : step.target !== 'create-board' || !board);
-      if (targets.length) setSteps(targets);
+        setupTarget(step.target, !!board, !!projects.length));
+      if (targets.length) {
+        setResume(false);
+        setSteps(targets);
+      }
     }
-    if (steps.length) return;
+    if (steps.length || (resume && path !== '/board')) return;
     prepare();
     const check = window.setInterval(prepare, 300);
-    if (!active || index < 0) return () => clearInterval(check);
+    if (resume || !active || index < 0) return () => clearInterval(check);
     const timeout = window.setTimeout(() => {
       setActive(null);
       setOffer(null);
@@ -139,14 +153,15 @@ export function Guide({ actor }: { actor: string }) {
       clearInterval(check);
     }, 10000);
     return () => { clearInterval(check); clearTimeout(timeout); };
-  }, [active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router]);
+  }, [resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router]);
 
   function finish(outcome: Outcome) {
     if (!active) return;
     busy.current = true;
-    const waiting = active === 'welcome' && outcome === 'completed' && steps.some(step => step.target.startsWith('create-'));
+    const engaged = !!current || panel.current?.contains(document.activeElement);
+    const waiting = !replaying.current && active === 'welcome' && outcome === 'completed' && steps.some(step => step.target.startsWith('create-'));
     if (waiting) {
-      resume.current = true;
+      setResume(true);
       setActive(null);
       setOffer(null);
       setSteps([]);
@@ -154,14 +169,14 @@ export function Guide({ actor }: { actor: string }) {
       restoreFocus();
       return;
     }
-    resume.current = false;
+    setResume(false);
     remember(actor, active, outcome);
     void api.saveGuide(active, outcome).catch(() => {});
     setActive(null);
     setOffer(null);
     setSteps([]);
     setIndex(-1);
-    restoreFocus();
+    if (engaged) restoreFocus();
   }
 
   useLayoutEffect(() => {
@@ -187,10 +202,11 @@ export function Guide({ actor }: { actor: string }) {
       const point = placeGuide(innerWidth, innerHeight, card.getBoundingClientRect(), rect);
       if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
           rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
-          target.closest('[inert],[aria-hidden=true]') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
+          target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
         retired = true;
-        setSteps(previous => previous.filter(step => step.node !== target));
-        if (index >= steps.length - 1) finish('skipped');
+        const remaining = retireStep(steps, index);
+        if (index >= remaining.length) finish('completed');
+        else setSteps(remaining);
         return;
       }
       if (point) {
@@ -207,6 +223,7 @@ export function Guide({ actor }: { actor: string }) {
       subtree: true, childList: true, attributes: true,
       attributeFilter: ['aria-modal', 'open', 'role', 'hidden', 'data-state'],
     });
+    document.addEventListener('toggle', position, true);
     position();
     if (current && !retired && !blocked()) card.focus({preventScroll:true});
     const observer = new ResizeObserver(position);
@@ -225,6 +242,7 @@ export function Guide({ actor }: { actor: string }) {
     return () => {
       target?.removeAttribute('data-guided');
       unsubscribe();
+      document.removeEventListener('toggle', position, true);
       dialogs.disconnect();
       observer.disconnect();
       clearInterval(timer);

@@ -145,14 +145,6 @@ export const errorHandler: ErrorHandler<{ Variables: { requestId: string } }> = 
 
   // 5b. PostgreSQL deadlock/serialization failures are transient: ask the client to retry.
   const pgCode = typeof err === 'object' && err !== null && 'code' in err ? (err as { code: unknown }).code : undefined;
-  // PostgreSQL rejects connections during shutdown, crash recovery and startup.
-  // This can happen during session lookup, before the route gets a database client.
-  if (pgCode === '57P01' || pgCode === '57P02' || pgCode === '57P03') {
-    c.header('Retry-After', '1');
-    return c.json({ error: {
-      code: 'SERVICE_UNAVAILABLE', message: 'Service is temporarily unavailable.', requestId,
-    } }, 503);
-  }
   //57014 is PostgreSQL's statement cancellation, including configured statement_timeout.
   // The transaction is rolled back by the route; return a retryable safe error, not SQL details.
   if (pgCode === '57014') {

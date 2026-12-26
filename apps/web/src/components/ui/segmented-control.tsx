@@ -16,8 +16,8 @@ export interface Segment<T extends string> { value: T; label: string; icon?: str
  * `as="group"` (default) gives toggle buttons with aria-pressed. `as="tabs"` gives a tablist: Left, Right, Home and End move and select,
  * and only the chosen tab is in the Tab order. The panels stay with the caller (role="tabpanel", aria-labelledby={segment.id}).
  */
-export function SegmentedControl<T extends string>({ label, value, onChange, segments, as = 'group', className = '' }: {
-  label: string; value: T; onChange: (value: T) => void; segments: readonly Segment<T>[]; as?: 'group' | 'tabs'; className?: string;
+export function SegmentedControl<T extends string>({ tour, label, value, onChange, segments, as = 'group', className = '' }: {
+  tour?: string; label: string; value: T; onChange: (value: T) => void; segments: readonly Segment<T>[]; as?: 'group' | 'tabs'; className?: string;
 }) {
   const thumb = useId();
   const tabs = as === 'tabs';
@@ -31,7 +31,7 @@ export function SegmentedControl<T extends string>({ label, value, onChange, seg
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
   };
   return (
-    <div className={`segmented ${className}`} role={tabs ? 'tablist' : 'group'} aria-label={label} onKeyDown={onKeyDown}>
+    <div data-tour={tour} className={`segmented ${className}`} role={tabs ? 'tablist' : 'group'} aria-label={label} onKeyDown={onKeyDown}>
       {segments.map((segment) => {
         const on = segment.value === value;
         return (

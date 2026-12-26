@@ -49,3 +49,14 @@ export function guideAction(index: number, count: number) {
   if (index < 0) return 'Start';
   return index === count - 1 ? 'Finish' : 'Next';
 }
+
+export function retireStep<T>(steps: readonly T[], index: number) {
+  // Several phone instructions can point to the same navigation button.
+  return steps.filter((_, position) => position !== index);
+}
+
+export function setupTarget(target: string, board: boolean, project: boolean) {
+  if (target === 'create-project') return !project;
+  if (target === 'create-board') return project && !board;
+  return board || target === 'search' || target === 'inbox' || (project && target === 'overview');
+}

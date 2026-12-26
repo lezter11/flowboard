@@ -6,7 +6,26 @@ Local implementation on overnight/feat-tour. Backend review remains open. Browse
 
 Welcome, the current release and three earlier releases share one typed step catalogue. The signed-in shell offers the guide after profile setup. It checks for unsaved work and dialogs, follows the guarded router, resolves visible controls, filters editing and management steps and repositions a keyboard-accessible floating card. On a phone the navigation control can stand in for a closed sidebar. Account and Settings allow replay. Finishing setup before a board exists defers the rest to the first board opened in that shell. A reload during that gap can offer welcome again.
 
-The server compares account creation with **2026-12-26 00:00 UTC**. This is an assumed publication boundary because the latest release entry supplied no publication timestamp. Confirm it before shipping. New accounts qualify for welcome and older accounts for plan-and-link. GET and PUT under /api/v1/me/guides use session identity. Migration 0034 stores the first outcome per account and guide. A database uniqueness constraint handles competing writes without duplicate rows. Probing for the table costs an extra query but lets the same process recover after upgrade. Browser storage saves choices per account and retries missing receipts at the next successful load. If both local storage and the API fail, only tab memory survives. See [maintenance instructions](docs/TOURS.md).
+The server compares account creation with **2026-12-26 00:00 UTC**. The architect confirmed this eligibility cutoff because people joining from that instant had never seen a tour. New accounts qualify for welcome and older accounts for plan-and-link. GET and PUT under /api/v1/me/guides use session identity. Migration 0034 stores the first outcome per account and guide. A database uniqueness constraint handles competing writes without duplicate rows. Probing for the table costs an extra query but lets the same process recover after upgrade. Browser storage saves choices per account and retries missing receipts at the next successful load. If both local storage and the API fail, only tab memory survives. See [maintenance instructions](docs/TOURS.md).
+
+## Round 6 — findings-5 and tests-5
+
+Current implementation and evidence supersede the historical notes below. The review gate remains open. The architect owns the locked browser run and the independent review record.
+
+- 1–2. The Move button loses its fade only during highlighting, so the first opacity measurement is meaningful. When a target disappears or does not fit, remove the instruction at its position. Search and Inbox can share the same phone button. Removing every instruction with that button used to lose both. Retiring the last instruction now completes the run, which prevents an empty list from restarting it.
+- 3–4. Calendar points to the desktop layout switch or the phone View button. Filter describes the separate controls. Modal, nonmodal and alert dialogs, menus, open popovers and draft changes stop the guide. Capturing toggle events covers a popover opening without any HTML attribute change.
+- 5–6 and 12. Empty accounts exclude board instructions even with a phone menu. Automatic setup waits in the shell until board targets resolve, including while a draft blocks the page. Manual replay does not schedule a later restart. Reload before a board exists may offer welcome again by design. Unengaged dismissal leaves focus alone. Hidden, disabled or inert return controls fall back to main. A draft blocks replay with a save-or-discard message.
+- 7. The confirmed date stays in the server query and is explained in docs/TOURS.md. It answers who has previously had the opportunity to see a tour.
+- 8, 10 and 11. Tests compare the release catalogue with contract IDs, inspect the actual management links, deny storage, retire a shared phone control, and check distinct receipts, session and bearer boundaries. Broken JSON reaches the existing 400 handler, invalid values retain 422, and a missing account after authentication returns 401. A simulated empty account query covers that timing gap.
+- 9. Removed the shared database restart error mapping and injected recovery test. One race of eight simultaneous writes exercises the first-receipt rule without 100 delete-and-repeat cycles. Removed the local TOUR review files. No approval is claimed.
+
+### Local verification
+
+Web 458/458 and contracts 142/142 passed. Both typechecks, OpenAPI verification, embedded migration verification, the web production build and browser script syntax passed. The first affected API run passed 630/631. My direct test expected 401 for a valid personal token. The route matrix specifies 403 for that credential, while anonymous, expired and hosted bearer requests receive 401. After correction the four files passed 631/631. I then added the missing-account simulation, reduced the stress loop and reran checks. The final four-file run passed 631 of 631 with zero skips. The initial setup test also exposed a board-creation step without a project. The final web run includes its correction.
+
+### Browser and review limits
+
+The architect reported a prior full API pass in tests-5.md and a Next startup timeout before the browser flow ran. I did not start Chrome or run the full API inventory. The updated diagnostic covers desktop normal motion, phone reduced motion, light and dark preferences, shared controls, draft feedback, Settings replay and the work snapshot. The half-size viewport models 200% reflow. Actual browser zoom, accessibility and the other browser assertions still need runtime evidence. No deployment or independent approval.
 
 ## First version, historical checks
 
@@ -15,7 +34,6 @@ The server compares account creation with **2026-12-26 00:00 UTC**. This is an a
 - Affected API tests initially passed 625/652. PostgreSQL entered recovery during that run. Both security matrices passed. The five other files passed 38/38 on focused rerun, including the guide upgrade and concurrency test. No clean single 652-test run. A separate eight-request probe returned a 500 once and passed 1/1 on retry. The cause is unresolved.
 - Three browser script syntax checks passed. Local fixture checks confirmed five seeded guide IDs, fresh and existing eligibility, separate account saves and unchanged contents of eight work tables.
 - Two locked diagnostic attempts. The first hit file watcher limits and a sign-in 404. Polling reached sign-in successfully, then Chrome aborted at launch with SIGABRT and EPERM. **Zero browser cases executed.** Phone, keyboard, zoom, visual contrast, live focus and real interaction remain unverified. See artifacts/browser-tour-20261226-run1 and run2 locally.
-- Independent [round 1](docs/reviews/TOUR/) scored 8.4/10, incomplete. The preimplementation criteria were prose and the test logs lacked a binding to the exact reviewed source. The closure validator rejected acceptance. No passing backend handoff.
 
 ## Round 2 repair
 

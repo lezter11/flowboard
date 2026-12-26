@@ -30,9 +30,11 @@ const inbox = {
   fallbackBody: 'Open navigation and choose Inbox to see new assignments, mentions and due dates.',
 };
 const view = {
-  target: 'view',
+  target: 'layout',
+  fallback: 'view',
+  fallbackBody: 'Open View and choose Calendar to see cards on their due dates.',
   title: 'Plan by date',
-  body: 'Choose Calendar to see cards on their due dates. On a phone, open View to find Calendar.',
+  body: 'Choose Calendar to see cards on their due dates.',
 };
 
 export const tours = {
@@ -68,7 +70,7 @@ export const tours = {
     {
       target: 'filter',
       title: 'Find a smaller set',
-      body: 'Choose Filter to see one person’s work. Switch between Board, List and Calendar here or under View on a phone.',
+      body: 'Choose Filter to see one person’s work. Use the layout buttons in the toolbar for Board, List or Calendar. On a phone, open View.',
     },
     search,
     inbox,

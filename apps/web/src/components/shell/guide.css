@@ -42,3 +42,6 @@
 .guide-actions button:disabled { opacity: .55; cursor: default; }
 .guide-actions .guide-primary { background: #702d71; color: white; }
 .guide-actions .guide-primary:hover { background: #542155; }
+
+/* Visibility is measured immediately after highlighting the normally transparent button. */
+.card .card-move[data-guided] { transition: none; }
