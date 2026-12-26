@@ -317,13 +317,6 @@ export async function postComment(
   const mentions = validated.mentions ?? [];
   await validateMentions(client, card.project_id, card.board_id, validated.body, mentions);
 
-  // 4. Fetch actor details for notification title and author display
-  const actorRes = await client.query<{ display_name: string; avatar_url: string | null }>(
-    `SELECT display_name, avatar_url FROM users WHERE id = $1`,
-    [actorId],
-  );
-  const actorDisplayName = actorRes.rows[0]?.display_name ?? 'A teammate';
-
   // 5. Insert comment row
   const commentId = 'cmt_' + crypto.randomUUID();
   const now = new Date();
@@ -368,7 +361,6 @@ export async function postComment(
 
   for (const targetUserId of uniqueMentionees) {
     const notifId = 'not_' + crypto.randomUUID();
-    const notifTitle = `${actorDisplayName} mentioned you on a card`;
     const notifBody =
       validated.body.length > 200 ? validated.body.slice(0, 197) + '...' : validated.body;
     const notifLink = `/projects/${card.project_id}/boards/${card.board_id}?cardId=${card.id}`;
@@ -376,8 +368,8 @@ export async function postComment(
     await client.query(
       `INSERT INTO notifications (
          id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id, comment_id
-       ) VALUES ($1, $2, $3, $4, 'mention', $5, $6, $7, FALSE, $8, $9, $10)`,
-      [notifId, card.workspace_id, card.project_id, targetUserId, notifTitle, notifBody, notifLink, nowIso, card.id, commentId],
+       ) VALUES ($1, $2, $3, $4, 'mention', (SELECT display_name FROM users WHERE id = $5) || ' mentioned you on a card', $6, $7, FALSE, $8, $9, $10)`,
+      [notifId, card.workspace_id, card.project_id, targetUserId, actorId, notifBody, notifLink, nowIso, card.id, commentId],
     );
   }
 

@@ -19,6 +19,7 @@ test('hidden photo details are found in every accepted format, and clean files a
   assert.equal(hasHiddenDetails(bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8X', [1, 0, 0, 0], [8, 0], 'EXIF', [0, 0, 0, 0])), true);
   assert.equal(hasHiddenDetails(bytes('RIFF', [14, 0, 0, 0], 'WEBP', 'VP8 ', [2, 0, 0, 0], [8, 0])), false);
   assert.equal(hasHiddenDetails(bytes([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff])), false, 'a broken file ends the search');
+  assert.equal(hasHiddenDetails(bytes([0xff, 0xd8, 0], [0xff, 0xe1, 0, 10], 'Exif', [0, 0, 1, 1], SOF, [0xff, 0xda])), true, 'a stray byte before the details');
 });
 
 test('a small photo with a location is redrawn, a small clean photo is sent as it is', async () => {

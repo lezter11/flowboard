@@ -126,7 +126,8 @@ export function hasHiddenDetails(b: Uint8Array): boolean {
   if (b[0] === 0xff && b[1] === 0xd8) {
     let o = 2;
     while (o + 4 <= b.length) {
-      if (b[o] !== 0xff) return false;
+      // Not laid out as expected, so nothing can be promised about what follows.
+      if (b[o] !== 0xff) return true;
       const marker = b[o + 1]!;
       if (marker === 0xff) { o += 1; continue; }
       // Anything after the end of the picture may be a second picture or a video with its own details.

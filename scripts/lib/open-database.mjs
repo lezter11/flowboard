@@ -30,4 +30,4 @@ export async function openDatabase(target, host, ask) {
 }
 
 /** What went wrong in plain words. Driver messages can name the server or login, so they are never shown. */
-export const explain = (error) => (error instanceof Stop ? error.message : untrusted(error) ? UNTRUSTED : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code] ?? `something went wrong (${error?.code ?? 'unknown'}).`);
+export const explain = (error) => (error instanceof Stop ? error.message : untrusted(error) ? UNTRUSTED : { '40P01': 'people were using the same records. Run the command again.', '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found.', EHOSTUNREACH: 'the database could not be reached from this network.', ENETUNREACH: 'the database could not be reached from this network.' }[error?.code] ?? `something went wrong (${error?.code ?? 'unknown'}).`);

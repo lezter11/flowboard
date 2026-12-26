@@ -1,3 +1,4 @@
+import { HttpError } from '../http/errors.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from './postgres.ts';
@@ -280,6 +281,9 @@ export async function createDevUserAndSession(
   };
 }
 
+/** An account removed while this request waited keeps its "Deleted person" name (scripts/remove-account.mjs). The row is re-read after the wait. */
+const NOT_REMOVED = "email NOT LIKE 'deleted-%@deleted.invalid'";
+
 export async function updateUserProfile(
   userId: string,
   input: { displayName: string },
@@ -301,15 +305,13 @@ export async function updateUserProfile(
   }>(
     `UPDATE users
      SET ${fields.join(', ')}
-     WHERE id = $${idx}
+     WHERE id = $${idx} AND ${NOT_REMOVED}
      RETURNING id, email, display_name, avatar_url`,
     values,
   );
 
   const row = res.rows[0];
-  if (!row) {
-    throw new Error('User not found');
-  }
+  if (!row) throw HttpError.unauthorized('Invalid or missing authentication session.');
 
   return {
     id: row.id,
@@ -371,11 +373,11 @@ export async function saveUserName(
          display_name = $4,
          name_confirmed_at = COALESCE(name_confirmed_at, NOW()),
          updated_at = NOW()
-     WHERE id = $1
+     WHERE id = $1 AND ${NOT_REMOVED}
      RETURNING id, email, display_name, avatar_url`,
     [userId, firstName, lastName, `${firstName} ${lastName}`],
   );
   const row = res.rows[0];
-  if (!row) throw new Error('User not found');
+  if (!row) throw HttpError.unauthorized('Invalid or missing authentication session.');
   return { id: row.id, email: row.email, displayName: row.display_name, avatarUrl: row.avatar_url ?? null };
 }
