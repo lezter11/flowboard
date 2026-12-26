@@ -25,7 +25,7 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   assert.equal(await put(), false);
   assert.equal((await get('viewer')).eligible, 'welcome');
   const { applied } = await runMigrations(f.pool);
-  assert.deepEqual(applied.map(m => m.version), ['0034']);
+  assert.deepEqual(applied.map(m => m.version), ['0034', '0035']);
   // The harness owns the table. Evaluate each missing grant as the built-in
   // read-only role, without changing cluster roles or shared permissions.
   for (const right of ['SELECT', 'INSERT']) {

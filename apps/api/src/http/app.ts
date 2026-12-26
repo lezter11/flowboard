@@ -1,3 +1,5 @@
+import { jobHealth } from '../services/job-health.ts';
+import { HttpError } from './errors.ts';
 import { imageVerifierStorage, type ImageVerifier } from '../services/image-verifier.ts';
 import { imageAdmissionMiddleware, isImageMemoryWrite } from './middleware/image-admission.ts';
 import { DEFAULT_LIMITS, type Limits } from '../services/limits.ts';
@@ -255,6 +257,14 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
         503,
       );
     }
+  });
+
+  // Says only whether the scheduled jobs keep up, never which one or why. The site-down check reads it.
+  app.get('/health/jobs', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const status = await jobHealth(getPool(c));
+    if (status === 'late') throw new HttpError(503, 'SERVICE_UNAVAILABLE', 'Scheduled work is behind.');
+    return c.json({ data: { status } });
   });
 
   // Mount API v1 routes

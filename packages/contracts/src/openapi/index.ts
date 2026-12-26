@@ -47,9 +47,9 @@ const add = (...args: Parameters<typeof operation>) => rows.push(operation(...ar
 const mutation = (requestSchema?: string, extra: Options = {}): Options => ({ requiresIdempotencyKey: true, replay: true,
   ...(requestSchema ? { requestSchema } : {}), ...extra });
 
-for (const path of ['/health/live','/api/v1/activity/health','/api/v1/notifications/health']) {
+for (const path of ['/health/live','/health/jobs','/api/v1/activity/health','/api/v1/notifications/health']) {
   add('GET', path.startsWith('/api/v1') ? path.slice(7) : path, 'authenticated', 'Liveness without private data', 'Health',
-    { auth: 'public', basePath: path.startsWith('/api/v1') ? '/api/v1' : '', source: path === '/health/live' ? 'apps/api/src/http/app.ts' : source(path.includes('activity') ? 'activity' : 'notifications') });
+    { auth: 'public', basePath: path.startsWith('/api/v1') ? '/api/v1' : '', source: path.startsWith('/health/') ? 'apps/api/src/http/app.ts' : source(path.includes('activity') ? 'activity' : 'notifications') });
 }
 add('GET','/health/ready','authenticated','Database readiness probe','Ready',{auth:'public',basePath:'',source:'apps/api/src/http/app.ts'});
 add('GET','/session','authenticated','Read signed-in actor, owned containers, authorized project summaries, limits and last location','GetSessionResponse',{source:source('session')});

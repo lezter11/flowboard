@@ -171,4 +171,9 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
     name: "0034_user_guides.sql",
     sql: "-- A receipt is private to one account. Replaying a guide never resets its first receipt.\nCREATE TABLE user_guides (\n  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  guide_id TEXT NOT NULL CHECK (guide_id IN ('welcome', 'plan-and-link', 'card-workflow', 'board-management', 'collaboration')),\n  outcome TEXT NOT NULL CHECK (outcome IN ('completed', 'skipped', 'dismissed')),\n  seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n  PRIMARY KEY (user_id, guide_id)\n);\n",
   },
+  {
+    version: "0035",
+    name: "0035_job_runs.sql",
+    sql: "-- When each scheduled job last finished, so a stopped or failing job is noticed. One row per job; no personal data.\nCREATE TABLE job_runs (\n  name TEXT PRIMARY KEY CHECK (name ~ '^[a-z][a-z-]{1,40}$'),\n  succeeded_at TIMESTAMPTZ,\n  failed_at TIMESTAMPTZ\n);\n",
+  },
 ];

@@ -10,6 +10,7 @@ import { mailerFromEnv, type MailEnv } from '../services/mailer.ts';
 import { createDueReminders } from '../services/card-notifications.ts';
 import { purgeEndedWindows } from '../adapters/rate-limit-postgres.ts';
 import { purgeExpiredRecords } from '../services/record-retention.ts';
+import { recordJobRuns } from '../services/job-health.ts';
 import { purgeSettledOutbox } from '../services/outbox-retention.ts';
 import { cleanupExpiredHostedOAuth } from '../services/hosted-oauth-cleanup.ts';
 import { cleanupGithubRecords } from '../adapters/github.ts';
@@ -34,7 +35,7 @@ export interface ScheduledJob {
  * Runs each scheduled job in turn. A job that throws does not stop the others. The first error is
  * rethrown at the end, so the run is still reported as failed. Only job names are logged.
  */
-export async function runIsolated(jobs: ScheduledJob[]): Promise<void> {
+export async function runIsolated(jobs: ScheduledJob[], record?: (results: Array<{ name: string; ok: boolean }>) => Promise<void>): Promise<void> {
   const failures: Array<{ name: string; error: unknown }> = [];
   for (const job of jobs) {
     try {
@@ -43,6 +44,7 @@ export async function runIsolated(jobs: ScheduledJob[]): Promise<void> {
       failures.push({ name: job.name, error });
     }
   }
+  await record?.(jobs.map((job) => ({ name: job.name, ok: !failures.some((failure) => failure.name === job.name) })));
   if (failures.length > 0) {
     console.error(JSON.stringify({ event: 'scheduled_job_failed', jobs: failures.map((f) => f.name) }));
     throw failures[0]!.error;
@@ -140,7 +142,7 @@ export default {
         { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
         { name: 'expired-records', run: () => purgeExpiredRecords(pool) },
-      ]);
+      ], (results) => recordJobRuns(pool, results));
     } finally {
       await pool.end();
     }

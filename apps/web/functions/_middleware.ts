@@ -34,7 +34,7 @@ const SESSION_COOKIES = ['flowboard_session=', 'session='];
 
 /** Legacy path-style links; the functions in projects/[id].ts and boards/[id].ts redirect them. */
 const LEGACY = /^\/(projects|boards)\/[^/]+$/;
-const HEALTH_PATHS = new Set(['/health/live', '/health/ready']);
+const HEALTH_PATHS = new Set(['/health/live', '/health/ready', '/health/jobs']);
 
 /** Pages that handle a signed-out visitor themselves (an invitation link must keep its token). */
 const SELF_GUARDED = new Set(['/invitation', '/invitations/accept', '/connect']);

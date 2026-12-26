@@ -28,4 +28,6 @@ jobs:
           failed=0
           check /signin 'Flowboard' || failed=1
           check /health/ready '"ready"' || failed=1
+          # Clean-up, reminders and invitation emails. Fails when a job has not worked for an hour.
+          check /health/jobs '"status"' || failed=1
           exit $failed

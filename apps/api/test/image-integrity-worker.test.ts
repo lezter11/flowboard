@@ -163,6 +163,8 @@ test('Image integrity: actual workerd validates complete containers and private 
       yield* texturedMaximumJpegFixtures();
     }
     for await (const row of additionalFixtures()) {
+      // One person sends hundreds of files here, far beyond the everyday limit per person, which has its own test.
+      await f.pool.query("DELETE FROM rate_limit_windows WHERE bucket='person-write'");
       const headers = {
         cookie: `flowboard_session=${f.actors.owner!.session.id}`,
         origin: 'https://localhost',
