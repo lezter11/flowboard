@@ -48,6 +48,7 @@ function ActivityScreen(){
       </div>
       {!enabled&&<div className="activity-empty" role="status"><Icon name="lock" /><strong>{mode==='workspace'?'Only the workspace Owner can see this activity.':'Only the project Owner and Managers can see all project activity.'}</strong><span>You can still open Activity inside any card you can see.</span></div>}
       {enabled&&<>
+        <details className="activity-more-filters"><summary>More filters{Object.values(applied).some(Boolean)?' (on)':''}</summary>
         <form className="activity-toolbar" onSubmit={(event)=>{event.preventDefault();try{auditServerFilters(draft);setApplied({...draft});setFilterError('');}catch{setFilterError('The end date must be the same as the start date or later.');}}}>
           {mode==='workspace'&&<label className="activity-filter">Project filter<select aria-label="Filter by project" value={draft.projectId} onChange={(e)=>update('projectId',e.target.value)}><option value="">All projects in this workspace</option>{projects.filter((p)=>p.workspaceId===workspace?.id&&p.role==='owner').map((p)=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
           <label className="activity-filter">Card ID<input className="control" value={draft.cardId} onChange={(e)=>update('cardId',e.target.value)} /></label>
@@ -57,6 +58,7 @@ function ActivityScreen(){
           <label className="activity-filter">To (UTC)<input className="control" type="date" value={draft.toDate} onChange={(e)=>update('toDate',e.target.value)} /></label>
           <button className="btn primary" type="submit">Apply filters</button><button className="btn" type="button" onClick={reset}>Clear filters</button>
         </form>
+        </details>
         {filterError&&<ErrorNote text={filterError} focusOnMount />}
         <label className="activity-search" htmlFor="activitySearch"><Icon name="search" /><span className="sr-only">Search the activity shown</span><input id="activitySearch" type="search" placeholder="Search the activity shown" value={q} onChange={(e)=>setQ(e.target.value)} /></label>
         <div className="activity-results"><span>{visible.length} {visible.length===1?'change':'changes'} shown{feed.hasNextPage?' · more below':''}</span><span>Newest first</span></div>
