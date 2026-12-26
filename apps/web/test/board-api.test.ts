@@ -30,12 +30,12 @@ test('canonical placement forwards actual first/last/before/after intent and anc
 });
 
 test('filtered snapshots forward priority-none and AbortSignal instead of filtering a cached page', async () => {
-  const original = globalThis.fetch; const controller = new AbortController();
+  const original = globalThis.fetch; const controller=new AbortController();controller.abort();
   let sent: { url: string; signal?: AbortSignal | null } | null = null;
   globalThis.fetch = async (url, options) => { sent = { url: String(url), signal: options?.signal }; return Response.json({ data: {} }); };
   try {
     await api.getBoardSnapshot('board', { titleQuery: 'card24', priority: 'none', assigneeId: 'person', due: 'today', cardLimitPerColumn: 15 }, controller.signal);
-    assert.equal(sent!.signal, controller.signal);
+    assert.equal(sent!.signal?.aborted,true);
     assert.deepEqual(Object.fromEntries(new URL(sent!.url, 'http://local.test').searchParams), { titleQuery: 'card24', priority: 'none', assigneeId: 'person', due: 'today', cardLimitPerColumn: '15' });
   } finally { globalThis.fetch = original; }
 });

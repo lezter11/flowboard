@@ -4,13 +4,13 @@ import { api } from '../src/lib/api.ts';
 import { createRetainedCommand } from '../src/lib/retained-command.ts';
 
 test('invitation history forwards opaque cursor, limit, status and cancellation', async () => {
-  const original = globalThis.fetch; const abort = new AbortController(); let sent: RequestInit | undefined; let url = '';
+  const original = globalThis.fetch; const abort=new AbortController();abort.abort(); let sent: RequestInit | undefined; let url = '';
   globalThis.fetch = async (input, init) => { url = String(input); sent = init; return Response.json({ data: [], nextCursor: 'next' }); };
   try {
     assert.deepEqual(await api.listInvitations('pr /1', { cursor: 'opaque+/=', status: 'revoked', limit: 50, signal: abort.signal }), { data: [], nextCursor: 'next' });
     assert.equal(new URL(url, 'http://local').pathname, '/api/v1/projects/pr%20%2F1/invitations');
     assert.deepEqual(Object.fromEntries(new URL(url, 'http://local').searchParams), { limit: '50', cursor: 'opaque+/=', status: 'revoked' });
-    assert.equal(sent?.signal, abort.signal);
+    assert.equal(sent?.signal?.aborted,true);
   } finally { globalThis.fetch = original; }
 });
 

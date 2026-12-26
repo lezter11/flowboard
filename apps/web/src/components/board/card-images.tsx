@@ -50,8 +50,8 @@ const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1
 function useImageUrl(imageId: string, enabled: boolean) {
   const {state}=useSession();const actorId=state.status==='ready'?state.session.actor.id:'';const client=useQueryClient();
   const key=useMemo(()=>['image-blob',imageId,actorId] as const,[imageId,actorId]);
-  const blob = useQuery({ queryKey:key, queryFn: () => api.fetchImageBlob(imageId, 'content'), enabled:enabled&&!!actorId, staleTime: 15_000, gcTime: 120_000, retry: (n, e) => !(e instanceof ApiError && [401, 403, 404].includes(e.status)) && n < 1 });
-  usePollKeys([key],enabled&&!!actorId);
+  const blob = useQuery({ queryKey:key, queryFn: () => api.fetchImageBlob(imageId, 'content'), enabled:enabled&&!!actorId, staleTime: Infinity, gcTime: 120_000, retry: (n, e) => !(e instanceof ApiError && [401, 403, 404].includes(e.status)) && n < 1 });
+  // Pictures never change once added, so they are not fetched again. The polled gallery list drops them when access ends.
   useEffect(()=>{discardRefusedRows(client,key,blob.error);},[client,key,blob.error]);
   const denied=blob.error instanceof ApiError&&[401,403,404].includes(blob.error.status);
   const [url, setUrl] = useState<string | null>(null);

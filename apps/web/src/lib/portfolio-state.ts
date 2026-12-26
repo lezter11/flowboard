@@ -14,4 +14,5 @@ export async function readPortfolioBoards(client:QueryClient,projectId:string,re
     return next;
   }catch(error){if(discardRefusedRows(client,key,error)){redactProtectedDrafts({projectId});await remove(before);}throw error;}
 }
-export function portfolioPollKeys(projectIds:readonly string[],boardIds:readonly string[]){return [...projectIds.map((id)=>['boards',id]),...boardIds.map((id)=>['board-stats',id])];}
+/** Only the short board lists are polled. A refused or shorter list also removes the counts of boards someone lost. */
+export function portfolioPollKeys(projectIds:readonly string[]){return projectIds.map((id)=>['boards',id]);}

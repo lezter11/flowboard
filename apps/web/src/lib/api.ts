@@ -69,7 +69,7 @@ import {
   type GithubSecretResponse,
 } from '@flowboard/contracts';
 
-import { isNetworkFailure, NETWORK_MESSAGE } from './error-codes.ts';
+import { isNetworkFailure, NETWORK_MESSAGE, timeLimited, TIMEOUT_MESSAGE } from './error-codes.ts';
 
 type CardUpdateResponse = Omit<MutationResponse, 'data'> & {
   data: MutationResponse['data'] & Pick<Card, 'documentLinks' | 'duplicateOfCardId'>;
@@ -120,18 +120,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
+  // The limit covers the whole answer, not only its first byte.
+  const limit = timeLimited(options.signal);
   let response: Response;
+  let data;
   try {
-    response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+    response = await fetch(url, { ...options, headers, credentials: 'same-origin', signal: limit.signal });
+    const contentType = response.headers.get('content-type');
+    data = contentType && contentType.includes('application/json') ? await response.json() : null;
   } catch (error) {
+    if (limit.timedOut()) throw new ApiError(0, 'REQUEST_TIMEOUT', TIMEOUT_MESSAGE);
     // "Failed to fetch" / "Load failed" are not sentences for people: one friendly line, status 0 so callers can tell it from a server answer.
     if (isNetworkFailure(error)) throw new ApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE);
     throw error;
-  }
-
-  const contentType = response.headers.get('content-type');
-  const isJson = contentType && contentType.includes('application/json');
-  const data = isJson ? await response.json() : null;
+  } finally { limit.done(); }
 
   if (!response.ok) {
     const errorDetail = data?.error;

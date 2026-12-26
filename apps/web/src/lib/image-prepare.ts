@@ -117,6 +117,40 @@ export function isAnimatedWebp(b: Uint8Array): boolean {
   return b.length >= 21 && tag(0) === 'RIFF' && tag(8) === 'WEBP' && tag(12) === 'VP8X' && (b[20]! & 0x02) !== 0;
 }
 
+/** True when the file carries hidden details such as GPS, camera, time or author. Pixels are not decoded. */
+export function hasHiddenDetails(b: Uint8Array): boolean {
+  const tag = (o: number) => String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let o = 2;
+    while (o + 4 <= b.length) {
+      if (b[o] !== 0xff) return false;
+      const marker = b[o + 1]!;
+      if (marker === 0xff) { o += 1; continue; }
+      if (marker === 0xda || marker === 0xd9) return false;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { o += 2; continue; }
+      // APP1 holds EXIF and XMP, APP13 holds IPTC, COM is free text.
+      if (marker === 0xe1 || marker === 0xed || marker === 0xfe) return true;
+      o += 2 + ((b[o + 2]! << 8) | b[o + 3]!);
+    }
+    return false;
+  }
+  if (b[0] === 0x89 && tag(1).startsWith('PNG')) {
+    for (let o = 8; o + 8 <= b.length;) {
+      if (['eXIf', 'tEXt', 'zTXt', 'iTXt'].includes(tag(o + 4))) return true;
+      o += 12 + (((b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!) >>> 0);
+    }
+    return false;
+  }
+  if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+    for (let o = 12; o + 8 <= b.length;) {
+      if (['EXIF', 'XMP '].includes(tag(o))) return true;
+      const size = (b[o + 4]! | (b[o + 5]! << 8) | (b[o + 6]! << 16) | (b[o + 7]! << 24)) >>> 0;
+      o += 8 + size + (size & 1);
+    }
+  }
+  return false;
+}
+
 /** The alpha check only needs a sample, so it never reads more than this many pixels per side. */
 export const ALPHA_SAMPLE_SIDE = 256;
 export function alphaSampleSize(width: number, height: number): { width: number; height: number } {
@@ -187,7 +221,9 @@ export async function prepareImage(file: File, env: ImageEnv): Promise<Prepared>
     const source: Source = { bytes: file.size, type: file.type, width: bitmap.width, height: bitmap.height };
     if (source.width * source.height > SERVER_MAX_PIXELS) throw new PrepareError('too-many-pixels', `This image is ${(source.width * source.height / 1e6).toFixed(0)} megapixels. The limit is 20.`);
     const initialPlan = decide(source);
-    const plan:Decision = requiresColorConversion&&initialPlan.action==='original'
+    // A small photo is normally sent as it is, unless that would share where and when it was taken.
+    const cleanse=hasHiddenDetails(new Uint8Array(await file.arrayBuffer()));
+    const plan:Decision = (requiresColorConversion||cleanse)&&initialPlan.action==='original'
       ?{action:'encode',width:source.width,height:source.height,resized:false}:initialPlan;
     if (plan.action === 'original') return await keep(`${mb(file.size)}, already small`, 'unchanged', source);
 
@@ -205,13 +241,13 @@ export async function prepareImage(file: File, env: ImageEnv): Promise<Prepared>
     }
     if (!result) return await keep(`${mb(file.size)}, could not optimise; uploading the original`, 'fallback', source);
 
-    if (!requiresColorConversion && chooseResult(source, result.size, plan.resized) === 'original') {
+    if (!requiresColorConversion && !cleanse && chooseResult(source, result.size, plan.resized) === 'original') {
       return await keep(`${mb(file.size)}, already efficient`, 'unchanged', source);
     }
     if (result.size > SERVER_MAX_BYTES) throw new PrepareError('still-too-large', 'This image is still over 10 MB after optimising. Try a smaller image.');
     const sha = await env.sha256(await result.arrayBuffer());
     const type = result.type as AcceptedType;
-    return { blob: result, filename: renameFor(file.name, type), contentType: type, byteLength: result.size, sha256: sha, width: plan.width, height: plan.height, outcome: 'optimised', originalBytes: file.size, note: `Optimised ${mb(file.size)} → ${mb(result.size)}` };
+    return { blob: result, filename: renameFor(file.name, type), contentType: type, byteLength: result.size, sha256: sha, width: plan.width, height: plan.height, outcome: 'optimised', originalBytes: file.size, note: result.size < file.size ? `Optimised ${mb(file.size)} → ${mb(result.size)}` : `${mb(result.size)}, hidden photo details removed` };
   } catch (error) {
     if (error instanceof PrepareError) throw error;
     // Decode or encode trouble must not block the upload: send the original if the server could take it.

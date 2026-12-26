@@ -171,6 +171,7 @@ const IMPORT_UNSAFE = e('This workbook can’t be imported', 'It contains formul
 export const CATALOGUE: Record<string, Entry> = {
   // Transport and platform
   NETWORK_ERROR: e('You’re offline', 'Your changes are still on this page. Reconnect, then try again.', 'retry', { retryable: true }),
+  REQUEST_TIMEOUT: e('That took too long', 'We don’t know if it saved. Reload to check before trying again.', 'reload', { retryable: true }),
   HTTP_ERROR: e('Flowboard had a problem', 'The server sent an unexpected reply. Your work is not lost. Try again in a moment.', 'retry', { retryable: true }),
   INTERNAL_ERROR: SERVER_FAULT,
   SERVICE_UNAVAILABLE: e('Flowboard is busy', 'We don’t know if that worked. Wait a few seconds, then try again.', 'retry', { retryable: true }),
