@@ -57,6 +57,7 @@ export function Guide({ actor }: { actor: string }) {
   const replaying = useRef(false);
   const current = steps[index];
   const [paused, setPaused] = useState(false);
+  const hops = useRef(0);
 
   function restoreFocus() {
     const replay = replaying.current;
@@ -108,6 +109,7 @@ export function Guide({ actor }: { actor: string }) {
       setResume(false);
       busy.current = true;
       replaying.current = true;
+      hops.current = 0;
       if (overlay) closeNav(false);
       setSteps([]);
       setOffer(null);
@@ -153,6 +155,8 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (projectId && !boardsLoaded) return;
+      // A board that is still loading has no known project yet. Leaving now would bounce between pages.
+      if (path === '/board' && boardId && !boardsLoaded) return;
       const board = boards.find(item => item.id === boardId && !item.isArchived) ?? boards.find(item => !item.isArchived);
       const destination = board ? '/board' : projectId ? '/project' : '/projects';
       if (paused) {
@@ -174,6 +178,9 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (destination !== path) {
+        // One start may need a page change, never a stream of them. The search limit then ends the tour.
+        if (hops.current >= 2) return;
+        hops.current++;
         navigating = true;
         router.push(destination + (destination === '/projects' ? '' : '?id=' + encodeURIComponent(board?.id ?? projectId!)));
         return;
