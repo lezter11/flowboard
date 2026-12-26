@@ -368,7 +368,7 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await page.locator('[data-guided][data-tour="import"]').click();
     await expect(page).toHaveURL(/\/import/);
     await expect(guide).toContainText('Bring work in from Excel');
-    await page.keyboard.press('Meta+k');
+    await page.keyboard.press('ControlOrMeta+k');
     await expect(guide).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(guide).toContainText('Bring work in from Excel');
