@@ -71,7 +71,7 @@ export async function everydayFlow({ browser, api, expect, observations }) {
     const refused = await hold('POST', '/session/logout-everywhere');
     await everywhere.click();
     await refused.seen; await refused.finish(false);
-    await expect(page.getByText('You are still signed in.')).toBeVisible();
+    await expect(page.getByText('We could not confirm this.')).toBeVisible();
     const sessions = async (who) => Number((await pool.query('SELECT count(*) AS n FROM sessions WHERE user_id=$1', [people[who].user.id])).rows[0].n);
     assert.equal(await sessions('owner'), 1);
     await everywhere.click();

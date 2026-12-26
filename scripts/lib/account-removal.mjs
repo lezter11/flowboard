@@ -33,6 +33,14 @@ export async function removeAccount(client, email) {
     await client.query('DELETE FROM card_assignees WHERE user_id = $1', [id]);
     await client.query('DELETE FROM notifications WHERE user_id = $1', [id]);
     await client.query('DELETE FROM idempotency_receipts WHERE actor_id = $1', [id]);
+    // Imported rows keep the addresses from the Excel file for a short while. Do now what the clean-up job would do later:
+    // an open preview ends ("upload the file again"), a finished import keeps its counts and card links.
+    const imports = (await client.query(`SELECT id FROM card_imports WHERE id IN (SELECT import_id FROM card_import_rows
+      WHERE lower(btrim($1)) = ANY(SELECT lower(btrim(e)) FROM unnest(assignee_emails) e) OR position(lower(btrim($1)) IN lower(errors::text)) > 0 OR $2 = ANY(assignee_ids)) ORDER BY id FOR UPDATE`, [email, id])).rows.map((row) => row.id);
+    await client.query(`UPDATE card_import_rows SET title = '', description = NULL, assignee_emails = NULL, assignee_ids = NULL, status = NULL, source_status = NULL,
+      target_column_id = NULL, priority = NULL, due_date = NULL, errors = NULL, row_hash = NULL, external_id = '' WHERE import_id = ANY($1)`, [imports]);
+    await client.query(`UPDATE card_imports SET state = CASE WHEN state IN ('uploaded','validating','ready','invalid') THEN 'expired' ELSE state END,
+      preview_digest = NULL, content_cleaned_at = NOW(), cleanup_after = NULL, updated_at = NOW() WHERE id = ANY($1)`, [imports]);
     const former = `deleted-${id.replace(/[^a-z0-9]/gi, '').slice(-32).toLowerCase()}@deleted.invalid`;
     // An invitation email that is still waiting holds the address and the link. It is dropped, not sent.
     await client.query(`UPDATE outbox SET status = 'failed', settled_at = NOW(), payload = jsonb_build_object('invitationId', payload->>'invitationId')

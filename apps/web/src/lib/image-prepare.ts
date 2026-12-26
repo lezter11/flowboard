@@ -117,6 +117,9 @@ export function isAnimatedWebp(b: Uint8Array): boolean {
   return b.length >= 21 && tag(0) === 'RIFF' && tag(8) === 'WEBP' && tag(12) === 'VP8X' && (b[20]! & 0x02) !== 0;
 }
 
+/** Where a WebP says it ends. */
+const webpEnd = (b: Uint8Array) => { const size = (b[4]! | (b[5]! << 8) | (b[6]! << 16) | (b[7]! << 24)) >>> 0; return 8 + size + (size & 1); };
+
 /** True when the file carries hidden details such as GPS, camera, time or author. Pixels are not decoded. */
 export function hasHiddenDetails(b: Uint8Array): boolean {
   const tag = (o: number) => String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
@@ -126,7 +129,15 @@ export function hasHiddenDetails(b: Uint8Array): boolean {
       if (b[o] !== 0xff) return false;
       const marker = b[o + 1]!;
       if (marker === 0xff) { o += 1; continue; }
-      if (marker === 0xda || marker === 0xd9) return false;
+      // Anything after the end of the picture may be a second picture or a video with its own details.
+      if (marker === 0xd9) return o + 2 < b.length;
+      if (marker === 0xda) {
+        // Skip the picture data to the next real marker: details may also sit between two scans.
+        o += 2 + ((b[o + 2]! << 8) | b[o + 3]!);
+        while (o + 1 < b.length && !(b[o] === 0xff && b[o + 1] !== 0 && !(b[o + 1]! >= 0xd0 && b[o + 1]! <= 0xd7))) o += 1;
+        if (o + 2 === b.length && b[o + 1] === 0xd9) return false;
+        continue;
+      }
       if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { o += 2; continue; }
       // APP1 holds EXIF and XMP, APP13 holds IPTC, COM is free text.
       if (marker === 0xe1 || marker === 0xed || marker === 0xfe) return true;
@@ -137,11 +148,13 @@ export function hasHiddenDetails(b: Uint8Array): boolean {
   if (b[0] === 0x89 && tag(1).startsWith('PNG')) {
     for (let o = 8; o + 8 <= b.length;) {
       if (['eXIf', 'tEXt', 'zTXt', 'iTXt'].includes(tag(o + 4))) return true;
+      if (tag(o + 4) === 'IEND') return o + 12 < b.length;
       o += 12 + (((b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!) >>> 0);
     }
     return false;
   }
   if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+    if (webpEnd(b) < b.length) return true;
     for (let o = 12; o + 8 <= b.length;) {
       if (['EXIF', 'XMP '].includes(tag(o))) return true;
       const size = (b[o + 4]! | (b[o + 5]! << 8) | (b[o + 6]! << 16) | (b[o + 7]! << 24)) >>> 0;
@@ -152,7 +165,9 @@ export function hasHiddenDetails(b: Uint8Array): boolean {
 }
 
 /** An animated WebP without its hidden details; every frame stays as it was. Null when the file is not laid out as expected. */
-export function withoutHiddenDetails(b: Uint8Array): Uint8Array<ArrayBuffer> | null {
+export function withoutHiddenDetails(file: Uint8Array): Uint8Array<ArrayBuffer> | null {
+  if (webpEnd(file) > file.length) return null;
+  const b = file.subarray(0, webpEnd(file)); // drops anything after the picture
   const tag = (o: number) => String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
   if (tag(0) !== 'RIFF' || tag(8) !== 'WEBP') return null;
   const kept: Uint8Array[] = [];

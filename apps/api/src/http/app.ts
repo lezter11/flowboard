@@ -173,6 +173,8 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
       dispatch: async (request, parent) => {
         let execution;
         try { execution = parent.executionCtx; } catch { /* Node/focused harness has no execution context. */ }
+        // Both runs then log the same reference.
+        request.headers.set('x-request-id', parent.get('requestId'));
         return app.fetch(request, parent.env, execution);
       },
     });

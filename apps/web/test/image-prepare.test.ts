@@ -173,7 +173,8 @@ test('detects the VP8X animation flag', () => {
 });
 test('an animated WebP is uploaded as it is and never decoded or encoded', async () => {
   const { env, calls } = envFor({ width: 3000, height: 2000, sizes: { 'image/webp': 100 * KB } });
-  const out = await prepareImage(fakeFile('anim.webp', 'image/webp', 2 * MB, webpHeader(0x02)), env);
+  const header = webpHeader(0x02); new DataView(header.buffer).setUint32(4, 2 * MB - 8, true);
+  const out = await prepareImage(fakeFile('anim.webp', 'image/webp', 2 * MB, header), env);
   assert.equal(out.outcome, 'unchanged'); assert.equal(out.byteLength, 2 * MB); assert.match(out.note, /animated/);
   assert.deepEqual(calls, []);
 });

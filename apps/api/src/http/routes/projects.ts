@@ -1,4 +1,4 @@
-import { lockUserQuota } from '../../adapters/quotas.ts';
+import { assertStillSignedIn, lockUserQuota } from '../../adapters/quotas.ts';
 import { ensurePersonalWorkspace } from '../../adapters/personal-workspace.ts';
 import { assertOwnedProjectRoom, assertOwnedProjectTotalRoom, consumeProjectCreateWindows, insertProjectRow } from '../../adapters/own-projects.ts';
 import { limitsOf } from '../../services/limits.ts';
@@ -134,6 +134,7 @@ projectsRoutes.post('/api/v1/workspaces/:workspaceId/projects', authMiddleware, 
     await client.query('BEGIN');
     // Quota lock before any row lock (B-18, F-01, F-03).
     await lockUserQuota(client, actor.id);
+    await assertStillSignedIn(client, actor.id, c.get('sessionId'));
 
     const methodPath = `/api/v1/workspaces/${workspaceId}/projects`;
     const currentOwner = await client.query<{ owner_id: string }>(
@@ -221,6 +222,7 @@ projectsRoutes.post('/api/v1/projects', authMiddleware, async (c) => {
     await client.query('BEGIN');
     // Quota lock first, before any row lock. ensurePersonalWorkspace takes the same lock again, which is allowed.
     await lockUserQuota(client, actor.id);
+    await assertStillSignedIn(client, actor.id, c.get('sessionId'));
     const workspaceId = await ensurePersonalWorkspace(client, actor.id);
 
     const methodPath = '/api/v1/projects';

@@ -17,6 +17,15 @@ export async function lockUserQuota(client: pg.ClientBase, userId: string): Prom
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:user:${userId}`]);
 }
 
+/**
+ * After waiting for the lock above: is the person still signed in? Their account may have been removed, or every session ended,
+ * while this request waited, and then it must not create anything.
+ */
+export async function assertStillSignedIn(client: pg.ClientBase, userId: string, sessionId: string | undefined): Promise<void> {
+  const live = await client.query('SELECT 1 FROM sessions WHERE id = $1 AND user_id = $2 AND expires_at > clock_timestamp() FOR SHARE', [sessionId ?? '', userId]);
+  if (!live.rowCount) throw HttpError.unauthorized('Invalid or missing authentication session.');
+}
+
 /** Serializes every board create or reopen, and every invitation or membership change, in one project. */
 export async function lockProjectQuota(client: pg.ClientBase, projectId: string): Promise<void> {
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:project:${projectId}`]);

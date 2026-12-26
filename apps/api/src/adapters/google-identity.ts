@@ -119,7 +119,9 @@ export async function signInWithGoogle(
          first_name = CASE WHEN name_confirmed_at IS NULL THEN $5 ELSE first_name END,
          last_name = CASE WHEN name_confirmed_at IS NULL THEN $6 ELSE last_name END,
          updated_at = NOW()
-       WHERE id = $1 AND (NOT $8 OR (google_subject IS NULL AND LOWER(BTRIM(email)) = $2))`,
+       WHERE id = $1 AND CASE WHEN $8 THEN google_subject IS NULL AND LOWER(BTRIM(email)) = $2
+         -- The account may have been removed while this sign-in waited for the lock.
+         ELSE google_issuer = $9 AND google_subject = $10 END`,
       [userId, profile.email, profile.displayName, profile.avatarUrl, profile.firstName, profile.lastName, emailConflict, firstLink,
         GOOGLE_ISSUER, profile.subject],
     );

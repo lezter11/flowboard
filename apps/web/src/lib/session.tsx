@@ -43,7 +43,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       window.location.assign('/signin');
   }, [queryClient]);
   const signOut = useCallback(async () => { try { await api.logout(); } finally { leave(); } }, [leave]);
-  const signOutEverywhere = useCallback(async () => { await api.logoutEverywhere(); leave(); }, [leave]);
+  const signOutEverywhere = useCallback(async () => {
+    // 401: this session has already ended, so the sign-in page is the honest answer.
+    try { await api.logoutEverywhere(); } catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; }
+    leave();
+  }, [leave]);
 
   const state = useMemo(() => sessionState(query.data,query.error,query.isError,describeError(query.error)),[query.data,query.error,query.isError]);
   const fingerprint = accessFingerprint(state);

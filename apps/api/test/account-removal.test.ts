@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
+import { signInWithGoogle } from '../src/adapters/google-identity.ts';
 import { importTestDatabaseUrl } from './support/import-database.ts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 // @ts-expect-error plain script without types
@@ -15,6 +16,11 @@ test('removing an account leaves the work, and no trace of the person', async (t
   await f.pool.query(`INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',NOW())`, [member.id]);
   await f.pool.query(`INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at) VALUES('inv_1','prj','ws',$1,'member','h',$2,'pending',NOW()+INTERVAL '1 day',NOW(),NOW())`, [email.toUpperCase(), f.actors.owner!.user.id]);
   await f.pool.query(`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at) VALUES('out_1','ws','prj','invitation.created',$1,'pending',0,NOW()+INTERVAL '1 hour',NOW())`, [JSON.stringify({ invitationId: 'inv_1', email, rawToken: 'secret-link' })]);
+  // One preview still open, one import finished, one row whose only trace is an error message.
+  for (const [id, state] of [['imp_open', 'ready'], ['imp_done', 'committed'], ['imp_bad', 'invalid'], ['imp_other', 'ready']]) await f.pool.query(`INSERT INTO card_imports(id,workspace_id,project_id,board_id,default_column_id,uploader_id,state,preview_digest,expires_at,created_at,updated_at)
+    VALUES($1,'ws','prj','brd','col',$2,$3,'digest',NOW()+INTERVAL '1 day',NOW(),NOW())`, [id, f.actors.owner!.user.id, state]);
+  for (const [id, emails, errors] of [['imp_open', [email.toUpperCase()], '[]'], ['imp_done', [email], '[]'], ['imp_bad', null, JSON.stringify([{ message: `Bad address ${email}` }])], ['imp_other', ['someone@else.example'], '[]']]) await f.pool.query(`INSERT INTO card_import_rows(id,import_id,row_number,external_id,title,assignee_emails,errors,outcome,created_at)
+    VALUES($1||'_row',$1,2,'X','A row',$2,$3,'new',NOW())`, [id, emails, errors]);
   const client = new pg.Client({ connectionString: importTestDatabaseUrl(), options: `-c search_path=${(await f.pool.query('SELECT current_schema() AS s')).rows[0].s}` });
   await client.connect(); t.after(() => client.end());
 
@@ -34,7 +40,22 @@ test('removing an account leaves the work, and no trace of the person', async (t
     await other.query('COMMIT'); await refused;
   } finally { other.release(); }
   await f.pool.query("DELETE FROM projects WHERE id='prj_new'"); await f.pool.query('DELETE FROM workspaces WHERE id=$1', [owned]);
-  await removeAccount(client, email);
+  // The other order: the removal gets the lock first. A project create and a Google sign-in that were already under way must then give up.
+  const profile = { subject: 'subject-quillon', email, displayName: name, avatarUrl: 'https://lh3.googleusercontent.com/quillon', firstName: 'Quillon', lastName: 'Farrow' };
+  const gate = await f.pool.connect(); const google = await f.pool.connect();
+  const waiting = async (n: number) => { for (let i = 0; i < 100; i += 1) { if (Number((await gate.query("SELECT count(*) AS n FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid = (hashtext($1)::bigint & 4294967295)::oid", [`fb:quota:user:${member.id}`])).rows[0].n) >= n) return; await new Promise((resolve) => setTimeout(resolve, 20)); } assert.fail(`${n} never waited`); };
+  try {
+    await gate.query('BEGIN'); await gate.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:user:${member.id}`]);
+    const removal = removeAccount(client, email); await waiting(1);
+    const create = f.request('POST', '/projects', 'member', { name: 'Orphan' }); await waiting(2);
+    await google.query('BEGIN'); const signIn = assert.rejects(signInWithGoogle(google, profile, null), /account recovery/); await waiting(3);
+    await gate.query('COMMIT'); await removal;
+    assert.equal((await create).status, 401); await signIn; await google.query('ROLLBACK');
+  } finally { gate.release(); google.release(); }
+  assert.equal((await f.pool.query("SELECT 1 FROM projects WHERE name='Orphan'")).rowCount, 0);
+  assert.equal((await f.pool.query('SELECT 1 FROM sessions WHERE user_id=$1', [member.id])).rowCount, 0);
+  assert.deepEqual((await f.pool.query('SELECT id, state FROM card_imports ORDER BY id')).rows, [{ id: 'imp_bad', state: 'expired' }, { id: 'imp_done', state: 'committed' }, { id: 'imp_open', state: 'expired' }, { id: 'imp_other', state: 'ready' }]);
+  assert.equal((await f.pool.query("SELECT title FROM card_import_rows WHERE import_id='imp_other'")).rows[0].title, 'A row', 'other imports are untouched');
   const mail = (await f.pool.query("SELECT status, payload FROM outbox WHERE id='out_1'")).rows[0];
   assert.deepEqual([mail.status, mail.payload], ['failed', { invitationId: 'inv_1' }]);
 
@@ -43,7 +64,7 @@ test('removing an account leaves the work, and no trace of the person', async (t
   const comment = (comments.items ?? comments).find((item: any) => item.body === 'Looks good to me');
   assert.equal(comment.author.displayName, 'Deleted person');
   // Look through every text and JSON column of every table, so a column added later cannot be forgotten.
-  const columns = (await f.pool.query(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND data_type IN ('text','jsonb','character varying')`)).rows;
+  const columns = (await f.pool.query(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND data_type IN ('text','jsonb','character varying','ARRAY')`)).rows;
   assert.ok(columns.length > 80);
   for (const { t: table, c: column } of columns) {
     const { rowCount } = await f.pool.query(`SELECT 1 FROM "${table}" WHERE "${column}"::text ILIKE ANY($1) LIMIT 1`, [[`%${email}%`, '%quillon%', '%farrow%']]);

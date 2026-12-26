@@ -17,7 +17,7 @@ test('hidden photo details are found in every accepted format, and clean files a
   assert.equal(hasHiddenDetails(bytes(png, [0, 0, 0, 0], 'IDAT', [0, 0, 0, 0])), false);
   assert.equal(hasHiddenDetails(bytes(png, [0, 0, 0, 1], 'IHDR', [9, 0, 0, 0, 0], [0, 0, 0, 0], 'eXIf', [0, 0, 0, 0])), true);
   assert.equal(hasHiddenDetails(bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8X', [1, 0, 0, 0], [8, 0], 'EXIF', [0, 0, 0, 0])), true);
-  assert.equal(hasHiddenDetails(bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8 ', [2, 0, 0, 0], [8, 0])), false);
+  assert.equal(hasHiddenDetails(bytes('RIFF', [14, 0, 0, 0], 'WEBP', 'VP8 ', [2, 0, 0, 0], [8, 0])), false);
   assert.equal(hasHiddenDetails(bytes([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0xff])), false, 'a broken file ends the search');
 });
 
@@ -119,4 +119,14 @@ test('an upload that stops moving ends; one that keeps moving does not', async (
   for (let i = 0; i < 4; i += 1) { t.mock.timers.tick(50_000); xhr.upload.onprogress({ lengthComputable: true, loaded: i, total: 9 }); }
   await Promise.resolve(); assert.equal(over, false);
   t.mock.timers.tick(60_000); await ended;
+});
+
+test('details between two scans, after the end, or in a second picture are found', () => {
+  const scan = [0xff, 0xda, 0, 3, 0, 5, 0xff, 0, 6, 0xff, 0xd1, 7]; const end = [0xff, 0xd9];
+  const start = [0xff, 0xd8]; const note = [0xff, 0xfe, 0, 4, 65, 66];
+  assert.equal(hasHiddenDetails(bytes(start, SOF, scan, scan, end)), false, 'an ordinary progressive photo');
+  assert.equal(hasHiddenDetails(bytes(start, SOF, scan, note, scan, end)), true);
+  assert.equal(hasHiddenDetails(bytes(start, SOF, scan, end, [...located])), true);
+  assert.equal(hasHiddenDetails(bytes([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10], [0, 0, 0, 0], 'IEND', [0, 0, 0, 0], 'where')), true);
+  assert.equal(hasHiddenDetails(bytes('RIFF', [14, 0, 0, 0], 'WEBP', 'VP8 ', [2, 0, 0, 0], [8, 0], 'where')), true);
 });

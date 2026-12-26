@@ -36,6 +36,8 @@ The Pages host forwards the exact `/health/live` and `/health/ready` paths to it
 
 ---
 
+> **Right after a release:** `/health/jobs` says "late" until the first scheduled job has run, at most 5 minutes. Run the uptime check by hand after that.
+
 ### How fast is it?
 
 - **p50, p95 and p99** (the time that 50, 95 or 99 of every 100 requests stay under): Cloudflare dashboard, Workers & Pages, the API Worker, **Metrics**, "Wall time". No code or extra logging is needed.
