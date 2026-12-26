@@ -172,6 +172,7 @@ function ProjectsScreen() {
     );
   };
 
+  const waiting = loading && !projects.length;
   const { yours, shared } = splitProjects(visible);
   const nothingAtAll = visible.length === 0 && (tab === 'archived' || query !== '' || projects.length === 0);
   const emptyTitle = query ? 'No matching projects' : tab === 'archived' ? 'No archived projects' : 'Start with your first project';
@@ -183,7 +184,7 @@ function ProjectsScreen() {
         <div className="page-head-copy">
           <p className="portfolio-eyebrow">Portfolio</p>
           <h1>Projects</h1>
-          <p className="page-sub">{signedIn ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} you can open` : 'Projects group related boards. Your list follows your project access.'}</p>
+          <p className="page-sub">{waiting ? 'Loading your projects…' : signedIn ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} you can open` : 'Projects group related boards. Your list follows your project access.'}</p>
         </div>
         <div className="page-actions">
           {signedIn && usage && <span className={`usage-hint${usage.atCap ? ' is-full' : ''}`} id="projectUsage">{usageText(usage)}</span>}
@@ -192,9 +193,9 @@ function ProjectsScreen() {
       </div>
 
       <section className="portfolio-summary" aria-label="Portfolio summary">
-        <div className="pf-summary-card"><span className="pf-summary-icon tone-thistle" aria-hidden="true"><Icon name="folder" /></span><div className="pf-summary-copy"><strong>{activeCount}</strong><span>active projects</span></div></div>
-        <div className="pf-summary-card"><span className="pf-summary-icon tone-icy" aria-hidden="true"><Icon name="board" /></span><div className="pf-summary-copy"><strong>{allBoardsKnown?summaryBoards:'—'}</strong><span>boards</span></div></div>
-        <div className="pf-summary-card"><span className="pf-summary-icon tone-petal" aria-hidden="true"><Icon name="list" /></span><div className="pf-summary-copy"><strong>{summaryCards??'—'}</strong><span>cards</span></div></div>
+        <div className="pf-summary-card"><span className="pf-summary-icon tone-thistle" aria-hidden="true"><Icon name="folder" /></span><div className="pf-summary-copy"><strong>{waiting ? '—' : activeCount}</strong><span>active projects</span></div></div>
+        <div className="pf-summary-card"><span className="pf-summary-icon tone-icy" aria-hidden="true"><Icon name="board" /></span><div className="pf-summary-copy"><strong>{allBoardsKnown&&!waiting?summaryBoards:'—'}</strong><span>boards</span></div></div>
+        <div className="pf-summary-card"><span className="pf-summary-icon tone-petal" aria-hidden="true"><Icon name="list" /></span><div className="pf-summary-copy"><strong>{waiting ? '—' : summaryCards ?? '—'}</strong><span>cards</span></div></div>
         <p className="pf-summary-note">Counts include only the boards you can open.</p>
       </section>
 
@@ -207,8 +208,8 @@ function ProjectsScreen() {
         </div>
         <div className="portfolio-control-end">
           <div className="portfolio-tabs" role="tablist" aria-label="Project status">
-            <button className="portfolio-tab" type="button" role="tab" id="activeProjectsTab" aria-controls="projectList" aria-selected={tab === 'active'} tabIndex={tab === 'active' ? 0 : -1} onClick={() => setParam('tab', null)}>Active <span>{activeCount}</span></button>
-            <button className="portfolio-tab" type="button" role="tab" id="archivedProjectsTab" aria-controls="projectList" aria-selected={tab === 'archived'} tabIndex={tab === 'archived' ? 0 : -1} onClick={() => setParam('tab', 'archived')}>Archived <span>{archivedCount}</span></button>
+            <button className="portfolio-tab" type="button" role="tab" id="activeProjectsTab" aria-controls="projectList" aria-selected={tab === 'active'} tabIndex={tab === 'active' ? 0 : -1} onClick={() => setParam('tab', null)}>Active <span>{waiting ? '—' : activeCount}</span></button>
+            <button className="portfolio-tab" type="button" role="tab" id="archivedProjectsTab" aria-controls="projectList" aria-selected={tab === 'archived'} tabIndex={tab === 'archived' ? 0 : -1} onClick={() => setParam('tab', 'archived')}>Archived <span>{waiting ? '—' : archivedCount}</span></button>
           </div>
           <div className="portfolio-view-toggle" role="group" aria-label="Project layout">
             <button type="button" aria-pressed={view === 'map'} onClick={() => setParam('view', null)}>Map</button>
@@ -222,8 +223,8 @@ function ProjectsScreen() {
         <p aria-live="polite">{loading ? 'Loading projects…' : `${visible.length} ${visible.length === 1 ? 'project' : 'projects'}${query ? ' found' : ''}`}</p>
       </div>
 
-      {loading && !projects.length && <LoadingRows label="Loading your projects…" rows={3} />}
-      <section hidden={loading && !projects.length} id="projectList" role="tabpanel" aria-labelledby={`${tab}ProjectsTab`} tabIndex={0}>
+      {waiting && <LoadingRows label="Loading your projects…" rows={3} />}
+      <section hidden={waiting} id="projectList" role="tabpanel" aria-labelledby={`${tab}ProjectsTab`} tabIndex={0}>
         {nothingAtAll && !loading ? (
           <div className="ph-empty">
             <span className="ph-empty-mark" aria-hidden="true"><Icon name={tab === 'archived' ? 'archive' : 'folder'} /></span>

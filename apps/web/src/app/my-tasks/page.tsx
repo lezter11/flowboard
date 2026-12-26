@@ -28,13 +28,14 @@ function MyTasksScreen() {
   const feed=useCursorFeed<Task,Awaited<ReturnType<typeof api.listMyTasks>>>(key,(cursor,signal)=>api.listMyTasks(project!.id,{cursor,signal,due,priority}),!!project&&!!actorId);
   usePollKeys([key],!!project&&!!actorId);
   const needle=q.trim().toLowerCase();
+  const waiting=!!project&&feed.isPending;
   const visible=feed.items.filter((card)=>!needle||`${card.title} ${card.key??''} ${card.boardName??''} ${card.columnTitle??''}`.toLowerCase().includes(needle));
   const filtered=!!(needle||priority||due);
   const clear=()=>{setQ('');setPriority(undefined);setDue(undefined);};
   return <>
     <header className="work-heading"><div><p className="work-kicker">YOUR WORK</p><h1>My tasks</h1><p className="work-sub">{project?`Open tasks assigned to you in ${project.name}.`:'Choose a project.'}</p></div><Link className="btn work-board-link" href="/projects"><Icon name="board" />Browse projects</Link></header>
     <section className="queue" aria-labelledby="queueTitle">
-      <div className="queue-header"><div><h2 id="queueTitle">Your queue</h2><p>One project at a time.{feed.data?.pages[0] ? <> Today is {formatShort(feed.data.pages[0].asOfDate)} ({feed.data.pages[0].timezone}).</> : null}</p></div><span className="queue-total">{feed.items.length} {feed.items.length===1?'task':'tasks'}{feed.hasNextPage?' shown':''}</span></div>
+      <div className="queue-header"><div><h2 id="queueTitle">Your queue</h2><p>One project at a time.{feed.data?.pages[0] ? <> Today is {formatShort(feed.data.pages[0].asOfDate)} ({feed.data.pages[0].timezone}).</> : null}</p></div><span className="queue-total">{waiting?'—':feed.items.length} {feed.items.length===1?'task':'tasks'}{feed.hasNextPage?' shown':''}</span></div>
       <div className="queue-toolbar">
         <label className="queue-search" htmlFor="taskSearch"><Icon name="search" /><span className="sr-only">Search tasks</span><input type="search" id="taskSearch" placeholder="Search tasks" autoComplete="off" value={q} onChange={(e)=>setQ(e.target.value)} /></label>
         <label className="filter-field"><span className="sr-only">Project</span><select aria-label="Select project" value={project?.id??''} onChange={(e)=>{setSelection(e.target.value);setQ('');}}>{!project&&<option value="">Choose project</option>}{projects.filter((p)=>!p.isArchived).map((p)=><option key={p.id} value={p.id}>{p.name}</option>)}</select><Icon name="chevron-down" /></label>
@@ -42,7 +43,7 @@ function MyTasksScreen() {
         <label className="filter-field"><span className="sr-only">Due date</span><select aria-label="Filter by due date" value={due??''} onChange={(e)=>setDue((e.target.value||undefined) as MyTasksQuery['due'])}><option value="">Any due date</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">After today</option><option value="none">No due date</option></select><Icon name="chevron-down" /></label>
         <button className="clear-filters" type="button" hidden={!filtered} onClick={clear}>Clear filters</button>
       </div>
-      <div className="queue-results"><span aria-live="polite">{visible.length} {visible.length===1?'task':'tasks'}{filtered?' found':''}{feed.hasNextPage?' · load more to see the rest':''}</span><span>Sorted by due date, then priority</span></div>
+      <div className="queue-results"><span aria-live="polite">{waiting?'—':visible.length} {visible.length===1?'task':'tasks'}{filtered?' found':''}{feed.hasNextPage?' · load more to see the rest':''}</span><span>Sorted by due date, then priority</span></div>
       <div className="queue-list">
         {!project && <div className="queue-empty" role="status"><strong>{projects.length?'This project is unavailable or archived.':'No active projects yet'}</strong><span>Choose a project above.</span></div>}
         {project&&feed.isPending&&<LoadingRows label="Loading tasks…" />}

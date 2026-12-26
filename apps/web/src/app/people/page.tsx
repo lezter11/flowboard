@@ -96,6 +96,7 @@ function PeopleScreen() {
   const needle = q.trim().toLowerCase();
   const filtered = list.filter((m) => (!role || m.role === role) && (!needle || nameOf(m).toLowerCase().includes(needle) || m.email.toLowerCase().includes(needle)));
   const count = (r: string) => list.filter((m) => m.role === r).length;
+  const waiting = !!project && directory.isPending;
   const active = !!(q || role);
 
   if (state.status === 'ready' && (!directoryAllowed || (directory.error instanceof ApiError && [401, 403, 404].includes(directory.error.status)))) {
@@ -123,14 +124,14 @@ function PeopleScreen() {
       <div id="peopleContent">
         <section className="people-overview" aria-label="Project team overview">
           <span className="overview-symbol"><Icon name="users" /></span>
-          <div className="overview-copy"><strong>{list.length}</strong><span>project members</span></div>
+          <div className="overview-copy"><strong>{waiting ? '—' : list.length}</strong><span>project members</span></div>
           <div className="overview-separator" aria-hidden="true" />
-          <div className="overview-metric managers"><span className="metric-dot" aria-hidden="true" /><span><strong>{count('manager')}</strong> {count('manager') === 1 ? 'manager' : 'managers'}</span></div>
-          <div className="overview-metric members"><span className="metric-dot" aria-hidden="true" /><span><strong>{count('member')}</strong> {count('member') === 1 ? 'member' : 'members'}</span></div>
-          <div className="overview-metric viewers"><span className="metric-dot" aria-hidden="true" /><span><strong>{count('viewer')}</strong> {count('viewer') === 1 ? 'viewer' : 'viewers'}</span></div>
+          <div className="overview-metric managers"><span className="metric-dot" aria-hidden="true" /><span><strong>{waiting ? '—' : count('manager')}</strong> {count('manager') === 1 ? 'manager' : 'managers'}</span></div>
+          <div className="overview-metric members"><span className="metric-dot" aria-hidden="true" /><span><strong>{waiting ? '—' : count('member')}</strong> {count('member') === 1 ? 'member' : 'members'}</span></div>
+          <div className="overview-metric viewers"><span className="metric-dot" aria-hidden="true" /><span><strong>{waiting ? '—' : count('viewer')}</strong> {count('viewer') === 1 ? 'viewer' : 'viewers'}</span></div>
         </section>
         <section className="people-directory" aria-labelledby="teamTitle">
-          <div className="directory-head"><div><h2 id="teamTitle">Project team</h2><p>Board access is managed separately.</p></div><span className="directory-count">{filtered.length} {filtered.length === 1 ? 'person' : 'people'}</span></div>
+          <div className="directory-head"><div><h2 id="teamTitle">Project team</h2><p>Board access is managed separately.</p></div><span className="directory-count">{waiting ? '—' : filtered.length} {filtered.length === 1 ? 'person' : 'people'}</span></div>
           <div className="directory-toolbar">
             <label className="people-search" htmlFor="peopleSearch"><Icon name="search" /><span className="sr-only">Search people</span><input id="peopleSearch" type="search" placeholder="Search people" autoComplete="off" value={q} onChange={(event) => setQ(event.target.value)} /></label>
             <label className="people-filter"><span className="sr-only">Project</span>
