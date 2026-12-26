@@ -73,7 +73,6 @@ export function Rail() {
   const actor = session?.actor ?? null;
   const [mini, toggleMini] = useRailMini();
   const [groups, setGroup] = useRailGroups();
-  const [allBoards, setAllBoards] = useState(false);
   const [newBoard, setNewBoard] = useState<'closed' | 'mounted' | 'open'>('closed');
   const compact = mini && !shell.overlay;
   const singleKeys = useSingleKeys();
@@ -93,7 +92,7 @@ export function Rail() {
   const onBoard = pathname === '/board';
   const inView = useMemo(() => (onBoard ? [...new Set([...(boardId ? [boardId] : []), ...parseBoardsParam(params.get('boards'))])] : []), [onBoard, boardId, params]);
   const access = sidebarAccess(project, onBoard && inView.length < 2 && !!board?.board.isArchived);
-  const { shown, hidden } = sidebarBoards(boards, inView, allBoards);
+  const { shown } = sidebarBoards(boards, inView, true);
   const merged = projectId ? inView.length > 1 || (typeof window !== 'undefined' && readMemory(projectId).length > 1) : false;
   const last = session?.lastLocation;
   const cardBoard = (onBoard && boardId) || newCardBoard(boards, project?.defaultBoardId ?? null, last && last.projectId === projectId ? last.boardId : null);
@@ -132,8 +131,8 @@ export function Rail() {
 
   const arrows = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    if ((event.target as Element).closest('.rail-pswitch')) return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .workspace-switch')).filter((el) => !el.closest('[inert], [hidden]'));
+
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .nav-add')).filter((el) => !el.closest('[inert], [hidden]'));
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     event.preventDefault();
@@ -199,31 +198,33 @@ export function Rail() {
           <NavLink tour="activity" href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
         </div>
 
-        <section className="nav-group" aria-labelledby="railProject">
-          <div className="nav-section">
-            <h2 className="nav-label" id="railProject">Project</h2>
-            {access.createBoard && (
-              <button data-tour="create-board" className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
-            )}
-          </div>
-          <ProjectSwitcher projects={projects} current={project} onNavigate={close} />
-          {project && (
-            <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
-              <li><NavLink tour="overview" href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
-              {shown.map((item) => (
-                <li key={item.id}>
-                  <NavLink tour="boards" href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
-                    mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
-                </li>
-              ))}
-              {hidden > 0 && (
-                <li><button className="nav-item nav-more" type="button" aria-expanded={allBoards} aria-label={allBoards ? 'Show fewer boards' : `Show ${hidden} more boards`} data-tooltip={allBoards ? 'Show fewer' : `Show ${hidden} more`} data-tip-side="right" data-tip-when="cut" onClick={() => setAllBoards((v) => !v)}>
-                  <Icon name={allBoards ? 'chevron-up' : 'chevron-down'} /><span className="nav-text">{allBoards ? 'Show fewer' : `Show ${hidden} more`}</span>
-                </button></li>
+        <div className="rail-lists">
+          <section className="nav-group" aria-labelledby="railProject">
+            <div className="nav-section rail-list-heading">
+              <h2 className="nav-label" id="railProject">Projects</h2>
+              {!!projects.length && <Link className="nav-add" href="/projects?new=1" aria-label="New project" data-tooltip="New project" data-tip-side="right" onClick={close}><Icon name="plus" /></Link>}
+            </div>
+            <ProjectSwitcher projects={projects} current={project} onNavigate={close} />
+          </section>
+          {project && <section className="nav-group" aria-label={`${project.name} boards`}>
+            <div className="nav-section rail-list-heading">
+              <h2 className="nav-label" title={project.name}>Boards · {project.name}</h2>
+              {access.createBoard && (
+                <button data-tour="create-board" className="nav-add" type="button" aria-label="New board" data-tooltip="New board" data-tip-side="right" onClick={() => { close(); setNewBoard('open'); }}><Icon name="plus" /></button>
               )}
-            </ul>
-          )}
-        </section>
+            </div>
+
+              <ul className="nav-branch" aria-label={`${project.name}: overview and boards`}>
+                <li><NavLink tour="overview" href={query('/project', { id: project.id })} mark={<Icon name="grid" />} label="Overview" active={pathname === '/project'} onNavigate={close} /></li>
+                {shown.map((item) => (
+                  <li key={item.id}>
+                    <NavLink tour="boards" href={query('/board', { id: item.id, boards: merged ? item.id : null })} label={item.name} active={onBoard && item.id === boardId} inView={item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                      mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
+                  </li>
+                ))}
+              </ul>
+          </section>}
+        </div>
 
         {access.manage.length > 0 && (
           <section className={`nav-group nav-manage${manageOpen ? '' : ' is-closed'}`} aria-label="Manage">

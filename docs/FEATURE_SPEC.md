@@ -50,7 +50,7 @@ Every nested API/resource, search/count, image fetch, invitation, import, activi
 
 ## 3. Navigation and project setup
 
-Owner's initial screen: project list with Create project. Invitee's initial screen: only granted projects and invitation acceptance. Sidebar: workspace/project switcher; Boards; My tasks; Notifications; project People; project Activity; Trash for owner/manager; Settings appropriate to role.
+Owner's initial screen: project list with Create project. Invitee's initial screen: only granted projects and invitation acceptance. Sidebar: grouped direct project links and All projects; Boards for the selected project; My tasks; Notifications; project People; project Activity; Trash for owner/manager; Settings appropriate to role.
 
 Create project → name and optional description → create first board → choose default columns → invite people. Owner may create multiple projects. Project manager configures boards inside an existing project. Switching context changes queries/permissions; clear the previous project's private view state. Deep links preserve project/board/card IDs but must reauthorize.
 

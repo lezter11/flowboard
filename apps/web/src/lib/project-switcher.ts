@@ -20,3 +20,15 @@ export function switcherLabel(current: Item | null, projects: readonly Item[]): 
   const open = projects.filter((p) => !p.isArchived).length;
   return { title: 'Projects', subtitle: `${open} ${open === 1 ? 'project' : 'projects'}`, mark: 'PR' };
 }
+
+/** Reserve a place for each group and the current project before filling the six rows. */
+export function sidebarProjects<T extends Item>(projects: readonly T[], currentId?: string) {
+  const { yours, shared } = switcherGroups(projects);
+  const ordered = [...yours, ...shared];
+  const ids = new Set([ordered.find(item => item.id === currentId)?.id, yours[0]?.id, shared[0]?.id].filter(Boolean));
+  for (const item of ordered) {
+    if (ids.size >= 6) break;
+    ids.add(item.id);
+  }
+  return { yours: yours.filter(item => ids.has(item.id)), shared: shared.filter(item => ids.has(item.id)) };
+}

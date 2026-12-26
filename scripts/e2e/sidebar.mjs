@@ -7,6 +7,16 @@ export async function sidebarFlow({ page, expect, fixture, base }) {
   const quickAdd = page.getByRole('textbox', { name: /^New card title in / });
   const board = (name) => rail.getByRole('link', { name, exact: true });
   await page.goto(`${base}/board?id=${fixture.board.id}`, { waitUntil: 'networkidle' });
+  const projects = rail.getByRole('region', { name: 'Projects', exact: true });
+  await expect(projects.getByRole('link', { name: fixture.project.name, exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(projects.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/projects?new=1');
+  await expect(projects.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/projects');
+  const options = page.getByRole('button', { name: 'Board options', exact: true });
+  await expect(options).toBeVisible();
+  await options.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Edit columns' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
   await expect(board(fixture.board.name)).toHaveAttribute('aria-current', 'page');
   await board(fixture.hiddenBoard.name).click();
   await expect(title).toHaveText(fixture.hiddenBoard.name);

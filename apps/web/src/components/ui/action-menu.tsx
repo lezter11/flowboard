@@ -95,5 +95,5 @@ export function MenuButton({ tour, label, menuLabel = label, items, className, t
 
 /** The overflow ("...") menu. The button is 44 px square on touch screens (.action-menu-trigger). */
 export function ActionMenu({ label, items, triggerRef, extra }: { label: string; items: MenuItem[]; triggerRef?: Ref<HTMLButtonElement>; extra?: ReactNode }) {
-  return <MenuButton label={label} items={items} triggerRef={triggerRef} extra={extra} className="icon-btn action-menu-trigger"><Icon name="more" /></MenuButton>;
+  return <MenuButton label={label} items={items} triggerRef={triggerRef} extra={extra} className="btn sm card-options"><Icon name="more" />Actions<Icon name="chevron-down" /></MenuButton>;
 }

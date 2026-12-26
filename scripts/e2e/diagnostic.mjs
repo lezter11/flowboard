@@ -161,7 +161,7 @@ try {
     await expect(detail.getByRole('link', { name: 'Open original: Regression card 01', exact: true })).toBeVisible();
     await detail.getByRole('button', { name: 'Close card details', exact: true }).click();
     await expect(originalColumn.getByRole('button', { name: addedTitle, exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Board actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Board options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Duplicates', exact: true }).click();
     await page.getByRole('dialog', { name: 'Duplicates', exact: true })
       .getByRole('button', { name: new RegExp(addedTitle) }).click();

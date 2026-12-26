@@ -43,7 +43,7 @@ import { NewBoardDialog } from '@/components/ui/new-board-dialog';
 import { EditBoardDialog } from '@/components/ui/edit-board-dialog';
 import { InviteDialog } from '@/components/ui/invite-dialog';
 import { ColumnsDialog } from './columns-dialog';
-import { ActionMenu } from '@/components/ui/action-menu';
+import { MenuButton } from '@/components/ui/action-menu';
 import { useToast } from '@/components/ui/toasts';
 import { PollAge, usePolling, usePollHold, usePollKeys } from '@/components/polling';
 import { useShell } from '@/components/shell/shell-context';
@@ -582,8 +582,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 <Icon name="plus" /><span className="action-label">Add card</span>
               </button>
             )}
-            <ActionMenu
-              label="Board actions"
+            <MenuButton
+              className="btn sm board-options"
+              label="Board options"
               triggerRef={shell.fullscreenRef}
               items={[
                 ...(can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'New board', icon: 'plus', onSelect: () => setNewBoardOpen(true) }] : []),
@@ -594,7 +595,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 ...(can(role, 'invite') && !board.isArchived ? [{ kind: 'button' as const, label: 'Invite people', icon: 'user-plus', onSelect: () => setInviteOpen(true) }] : []),
                 { kind: 'button' as const, label: shell.fullscreen ? 'Exit fullscreen' : 'Fullscreen', icon: shell.fullscreen ? 'minimize' : 'maximize', onSelect: () => shell.toggleFullscreen() },
               ]}
-            />
+            >
+              <Icon name="columns" /><span className="action-label">Board options</span><Icon name="chevron-down" />
+            </MenuButton>
           </div>
         </div>
 
