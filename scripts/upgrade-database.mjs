@@ -28,7 +28,14 @@ const ask = async (question, secret = false) => {
 };
 const stop = (message) => { console.error(`\nStopped: ${message}\nNothing was changed.`); process.exit(1); };
 
-let text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+let text = '';
+for (let tries = 1; ; tries += 1) {
+  text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+  if (/^postgres(ql)?:\/\/\S+@\S+$/i.test(text)) break;
+  if (tries === 5) stop('no full connection string was pasted.');
+  // Say what is wrong without repeating any of it.
+  console.log(!text ? 'Nothing was pasted. Try again.' : /^postgres/i.test(text) ? 'That looks cut off. Copy the whole line from Supabase and try again.' : 'That does not start with postgresql://. In Supabase, copy the line under Session pooler and try again.');
+}
 // Supabase copies the string without the password. Ask for it separately and encode it, so special characters are safe.
 const BLANK = /\[YOUR-(?:DATABASE-)?PASSWORD\]/i;
 if (BLANK.test(text)) {
