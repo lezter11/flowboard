@@ -1,5 +1,5 @@
 import { GUIDE_IDS } from '@flowboard/contracts';
-import { hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '../src/lib/guide-state.ts';
+import { continuation, hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '../src/lib/guide-state.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -113,4 +113,15 @@ test('preparation timeout leaves focus alone after the person moves outside the 
   assert.equal(calls, 0);
   restoreGuideFocus(panel, button, restore);
   assert.equal(calls, 1);
+});
+
+test('closing a surface preserves the instruction until setup advances', () => {
+  assert.equal(continuation(undefined, true, true), undefined);
+  assert.equal(continuation('create-project', false, false), 'create-project');
+  assert.equal(continuation('create-project', true, false), 'create-board');
+  assert.equal(continuation('create-board', true, false), 'create-board');
+  assert.equal(continuation('create-board', true, true), 'boards');
+  for (const target of ['boards', 'card', 'filter', 'search']) {
+    assert.equal(continuation(target, true, true), target);
+  }
 });

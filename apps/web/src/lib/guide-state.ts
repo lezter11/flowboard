@@ -69,3 +69,9 @@ export function hasUsableBoard(loaded: boolean, boards: readonly { isArchived: b
 export function restoreGuideFocus(panel: Pick<Node, 'contains'> | null, focused: Element | null, restore: () => void) {
   if (panel?.contains(focused)) restore();
 }
+
+export function continuation(target: string | undefined, project: boolean, board: boolean) {
+  if (target === 'create-project' && project) return board ? 'boards' : 'create-board';
+  if (target === 'create-board' && board) return 'boards';
+  return target;
+}

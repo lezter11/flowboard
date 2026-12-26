@@ -15,18 +15,18 @@ export async function tourFlow({ browser, api, expect, observations }) {
   await pool.query("UPDATE users SET created_at='2026-12-27' WHERE id IN ($1,$2)", [people.outsider.user.id, people.viewer.user.id]);
   const before = await workSnapshot(pool);
   const base = 'http://127.0.0.1:44932';
-  async function visit(role, path, width, expectedOutcome, run) {
+  async function visit(role, path, width, expectedOutcome, run, actors = people) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: role === 'owner' ? 'no-preference' : 'reduce', colorScheme: role === 'owner' ? 'dark' : 'light' });
     try {
       await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-      await context.addCookies([{ name: 'flowboard_session', value: people[role].session.id,
+      await context.addCookies([{ name: 'flowboard_session', value: actors[role].session.id,
         domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
       await context.addInitScript(theme => localStorage.setItem('flowboard-ui-theme', theme),
         role === 'owner' ? 'dark' : 'light');
       const page = await context.newPage();
       const guide = page.locator('[data-guide]');
       const press = name => guide.getByRole('button', { name, exact: true }).click();
-      if (role === 'outsider') {
+      if (role === 'outsider' && actors === people) {
         // Hold eligibility until a real draft exists, then verify the offer waits for discard.
         const release = Promise.withResolvers();
         await page.route('**/api/v1/me/guides', async route => {
@@ -61,14 +61,21 @@ export async function tourFlow({ browser, api, expect, observations }) {
         await page.setViewportSize({ width, height: 844 });
       } else await page.goto(base + path, { waitUntil: 'networkidle', timeout: 60_000 });
       await expect(guide).toContainText('Want a quick look around?', { timeout: 15_000 });
+      if (role === 'owner') {
+        const search = page.locator('#searchInput');
+        await search.click();
+        await expect(search).toBeFocused();
+      } else await page.locator('main').first().focus();
+      await page.keyboard.press('Escape');
+      await expect(guide).toBeVisible();
       await press('Start');
       await expect(guide).toBeFocused();
       await expect(page.locator('[data-guided]')).toBeInViewport();
       await expect(guide).toBeInViewport({ ratio: 1 });
-            const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
+      const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
       const checkReceipt = () => expect.poll(async () => {
         const { rows } = await pool.query('SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id=$2',
-          [people[role].user.id, guideId]);
+          [actors[role].user.id, guideId]);
         return rows[0]?.outcome;
       }).toBe(expectedOutcome);
       await run(page, guide, press, checkReceipt);
@@ -103,6 +110,13 @@ export async function tourFlow({ browser, api, expect, observations }) {
 
   await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
     await expect(guide).toContainText('Your boards');
+    await page.locator('[data-guided]').click();
+    const drawer = page.getByRole('dialog', { name: 'Main navigation' });
+    await expect(drawer).toBeVisible();
+    await expect(guide).toHaveCount(0);
+    await drawer.getByRole('link', { name: board.name, exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(guide).toContainText('Your boards');
     await page.setViewportSize({ width: 320, height: 640 });
     for (let i = 0; i < 7; i++) {
       await expect(guide).toBeInViewport({ ratio: 1 });
@@ -136,11 +150,32 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await account.click();
     await page.getByRole('menuitem', { name: 'Take the tour' }).click();
     await expect(guide).toContainText('Your boards');
+    async function exercise(target, surface) {
+      const control = page.locator('[data-guided][data-tour="' + target + '"]');
+      for (let i = 0; i < 8 && !await control.isVisible(); i++) await press('Next');
+      await control.click();
+      await expect(surface).toBeVisible();
+      await expect(guide).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(surface).toHaveCount(0);
+      await expect(control).toBeVisible();
+    }
+    await exercise('card', page.getByRole('dialog', { name: /^Card details/ }));
     for (let i = 0; i < 7 && !(await guide.getByText('Move a card', { exact: true }).isVisible()); i++) {
       await press('Next');
     }
     await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
+    await exercise('filter', page.locator('.filter-panel'));
+    await press('Next');
+    await press('Next');
+    await page.locator('[data-guided][data-tour="inbox"]').click();
+    await expect(page).toHaveURL(/\/inbox/);
+    await expect(guide).toContainText('Your Inbox');
     await press('Skip tour');
+    await expect.poll(async () => {
+      const { rows } = await pool.query("SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id]);
+      return rows[0]?.outcome;
+    }).toBe('skipped');
     await page.goto(base + '/settings?tab=releases', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: /^Show me: Calendar/ }).click();
     await expect(guide).toContainText('Plan by date');
@@ -157,5 +192,33 @@ export async function tourFlow({ browser, api, expect, observations }) {
   });
 
   assert.deepEqual(await workSnapshot(pool), before);
+  // Intentional writes belong to a fresh account after the unchanged-work assertion.
+  const setup = await api.fixture({ guidesSeen: false });
+  await pool.query("UPDATE users SET created_at='2026-12-27' WHERE id=$1", [setup.people.outsider.user.id]);
+  await visit('outsider', '/projects', 1440, 'completed', async (page, guide, press) => {
+    const dialog = page.getByRole('dialog');
+    const project = page.locator('[data-guided][data-tour="create-project"]');
+    await project.click();
+    await expect(guide).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(project).toBeVisible();
+    await project.click();
+    await dialog.getByLabel('Project name').fill('Guided project');
+    await dialog.getByRole('button', { name: 'Create project' }).click();
+    await page.locator('[data-guided][data-tour="create-board"]').click();
+    await expect(guide).toHaveCount(0);
+    await dialog.getByLabel('Board name').fill('Guided board');
+    await dialog.getByRole('button', { name: 'Create board' }).click();
+    await expect(page.locator('#boardTitle')).toHaveText('Guided board');
+    await expect(guide).toContainText('Your boards');
+    for (let i = 0; i < 8; i++) {
+      if (await guide.getByRole('button', { name: 'Finish' }).isVisible()) {
+        await press('Finish');
+        return;
+      }
+      await press('Next');
+    }
+    assert.fail('Setup never reached Finish');
+  }, setup.people);
   observations.results.push({ name: 'Welcome on empty account, viewer on phone, release, replay, focus and unchanged work', status: 'pass' });
 }

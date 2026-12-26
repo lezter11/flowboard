@@ -26,6 +26,24 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   assert.equal((await get('viewer')).eligible, 'welcome');
   const { applied } = await runMigrations(f.pool);
   assert.deepEqual(applied.map(m => m.version), ['0034']);
+  // The harness owns the table. Evaluate each missing grant as the built-in
+  // read-only role, without changing cluster roles or shared permissions.
+  for (const right of ['SELECT', 'INSERT']) {
+    const query = f.pool.query.bind(f.pool);
+    const probe = t.mock.method(f.pool, 'query', (sql: string, ...args: unknown[]) => {
+      if (typeof sql === 'string' && sql.includes('has_table_privilege')) {
+        sql = sql.replace("has_table_privilege(to_regclass('user_guides'), '" + right + "')",
+          "has_table_privilege('pg_monitor', to_regclass('user_guides'), '" + right + "')");
+      }
+      return Reflect.apply(query, f.pool, [sql, ...args]);
+    });
+    try {
+      assert.deepEqual(await get(), { available: false, eligible: 'plan-and-link', seen: [] });
+      assert.equal(await put(), false);
+    } finally {
+      probe.mock.restore();
+    }
+  }
   assert.deepEqual(await get(), { available: true, eligible: 'plan-and-link', seen: [] });
 
   for (const [id, body] of [
