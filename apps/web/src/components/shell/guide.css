@@ -40,8 +40,8 @@
 .guide-actions button:first-child { margin-right: auto; }
 .guide-actions button:hover { background: var(--accent-soft); }
 .guide-actions button:disabled { opacity: .55; cursor: default; }
-.guide-actions .guide-primary { background: #702d71; color: white; }
-.guide-actions .guide-primary:hover { background: #542155; }
+.guide-actions .guide-primary { background: var(--accent); color: var(--accent-ink); }
+.guide-actions .guide-primary:hover { background: var(--accent-hover); }
 
 /* Visibility is measured immediately after highlighting the normally transparent button. */
 .card .card-move[data-guided] { transition: none; }

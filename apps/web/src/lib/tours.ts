@@ -13,21 +13,21 @@ const boards = {
   title: 'Your boards',
   body: 'Choose a board under your project in the sidebar. Each board groups related work into columns.',
   fallback: 'navigation',
-  fallbackBody: 'Open navigation to see your sidebar. Choose a board under your project to see its cards.',
+  fallbackBody: 'Open the menu (the three lines) and choose a board under your project to see its cards.',
 };
 const search = {
   target: 'search',
   title: 'Search everywhere',
   body: 'Choose Search to find a project, board or card by name.',
   fallback: 'navigation',
-  fallbackBody: 'Open navigation and choose Search to find a project, board or card by name.',
+  fallbackBody: 'Open the menu and choose Search to find a project, board or card by name.',
 };
 const inbox = {
   target: 'inbox',
   title: 'Your Inbox',
   body: 'Open Inbox to see new assignments, mentions and due dates.',
   fallback: 'navigation',
-  fallbackBody: 'Open navigation and choose Inbox to see new assignments, mentions and due dates.',
+  fallbackBody: 'Open the menu and choose Inbox to see new assignments, mentions and due dates.',
 };
 const view = {
   target: 'layout',
@@ -115,7 +115,7 @@ export const tours = {
       title: 'See all your boards',
       body: 'Choose Overview to see the boards in this project. Each project can have up to ten active boards.',
       fallback: 'navigation',
-      fallbackBody: 'Open navigation and choose Overview to see the boards in this project.',
+      fallbackBody: 'Open the menu and choose Overview to see the boards in this project.',
     },
     boards,
     {
@@ -136,7 +136,7 @@ export const tours = {
       title: 'Catch up with the team',
       body: 'Choose Activity to see recent changes across the project.',
       fallback: 'navigation',
-      fallbackBody: 'Open navigation and choose Activity to see recent changes across the project.',
+      fallbackBody: 'Open the menu and choose Activity to see recent changes across the project.',
     },
     {
       target: 'import',
