@@ -60,6 +60,18 @@ test('guide receipts across migration 0034, browser identities and concurrent re
   } finally {
     missing.mock.restore();
   }
+  // Simulate authentication succeeding just before the account disappears.
+  const deleted = t.mock.method(f.pool, 'query', (sql: string, ...args: unknown[]) => {
+    if (typeof sql === 'string' && sql.includes('INSERT INTO user_guides')) {
+      return Reflect.apply(query, f.pool, [sql, ['00000000-0000-4000-8000-000000000000', 'welcome', 'completed']]);
+    }
+    return Reflect.apply(query, f.pool, [sql, ...args]);
+  });
+  try {
+    assert.equal((await f.request('PUT', path + '/welcome', 'owner', { outcome: 'completed' })).status, 401);
+  } finally {
+    deleted.mock.restore();
+  }
   const results = await Promise.all(Array.from({ length: 8 }, () => put()));
   assert.deepEqual(results, Array(8).fill(true));
   assert.deepEqual((await get()).seen, ['welcome']);

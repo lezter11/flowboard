@@ -61,3 +61,11 @@ export function setupTarget(target: string, board: boolean, project: boolean) {
   if (target === 'create-board') return project && !board;
   return board || target === 'search' || target === 'inbox' || (project && target === 'overview');
 }
+
+export function hasUsableBoard(loaded: boolean, boards: readonly { isArchived: boolean }[]) {
+  return loaded && boards.some(board => !board.isArchived);
+}
+
+export function restoreGuideFocus(panel: Pick<Node, 'contains'> | null, focused: Element | null, restore: () => void) {
+  if (panel?.contains(focused)) restore();
+}

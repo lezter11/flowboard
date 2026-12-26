@@ -1,5 +1,5 @@
 import { GUIDE_IDS } from '@flowboard/contracts';
-import { retireStep, setupTarget } from '../src/lib/guide-state.ts';
+import { hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '../src/lib/guide-state.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -93,4 +93,24 @@ test('storage denied by the browser still remembers a dismissal in memory', () =
     remember('private','welcome','dismissed');
     assert.equal(remembered('private','welcome'),'dismissed');
   } finally { Reflect.deleteProperty(globalThis,'localStorage'); }
+});
+
+test('welcome continuation waits for loaded boards with a live destination', () => {
+  const archived = { isArchived: true };
+  const live = { isArchived: false };
+  assert.equal(hasUsableBoard(false, [live]), false);
+  assert.equal(hasUsableBoard(true, [archived]), false);
+  assert.equal(hasUsableBoard(true, [archived, live]), true);
+});
+
+test('preparation timeout leaves focus alone after the person moves outside the guide', () => {
+  let calls = 0;
+  const restore = () => { calls++; };
+  const button = {} as Element;
+  const panel = { contains: (node: Node | null) => node === button };
+  restoreGuideFocus(panel, {} as Element, restore);
+  restoreGuideFocus(null, button, restore);
+  assert.equal(calls, 0);
+  restoreGuideFocus(panel, button, restore);
+  assert.equal(calls, 1);
 });

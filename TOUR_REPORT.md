@@ -88,3 +88,15 @@ All four findings addressed in UI source. Losing the last available target now e
 Local passes — root and web typechecks, web 458/458, contracts 142/142, PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations. First build overlapped the dev server in .next and failed collecting /activity. Isolated production build passed 20/20 static pages.
 
 Locked diagnostic timed out starting Next (watcher EMFILE, /signin 404 then 500). Isolated retry with polling compiled /signin but Chrome aborted at launch with SIGABRT. Zero browser cases verified. Architect still needs the locked browser run for receipt timing, replay, viewer and owner layouts, keyboard, focus and work snapshot. Archived-only resume and timeout focus have no dedicated runtime coverage. No backend changes or independent approval this round.
+
+## Round 8 — findings-7.md and tests-7.md
+
+Guide PUT now locks the user row for the duration of the insert. If deletion wins, the statement finds no account and returns 401. If the receipt wins, deletion waits for the statement to finish. A separate existence check would leave a gap between checking and writing. Before migration the route checks identity before returning unavailable. The PostgreSQL regression substitutes a missing parent ID at the actual write after authentication and checks 401. Concurrent retries still preserve the first outcome.
+
+Search had a plausible first-frame race. DialogLayer installed Escape and autofocus in a passive effect after rendering. A layout effect now installs them before paint, at the cost of running that setup synchronously for all shared dialogs. The sidebar diagnostic also checks combobox focus before Escape and retains closure and focus-return assertions. The previous trace alone cannot establish the original event timing.
+
+Local results this round
+
+- Root and web typechecks passed. Web 460/460, contracts 142/142, affected PostgreSQL guides 2/2. New unit cases cover loaded archived-only boards and whether timeout cleanup restores focus inside versus outside the guide. They exercise the decisions directly without mounting React or waiting ten seconds.
+- OpenAPI generation and check passed (127 operations, 270 schemas). Migration embedding and check passed (33). Isolated npm run build:web exited 0, compiled successfully and generated 20/20 static pages.
+- Locked npm run test:browser with polling exited 1 at Chromium launch (SIGABRT, kill EPERM during cleanup). Zero flows ran. The architect still needs to run the locked diagnostic on a browser-capable host to verify sidebar Escape and focus, tour roles, drafts, phone layouts, replay, persistence, shortcuts and work snapshot. Full API suite was not rerun. Independent backend review and approval remain pending.

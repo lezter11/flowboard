@@ -10,7 +10,7 @@ import { hasUnsaved, subscribeUnsaved } from '@/lib/unsaved';
 import { guideAction, allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
 import { tours, type TourStep } from '@/lib/tours';
 import { useToast } from '../ui/toasts';
-import { retireStep, setupTarget } from '@/lib/guide-state';
+import { hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '@/lib/guide-state';
 import { useShell } from './shell-context';
 import './guide.css';
 
@@ -67,7 +67,7 @@ export function Guide({ actor }: { actor: string }) {
   const busy = useRef(false);
   const [resume, setResume] = useState(false);
   useEffect(() => {
-    if (resume && path === '/board' && boardsLoaded && boards.some(item => !item.isArchived)) {
+    if (resume && path === '/board' && hasUsableBoard(boardsLoaded, boards)) {
       setActive('welcome');
       setIndex(0);
     }
@@ -118,7 +118,7 @@ export function Guide({ actor }: { actor: string }) {
       if (!active) {
         if (path === '/board' && !document.querySelector('[data-tour-edit]')) return;
         if (remembered(actor, id)) return;
-        if (!resolveSteps(tours[id]).length && !(projectId && boardsLoaded && boards.some(item => !item.isArchived))) return;
+        if (!resolveSteps(tours[id]).length && !(projectId && hasUsableBoard(boardsLoaded, boards))) return;
         origin.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
           ? document.activeElement : document.getElementById('main');
         setActive(id);
@@ -149,7 +149,7 @@ export function Guide({ actor }: { actor: string }) {
       setActive(null);
       setOffer(null);
       setIndex(-1);
-      if (panel.current?.contains(document.activeElement)) restoreFocus();
+      restoreGuideFocus(panel.current, document.activeElement, restoreFocus);
       clearInterval(check);
     }, 10000);
     return () => { clearInterval(check); clearTimeout(timeout); };

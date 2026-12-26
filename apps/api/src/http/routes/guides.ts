@@ -42,11 +42,16 @@ guideRoutes.put('/:guideId', authMiddleware, async (c) => {
   const { outcome } = parseOrThrow(guideInputSchema, await c.req.json());
   const pool = getPool(c);
   const ready = await available(pool);
-  if (ready) {
-    await pool.query(
-      `INSERT INTO user_guides(user_id,guide_id,outcome) VALUES ($1,$2,$3)
-       ON CONFLICT (user_id,guide_id) DO NOTHING`, [actor.id, id, outcome],
-    );
-  }
+  // Lock the parent through the write so deletion cannot race the foreign key.
+  const account = ready ? await pool.query(
+      `WITH account AS (SELECT id FROM users WHERE id=$1 FOR KEY SHARE),
+       receipt AS (
+         INSERT INTO user_guides(user_id,guide_id,outcome)
+         SELECT id,$2,$3 FROM account
+         ON CONFLICT (user_id,guide_id) DO NOTHING
+       )
+       SELECT id FROM account`, [actor.id, id, outcome],
+    ) : await pool.query('SELECT 1 FROM users WHERE id=$1', [actor.id]);
+  if (!account.rows[0]) throw HttpError.unauthorized();
   return c.json({ data: { available: ready } });
 });

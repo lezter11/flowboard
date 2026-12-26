@@ -42,6 +42,7 @@ export async function sidebarFlow({ page, expect, fixture, base }) {
   const palette = page.getByRole('dialog', { name: 'Search Flowboard', exact: true });
   await search.click();
   await expect(palette).toBeVisible();
+  await expect(palette.getByRole('combobox')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(palette).toHaveCount(0);
   await expect(search).toBeFocused();
