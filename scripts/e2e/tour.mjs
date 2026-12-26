@@ -196,6 +196,10 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await page.keyboard.press('Escape');
     await expect(guide).toHaveCount(0);
     await expect(account).toBeFocused();
+    const welcome = async () => (await pool.query("SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id])).rows[0]?.outcome;
+    await expect.poll(welcome).toBe('skipped');
+    // Forget that receipt, so the checks below prove what the second run saves by itself.
+    await pool.query("DELETE FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id]);
     await account.click();
     await page.getByRole('menuitem', { name: 'Take the tour' }).click();
     await expect(guide).toContainText('Your boards');
@@ -230,6 +234,15 @@ export async function tourFlow({ browser, api, expect, observations }) {
       await press('Next');
     }
     await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
+    // Scrolling the highlighted card away must keep the step and must not pull the board back.
+    const move = await page.locator('[data-tour="move"][data-guided]').elementHandle();
+    await move.evaluate(node => { node.closest('.card').style.translate = '0 -200vh'; });
+    await expect(page.locator('[data-tour="move"][data-guided]')).toHaveCount(0);
+    await page.waitForTimeout(900);
+    await expect(guide).toContainText('Move a card');
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await move.evaluate(node => node.closest('.card').style.removeProperty('translate'));
+    await expect(page.locator('[data-tour="move"][data-guided]')).toBeVisible();
     await exercise('filter', page.locator('.filter-panel'));
     await press('Next');
     await press('Next');
@@ -260,7 +273,7 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await page.getByRole('button', { name: 'Show me: Board management' }).click();
     await expect(guide).toContainText('1 of 3');
     await page.locator('[data-guided][data-tour="navigation"]').click();
-    await page.getByRole('dialog', { name: 'Main navigation' }).getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('dialog', { name: 'Main navigation' }).getByRole('link', { name: 'Overview', exact: true }).click();
     await expect(page).toHaveURL(/\/project\?/);
     await expect(guide).toContainText('1 of 3');
     await press('Next');

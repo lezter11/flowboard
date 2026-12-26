@@ -209,3 +209,10 @@ The owner browser case waits for the exact desktop or phone button. It moves the
 Root and web typechecks passed, web 464/464, contracts 142/142, synthetic PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and tour script syntax passed. A concurrent web typecheck failed during build output regeneration and passed independently after the build. The full API suite was not rerun.
 
 Locked diagnostic attempts with separate and standard Next output returned /signin 404 with watcher EMFILE errors. WATCHPACK_POLLING=1500 allowed startup, then Chromium aborted with SIGABRT. Zero browser scenarios verified locally. Architect rerun needed for resize, scroll recovery, pending Escape, phone Overview, focus, completion and unchanged-work checks. Independent approval remains open.
+
+# Finished by the architect after round 14
+
+Codex could not start a browser, so the last items were closed by hand in real Chrome:
+- The Move step no longer drops out when its card is scrolled away: its button is transparent by design, so opacity is not checked for it.
+- Creating the first project after pressing Next now always leads on. The project list could refresh after the form closed, when the tour was already back on Search.
+- The browser flow forgets the first replay's receipt before proving what the second one saves, checks scrolling on the Move step, and matches the Overview link exactly.

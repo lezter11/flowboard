@@ -1,9 +1,0 @@
-{
-  "kind": "local synthetic diagnostic, not feature approval",
-  "results": [],
-  "runStatus": "failed",
-  "failure": {
-    "name": "Error",
-    "message": "browserType.launch: Target page, context or browser has been closed"
-  }
-}

@@ -198,6 +198,14 @@ export function Guide({ actor }: { actor: string }) {
     return () => clearInterval(check);
   }, [paused, current, resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router, toast]);
 
+  // The project list can refresh after its form has closed and the tour is back on a later step.
+  // Look again as soon as the first project or board exists, so its steps are not lost.
+  const setupStep = active === 'welcome' ? steps.find(step => step.target.startsWith('create-'))?.target : undefined;
+  const setupDone = !!setupStep && continuation(setupStep, !!projects.length, hasUsableBoard(boardsLoaded, boards)) !== setupStep;
+  useEffect(() => {
+    if (setupDone) setPaused(true);
+  }, [setupDone, steps]);
+
   function finish(outcome: Outcome) {
     if (!active) return;
     busy.current = true;
@@ -250,14 +258,12 @@ export function Guide({ actor }: { actor: string }) {
       const bottom = placeGuide(innerWidth, innerHeight, box);
       const outside = rect && (rect.bottom <= 0 || rect.right <= 0 ||
         rect.top >= innerHeight || rect.left >= innerWidth);
-      // Move is normally transparent until hover or highlight.
-      if (!outside && current?.target === 'move' && target && !target.hasAttribute('data-guided')) {
-        target.setAttribute('data-guided', '');
-      }
       const point = outside ? bottom : setup && setup !== current && rect && bottom && rect.bottom + 14 <= bottom.top
         ? bottom : placeGuide(innerWidth, innerHeight, box, rect);
       if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
-          target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
+          target.closest('[inert],[aria-hidden=true],:disabled') ||
+          // Move is transparent until hover or highlight, so its opacity says nothing.
+          !target.checkVisibility({visibilityProperty:true, opacityProperty:current?.target !== 'move'}))) {
         // Let the rail transition and React's inert update settle before dropping a step.
         target.removeAttribute('data-guided');
         if (retry === undefined) {
