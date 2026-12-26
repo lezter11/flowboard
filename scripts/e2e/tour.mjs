@@ -210,7 +210,8 @@ export async function tourFlow({ browser, api, expect, observations }) {
       await expect(surface).toBeVisible();
       await expect(guide).toHaveCount(0);
       // A drawer takes focus one frame after it appears. Escape before that goes to the page.
-      await expect.poll(() => surface.evaluate(node => node.contains(document.activeElement))).toBe(true);
+      // The Filter panel leaves focus on its button, so there is nothing to wait for there.
+      await expect.poll(() => surface.evaluate(node => !node.matches('[role="dialog"]') || node.contains(document.activeElement))).toBe(true);
       await page.keyboard.press('Escape');
       await expect(surface).toHaveCount(0);
       await expect(control).toBeVisible();
