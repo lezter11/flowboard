@@ -110,10 +110,12 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await account.click();
     await page.getByRole('menuitem', { name: 'Take the tour' }).click();
     await expect(guide).toContainText('Your boards');
+    await expect(guide).toBeFocused();
     await page.keyboard.press('n');
     await page.keyboard.press('/');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(guide).toHaveCount(0);
     await expect(account).toBeFocused();
   });
 

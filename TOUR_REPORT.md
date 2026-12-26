@@ -39,3 +39,16 @@ Separate file runs passed guides 1/1 including the 0033 upgrade and concurrent w
 Locked browser diagnostic preserved existing results. A fresh output directory exposed Watchpack EMFILE errors and repeated /signin 404s. With WATCHPACK_POLLING=1000 and isolated Next output, /signin returned 200 and Chrome aborted with SIGABRT before any cases ran. Browser acceptance and independent backend approval remain open.
 
 The complete cookie matrix rerun passed 61/61, including project reopen and the previously interrupted comments and role cases. All seven files therefore passed individually (659/659 combined across separate runs). Neither combined attempt was green. The web production build passed. The architect should check PostgreSQL service logs for the restarts and rerun the locked browser diagnostic on a Chrome-capable host.
+
+## Round 3 — findings-2.md and tests-2.md
+
+The supplied browser failure is real. Replay saved a DOM node when the menu opened the tour. A connected node can become hidden or inert (unable to receive focus), and the rail can be replaced. Guide now looks up the visible account control when replay ends, with the navigation button as fallback for a closed drawer. This handles layout changes at the cost of a fresh lookup on exit. Automatic offers still use the original focus destination. scripts/e2e/tour.mjs now asserts replay focus before shortcuts and removal after Escape before checking account focus. The precise cause of the original focus loss and the fix remain browser-unverified.
+
+Local checks passed both typechecks, web 456/456, contracts 142/142, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, and the production web build.
+
+PostgreSQL results for this round
+
+- Guide test passed standalone 1/1 and in both grouped runs, including the upgrade from 0033.
+- Seven affected files together passed 619/652. The first failure lost a connection during card restore. PostgreSQL then refused connections during recovery (57P03). Migration integrity, OpenAPI parity and route authentication passed.
+- Cookie matrix alone passed 33/61. Four files together passed 52/78, including Google identity and guides. GitHub connection alone passed 8/8. Final cookie retry passed 7/61. The disconnect moved between operations. The supplied summary lacks the underlying errors, so the original database failure cause remains unknown. Local results show interrupted connections and recovery. No backend changes or review approval this round.
+- Locked diagnostic first lost PostgreSQL, then reached Chrome launch and aborted with SIGABRT. Zero browser cases verified. The architect needs to check PostgreSQL restart logs, rerun the affected tests on a stable instance and verify replay and focus in the locked diagnostic on a browser-capable host.

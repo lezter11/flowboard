@@ -45,7 +45,18 @@ export function Guide({ actor }: { actor: string }) {
   const [steps, setSteps] = useState<ReturnType<typeof resolveSteps>>([]);
   const panel = useRef<HTMLElement>(null);
   const origin = useRef<HTMLElement | null>(null);
+  const replaying = useRef(false);
   const current = steps[index];
+
+  function restoreFocus() {
+    // Navigation can replace the rail, and a phone drawer becomes inert when closed.
+    const back = replaying.current
+      ? visible('account') ?? menuRef.current
+      : origin.current;
+    (back?.isConnected ? back : document.getElementById('main'))?.focus({preventScroll:true});
+    replaying.current = false;
+  }
+
   const busy = useRef(false);
   const resume = useRef(false);
   useEffect(() => {
@@ -76,7 +87,7 @@ export function Guide({ actor }: { actor: string }) {
       const id = (event as CustomEvent<GuideId>).detail;
       if (!Object.hasOwn(tours, id) || hasUnsaved()) return;
       busy.current = true;
-      origin.current = overlay ? menuRef.current : visible('account') ?? null;
+      replaying.current = true;
       if (overlay) closeNav(false);
       setSteps([]);
       setOffer(null);
@@ -124,7 +135,7 @@ export function Guide({ actor }: { actor: string }) {
       setActive(null);
       setOffer(null);
       setIndex(-1);
-      origin.current?.focus({preventScroll:true});
+      restoreFocus();
       clearInterval(check);
     }, 10000);
     return () => { clearInterval(check); clearTimeout(timeout); };
@@ -140,7 +151,7 @@ export function Guide({ actor }: { actor: string }) {
       setOffer(null);
       setSteps([]);
       setIndex(-1);
-      origin.current?.focus({preventScroll:true});
+      restoreFocus();
       return;
     }
     resume.current = false;
@@ -150,8 +161,7 @@ export function Guide({ actor }: { actor: string }) {
     setOffer(null);
     setSteps([]);
     setIndex(-1);
-    const back = origin.current;
-    (back?.isConnected ? back : document.getElementById('main'))?.focus({preventScroll:true});
+    restoreFocus();
   }
 
   useLayoutEffect(() => {
