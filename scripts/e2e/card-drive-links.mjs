@@ -98,7 +98,7 @@ try {
     const next = page.waitForResponse(res => res.request().method() === 'PATCH' && new URL(res.url()).pathname === `/api/v1/cards/${cardId}`);
     await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
     assert.equal((await next).status(), 200);
-    await expect(drawer.getByText('All changes saved')).toBeVisible();
+    await expect(drawer.getByRole('contentinfo').getByText('All changes saved')).toBeVisible();
   }
   await save(owner);
   await owner.page.reload();

@@ -5,6 +5,8 @@ import { cardDocumentLinkSchema, cardDocumentLinksSchema, isSafeLinkUrl, MAX_CAR
 import { CheckSquare, CircleDot, FileText, FolderClosed, FolderGit2, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, LayoutDashboard, MessageSquare, PenTool, Play, Presentation, Sheet, SquarePen, Paperclip, type LucideIcon } from 'lucide-react';
 import { Icon } from '@/components/ui/icon';
 import { describeLink, linkSummary, type LinkIcon } from '@/lib/link-kinds';
+import { figmaEmbed } from '@/lib/figma-embed';
+import { FigmaPreview } from './figma-preview';
 
 interface Props {
   links: CardDocumentLink[];
@@ -80,13 +82,14 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
         {editable && <button ref={addButton} type="button" className="btn sm" aria-expanded={adding} disabled={disabled || full} onClick={() => adding ? closeForm() : setAdding(true)}><Icon name="plus" />Add link</button>}
       </div>
       {displayed.length > 0 && <ul className="document-link-list">
-        {displayed.map((link) => { const info = describeLink(link.url); const LinkGlyph = ICONS[info.icon]; return <li key={link.url} className="document-link-row">
+        {displayed.map((link) => { const info = describeLink(link.url); const figma = figmaEmbed(link.url); const LinkGlyph = ICONS[info.icon]; return <li key={link.url} className="document-link-row">
           <a className="document-link" href={link.url} target="_blank" rel="noopener noreferrer" aria-label={`${link.title}, ${linkSummary(info)} (opens in a new tab)`}>
             <span className="document-link-icon"><LinkGlyph className="icon" aria-hidden="true" /></span>
             <span className="document-link-copy"><strong>{link.title}</strong><span>{linkSummary(info)}</span></span>
             <Icon name="external" className="document-link-external" />
           </a>
           {editable && <button type="button" className="icon-btn" disabled={disabled} aria-label={`Remove link ${link.title}`} onClick={() => onChange(links.filter((entry) => entry.url !== link.url))}><Icon name="x" /></button>}
+          {figma && <FigmaPreview embed={figma} url={link.url} title={link.title} />}
         </li>; })}
       </ul>}
       {editable && full && <p className="hint">This card has {MAX_CARD_DOCUMENT_LINKS} links. Remove a link to add another.</p>}

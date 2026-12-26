@@ -14,16 +14,19 @@ import { toastFailure } from '@/lib/toast-failure';
 import { describeError, describeFailure, isStale } from '@/lib/errors';
 import { ErrorNote } from '@/components/ui/error-note';
 import { usePollKeys } from '@/components/polling';
-import { dueInfo, relativeTime } from '@/lib/dates';
+import { dueInfo, formatShort, relativeTime } from '@/lib/dates';
 import { describeActivity } from '@/lib/activity';
 import { ActivityDetails } from './activity-details';
 import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
 import { useAssignablePeople, useProjectPeople } from '@/lib/assignee-people';
 import { EMPTY_ASSIGNEES, MAX_ASSIGNEES, NO_ACCESS_HINT, assignableList, canAddAssignee, describeIneligible, ineligibleFromFailure, peopleLoadError, ineligibleIds, namesFor, noBoardAccess, pickerState, saveBarText } from '@/lib/assignees';
 import { Icon } from '@/components/ui/icon';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ActionMenu, type MenuItem } from '@/components/ui/action-menu';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { CardDescription } from './card-description';
+import { useTickSave } from '@/lib/tick-save';
+import { branchName } from '@/lib/card-copy';
 import { CardImages } from './card-images';
 import { columnDot, priorityDot, PropertyRow, ReadOnlyProperties, UnsavedMark } from './card-properties';
 import { CardDocumentLinks } from './card-document-links';
@@ -273,7 +276,12 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
   const duplicateMarked = !!card.duplicateOfCardId;
   const discussionRole = duplicateMarked || duplicateLocked ? 'viewer' : role;
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
-  const editable = !!actorId && can(role, 'edit') && !unresolved && !duplicateLocked && !duplicateMarked;
+  const { tick, tickPending } = useTickSave(session, (input, key) => api.updateCard(card.id, input, key), {
+    saved: () => { setSaveFailure(null); setJustSaved(true); onSaved(); },
+    failed: (failure) => { setSaveFailure(failure); onSaved(); },
+  });
+  // A tick sends the description alone, so the rest of the card stays open for editing while it saves.
+  const editable = !!actorId && can(role, 'edit') && (!unresolved || tickPending) && !duplicateLocked && !duplicateMarked;
   const [assignOpen, setAssignOpen] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const assignButton = useRef<HTMLButtonElement>(null);
@@ -401,7 +409,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if(!actorId||duplicateMarked||duplicateLocked||!can(role,'edit')||save.isPending||moving||session.move.unresolved())return;
+    if(!actorId||duplicateMarked||duplicateLocked||!can(role,'edit')||save.isPending||tickPending||moving||session.move.unresolved())return;
     if(session.fields.unresolved()){save.mutate(undefined);return;}
     if(conflict){setError('Review the current card version before saving. Your edits are kept.');return;}
     if (!draft.title.trim() || draft.title.trim().length > 200) { setError('Enter a title with 1 to 200 characters.'); return; }
@@ -417,16 +425,28 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
 
   const mayEdit = !!actorId && can(role, 'edit') && !duplicateMarked;
   const unsaved = unsavedFields(draft, base);
-  const saveFailed = save.isError && fieldsDirty;
+  // A refused tick leaves its error in saveFailure; Save changes has its own.
+  const saveFailed = (save.isError || saveFailure != null) && fieldsDirty;
   const saveBar = !duplicateMarked && (fieldsDirty || session.fields.unresolved() || save.isPending || justSaved);
   // Save, Discard and the notes above them go away once used. When that takes the focus with it, keep the keyboard inside the drawer.
   useEffect(() => { if (document.activeElement === document.body && !dialogStack.top()) document.querySelector<HTMLElement>('#cardDrawer.is-open')?.focus({ preventScroll: true }); });
   // Once the newer version is on screen, the conflict note says it all; the refused save underneath would only repeat it.
   const showSaveFailure = saveFailure != null && !(conflict && isStale(saveFailure));
   const fieldsLocked = !editable;
-  const saveText = session.fields.unresolved() && !save.isPending ? 'Not sure this saved' : saveBarText({ saving: save.isPending, failed: save.isError && fieldsDirty, dirty:fieldsDirty, reason: save.isError ? describeFailure(save.error, noteCtx).title : undefined });
+  const saveText = session.fields.unresolved() && !save.isPending && !tickPending ? 'Not sure this saved' : saveBarText({ saving: save.isPending || tickPending, failed: saveFailed, dirty:fieldsDirty, reason: saveFailed ? describeFailure(save.error ?? saveFailure, noteCtx).title : undefined });
+  /** Only the tick itself is on its way: nothing for the person to save or discard. */
+  const tickOnly = tickPending && [...unsaved].every((field) => field === 'description');
   const structureLocked = unresolved || save.isPending || moving || duplicateLocked;
+  const copyText = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied: ${text}`, { icon: 'copy' }); }
+    catch { toast(`Your browser blocked copying. ${what}: ${text}`, { icon: 'alert' }); }
+  };
+  const cardKey = card.key;
   const menu: MenuItem[] = [
+    ...(cardKey ? [
+      { kind: 'button' as const, label: 'Copy card key', icon: 'key', onSelect: () => void copyText(cardKey, 'Card key') },
+      { kind: 'button' as const, label: 'Copy branch name', icon: 'copy', onSelect: () => void copyText(branchName(cardKey, base.title), 'Branch name') },
+    ] : []),
     ...(canResolveDuplicate && !duplicateMarked && !duplicateUnresolved ? [{ kind: 'button' as const, label: 'Mark as duplicate', icon: 'copy', disabled: markBlocked || duplicatePending,
       hint: fieldsDirty || commentDirty ? 'Save or discard your changes first' : undefined, onSelect: () => { duplicateChange.reset(); setDuplicatePickerOpen(true); } }] : []),
     ...(can(role, 'manageBoard') ? [{ kind: 'button' as const, label: 'Delete card', icon: 'trash', disabled: structureLocked, onSelect: requestDelete }] : []),
@@ -574,7 +594,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
         </div>}
 
         <div className="detail-extras">
-          <CardDescription value={draft.description} unsaved={unsaved.has('description')} mayEdit={mayEdit} locked={fieldsLocked} closed={closedEdits} onChange={(value) => set('description', value)} />
+          <CardDescription value={draft.description} unsaved={unsaved.has('description')} mayEdit={mayEdit} locked={fieldsLocked} closed={closedEdits} onChange={(value) => set('description', value)} onTick={tick} />
 
           <CardImages cardId={card.id} boardId={card.boardId} role={discussionRole} count={card.imageCount} />
 
@@ -587,15 +607,10 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
         </div>
 
         <section className="detail-section" aria-label="Discussion and activity">
-          <div className="tabs" role="tablist" aria-label="Card discussion" onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 'comments' : event.key === 'End' ? 'activity' : tab === 'comments' ? 'activity' : 'comments';
-            setTab(next); document.getElementById(next === 'comments' ? 'commentsTab' : 'activityTab')?.focus();
-          }}>
-            <button className="tab" id="commentsTab" type="button" role="tab" aria-selected={tab === 'comments'} tabIndex={tab === 'comments' ? 0 : -1} aria-controls="commentsPanel" onClick={() => setTab('comments')}>Comments <span className="count">{card.commentCount}</span></button>
-            <button className="tab" id="activityTab" type="button" role="tab" aria-selected={tab === 'activity'} tabIndex={tab === 'activity' ? 0 : -1} aria-controls="activityPanel" onClick={() => setTab('activity')}>Activity</button>
-          </div>
+          <SegmentedControl as="tabs" className="discussion-tabs" label="Card discussion" value={tab} onChange={setTab} segments={[
+            { value: 'comments', label: 'Comments', count: card.commentCount, id: 'commentsTab', controls: 'commentsPanel' },
+            { value: 'activity', label: 'Activity', id: 'activityTab', controls: 'activityPanel' },
+          ]} />
           <div hidden={tab !== 'comments'} className="tab-panel" id="commentsPanel" role="tabpanel" aria-labelledby="commentsTab">
               <CardComments cardId={card.id} projectId={card.projectId} boardId={card.boardId} people={people} role={discussionRole} onChanged={onSaved} />
             </div>
@@ -606,7 +621,22 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       </div>
 
       {(conflict || error || showSaveFailure) && <div className="drawer-alerts">
-        {conflict && <div role="status" className="field-note conflict-note"><p>Updated by someone else. Your edits are kept; review the current values before saving.</p><p>Current title: {base.title} · priority: {base.priority} · due: {base.dueDate||'none'} · status: {columns.find((c)=>c.id===base.columnId)?.name??'unavailable'}</p><details><summary>Current saved description, assignees and documents</summary><p style={{whiteSpace:'pre-wrap'}}>{base.description||'No description'}</p><p>{base.assigneeIds.map((id)=>formatPersonName(names.get(id),'Unknown member')).join(', ')||'Unassigned'}</p><p>{base.documentLinks.map((link) => link.title).join(', ') || 'No document links'}</p></details><button className="btn sm" type="button" disabled={unresolved} onClick={()=>session.review()}>Use latest version, keep my edits</button></div>}
+        {conflict && <div role="status" className="field-note conflict-note">
+          <p><strong>Someone else changed this card.</strong> Your edits are kept. Check what is saved now before you save.</p>
+          <details open>
+            <summary>See what is saved now</summary>
+            <dl>
+              <dt>Title</dt><dd>{base.title}</dd>
+              <dt>Status</dt><dd>{columns.find((c)=>c.id===base.columnId)?.name??'Unavailable column'}</dd>
+              <dt>Priority</dt><dd>{PRIORITIES.find((option)=>option.value===base.priority)?.label}</dd>
+              <dt>Assignees</dt><dd>{base.assigneeIds.map((id)=>formatPersonName(names.get(id),'Unknown member')).join(', ')||'Unassigned'}</dd>
+              <dt>Due date</dt><dd>{base.dueDate?formatShort(base.dueDate):'No due date'}</dd>
+              <dt>Description</dt><dd>{base.description||'No description'}</dd>
+              <dt>Links</dt><dd>{base.documentLinks.map((link) => link.title).join(', ') || 'No links'}</dd>
+            </dl>
+          </details>
+          <button className="btn sm" type="button" disabled={unresolved} onClick={()=>session.review()}>Use latest version, keep my edits</button>
+        </div>}
         {error && <ErrorNote text={error} />}
         {showSaveFailure && <ErrorNote error={saveFailure} ctx={noteCtx} focusOnMount onRetry={() => submit()} />}
       </div>}
@@ -614,14 +644,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       {duplicateMarked || !(can(role, 'edit') || can(role, 'move')) ? (
         <footer className="drawer-foot"><div className="readonly-foot"><Icon name="lock" />Read-only</div></footer>
       ) : <>
-        <footer className="drawer-foot is-save" hidden={!saveBar}>
-          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}><span className="dot" /> <span>{saveText}{fieldsDirty && !saveFailed && !save.isPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}</span></span>
-          {(dirty || save.isPending) && <div className="foot-actions">
+        {/* The message element stays in the page while the bar is folded away, so screen readers hear it change. */}
+        <footer className="drawer-foot is-save" data-idle={!saveBar || undefined}>
+          <span className={`save-state${save.isError && dirty ? ' is-error' : dirty ? ' is-dirty' : ''}`}>{saveBar && <span className="dot" aria-hidden="true" />}<span role="status">{saveBar ? `${saveText}${fieldsDirty && !saveFailed && !save.isPending && !tickPending && !session.fields.unresolved() ? `: ${unsavedSummary(unsaved)}` : ''}` : ''}</span></span>
+          {saveBar && (dirty || save.isPending) && !tickOnly && <div className="foot-actions">
               <button className="btn ghost" type="button" disabled={!dirty||unresolved||save.isPending||moving||duplicateLocked} onClick={() => {session.discard();setClosedEdits((n)=>n+1);setError('');setSaveFailure(null);}}>Discard</button>
-              <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Try again' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
+              <button className="btn primary" type="button" disabled={!actorId||duplicateLocked||!can(role,'edit')||(!fieldsDirty&&!session.fields.unresolved())||save.isPending||tickPending||moving||session.move.unresolved()||(conflict&&!session.fields.unresolved())} onClick={() => submit()}>{save.isPending ? 'Saving…' : session.fields.unresolved() ? 'Try again' : save.isError && fieldsDirty ? 'Try again' : 'Save changes'}</button>
           </div>}
         </footer>
-        <span className="sr-only" role="status">{saveBar ? saveText : ''}</span>
       </>}
     </>
   );

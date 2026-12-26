@@ -1,7 +1,7 @@
 import { lockSelectedAssignees, validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
-import { notifyAssigned, settleUnassigned } from '../services/card-notifications.ts';
+import { notifyAssigned, settleDueAlerts, settleUnassigned } from '../services/card-notifications.ts';
 import type pg from 'pg';
 import {
   type Card,
@@ -643,6 +643,7 @@ export async function updateCard(
   }
   if (input.dueDate !== undefined && nextDueDate !== card.due_date) {
     changes.dueDate = { old: card.due_date, new: nextDueDate };
+    await settleDueAlerts(client, cardId);
   }
 
   const previousLinks = card.document_links ?? [];
@@ -847,8 +848,8 @@ export async function moveCard(
   }
 
   // 6. Verify destination column belongs to the same board
-  const colRes = await client.query<{ id: string; board_id: string }>(
-    `SELECT id, board_id FROM columns WHERE id = $1 AND board_id = $2 AND deleted_at IS NULL`,
+  const colRes = await client.query<{ id: string; board_id: string; category: string }>(
+    `SELECT id, board_id, category FROM columns WHERE id = $1 AND board_id = $2 AND deleted_at IS NULL`,
     [input.toColumnId, card.board_id],
   );
 
@@ -928,6 +929,7 @@ export async function moveCard(
        created_at, updated_at`,
     [input.toColumnId, calculatedPosition, cardId],
   );
+  if (colRes.rows[0]!.category === 'done') await settleDueAlerts(client, cardId);
 
   // 9. Atomically increment board structure_version and snapshot_version
   await client.query(

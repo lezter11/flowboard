@@ -50,7 +50,7 @@ export function Topbar() {
         })}
       </nav>
       <div className="topbar-spacer" />
-      {team.length > 0 && (
+      {team.length > 1 && (
         <div className="presence" aria-label="Project team">
           <span className="presence-label">Team</span>
           {team.map((person) => <Avatar key={person.id} id={person.id} name={formatPersonName(person)} avatarUrl={person.avatarUrl} />)}

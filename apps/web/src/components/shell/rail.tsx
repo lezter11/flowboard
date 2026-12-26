@@ -122,6 +122,11 @@ export function Rail() {
     return () => document.removeEventListener('keydown', onKey);
   }, [listening]);
 
+  // As a drawer it is a dialog: focus moves in, so Escape and Tab work from the first key press.
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const drawerOpen = shell.overlay && shell.navOpen;
+  useEffect(() => { if (drawerOpen) closeButton.current?.focus({ preventScroll: true }); }, [drawerOpen]);
+
   // Keep the current row visible in a long list.
   useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [pathname, boardId, boardsLoaded, projectId]);
 
@@ -166,7 +171,7 @@ export function Rail() {
     >
       <div className="rail-heading">
         <div className="brand"><Wordmark mark outline /></div>
-        <button className="icon-btn" type="button" aria-label="Close navigation" hidden={!shell.overlay} onClick={() => shell.closeNav()}>
+        <button ref={closeButton} className="icon-btn" type="button" aria-label="Close navigation" hidden={!shell.overlay} onClick={() => shell.closeNav()}>
           <Icon name="x" />
         </button>
         <button className="rail-collapse" type="button" aria-label="Collapse sidebar to icons" aria-pressed={mini} data-tooltip={mini ? 'Expand sidebar' : 'Collapse sidebar'} data-tip-side="right" hidden={shell.overlay} onClick={toggleMini}>

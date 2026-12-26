@@ -37,6 +37,8 @@
 @import "../styles/toasts.css";
 @import "../styles/floating.css";
 @import "../styles/board-toolbar.css";
+@import "../styles/calendar.css";
+@import "../styles/checklist.css";
 
 @tailwind components;
 @tailwind utilities;
