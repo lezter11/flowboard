@@ -238,6 +238,10 @@ export interface ProcessOutboxResult {
   retried: number;
 }
 
+// Email can be down for hours, and an invitation that gives up needs a person to notice and send it again.
+// Minutes to wait after each failed try: about 15 hours in all.
+const MAIL_RETRY_MINUTES = [1, 5, 15, 60, 120, 240, 480] as const;
+
 /**
  * NTF-03: Outbox consumer / retry. Leases pending jobs with SKIP LOCKED,
  * delivers mention notifications idempotently, applies exponential backoff on errors,
@@ -248,7 +252,6 @@ export async function processOutboxLease(
   options?: ProcessOutboxOptions,
 ): Promise<ProcessOutboxResult> {
   const batchSize = Math.min(Math.max(options?.batchSize ?? 10, 1), 50);
-  const maxRetries = options?.maxRetries ?? 5;
   const mailer = options?.mailer ?? null;
 
   const client = await pool.connect();
@@ -394,6 +397,8 @@ export async function processOutboxLease(
         // again so retry/quarantine cannot resurrect legacy private copies.
         if(row.event_type==='comment.created')await sanitizeCommentOutbox(client,row.id);
         const nextRetry = row.retry_count + 1;
+        const mail = row.event_type === 'invitation.created';
+        const maxRetries = options?.maxRetries ?? (mail ? MAIL_RETRY_MINUTES.length + 1 : 5);
         if (nextRetry >= maxRetries) {
           // Dead-letter quarantine
           await client.query(
@@ -408,7 +413,7 @@ export async function processOutboxLease(
           failed++;
         } else {
           // Exponential backoff
-          const backoffSec = Math.pow(2, nextRetry);
+          const backoffSec = mail ? MAIL_RETRY_MINUTES[Math.min(nextRetry, MAIL_RETRY_MINUTES.length) - 1]! * 60 : Math.pow(2, nextRetry);
           await client.query(
             `UPDATE outbox
              SET status = 'pending',

@@ -18,6 +18,7 @@ import {
   acquireWritableProjectContextLock,
   getEligibleMentionees,
   getHistoricalPersonDisplay,
+  getHistoricalPersonDisplays,
 } from './rbac.ts';
 import { redactCommentCopies, redactEditedCommentCopies } from '../services/comment-retention.ts';
 import { recordActivity } from './activity.ts';
@@ -190,17 +191,7 @@ export async function listCardComments(
   }
 
   // 5. Batch-load author PersonDisplay identities
-  const authorIds = Array.from(new Set(pageRows.map((r) => r.author_id)));
-  const authorsMap = new Map<string, PersonDisplay>();
-
-  await Promise.all(
-    authorIds.map(async (authorId) => {
-      const display = await getHistoricalPersonDisplay(pool, card.project_id, authorId);
-      if (display) {
-        authorsMap.set(authorId, display);
-      }
-    }),
-  );
+  const authorsMap = await getHistoricalPersonDisplays(pool, card.project_id, [...new Set(pageRows.map((r) => r.author_id))]);
 
   // 6. Map to Comment contracts with tombstone handling
   const comments: Comment[] = pageRows.map((row) => {

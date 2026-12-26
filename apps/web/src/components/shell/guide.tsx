@@ -138,6 +138,8 @@ export function Guide({ actor }: { actor: string }) {
       }
       if (!active) {
         if (path === '/board' && !document.querySelector('[data-tour-edit]')) return;
+        // Someone in several projects has not chosen one yet. Wait, or they would only see the steps that need no board.
+        if (!projectId && projects.some(item => !item.isArchived)) return;
         if (remembered(actor, id)) return;
         if (!resolveSteps(tours[id]).length && !(projectId && hasUsableBoard(boardsLoaded, boards))) return;
         origin.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -202,7 +204,7 @@ export function Guide({ actor }: { actor: string }) {
         setSteps(targets);
       } else if (replaying.current && !board && ++empty > 5) {
         // Most release tours describe cards, so say why nothing opens instead of closing quietly.
-        toast('Create a board first to see this tour.');
+        toast(projects.length ? 'Open a board first to see this tour.' : 'Create a board first to see this tour.');
         setActive(null);
         setIndex(-1);
         restoreFocus();

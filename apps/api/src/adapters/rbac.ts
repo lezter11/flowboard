@@ -695,77 +695,50 @@ export async function getHistoricalPersonDisplay(
   projectId: string,
   userId: string,
 ): Promise<PersonDisplay | null> {
-  const person = await historicalPersonBase(clientOrPool, projectId, userId);
-  if (!person) return null;
-  const suffixes = await projectNameSuffixes(clientOrPool ?? getPool(), projectId);
-  return withNameSuffix(person, suffixes);
+  return (await getHistoricalPersonDisplays(clientOrPool, projectId, [userId])).get(userId) ?? null;
 }
 
-async function historicalPersonBase(
+/** The project's owner and its present or past members, by id. Two reads, however many people are asked for. */
+export async function getHistoricalPersonDisplays(
   clientOrPool: pg.Pool | pg.ClientBase,
   projectId: string,
-  userId: string,
-): Promise<PersonDisplay | null> {
+  userIds: readonly string[],
+): Promise<Map<string, PersonDisplay>> {
+  const found = new Map<string, PersonDisplay>();
+  if (userIds.length === 0) return found;
   const pool = clientOrPool ?? getPool();
-
-  const prjRes = await pool.query<{ owner_id: string }>(
-    `SELECT w.owner_id
-     FROM projects p
-     JOIN workspaces w ON p.workspace_id = w.id
-     WHERE p.id = $1`,
-    [projectId],
-  );
-
-  if (prjRes.rows.length > 0 && prjRes.rows[0]?.owner_id === userId) {
-    const userRes = await pool.query<{ id: string; display_name: string; avatar_url: string | null }>(
-      'SELECT id, display_name, avatar_url FROM users WHERE id = $1',
-      [userId],
-    );
-    if (userRes.rows.length === 0) return null;
-    const u = userRes.rows[0]!;
-    return {
-      id: u.id,
-      displayName: u.display_name,
-      avatarUrl: u.avatar_url,
-      activeInProject: true,
-      scopedRole: 'owner',
-      assignable: true,
-      mentionable: true,
-    };
-  }
-
-  const memRes = await pool.query<{
+  const { rows } = await pool.query<{
     id: string;
     display_name: string;
     avatar_url: string | null;
-    role: ProjectRole;
-    status: 'active' | 'removed';
+    is_owner: boolean;
+    role: ProjectRole | null;
+    status: 'active' | 'removed' | null;
   }>(
-    `SELECT u.id, u.display_name, u.avatar_url, pm.role, pm.status
-     FROM project_memberships pm
-     JOIN users u ON pm.user_id = u.id
-     WHERE pm.project_id = $1 AND pm.user_id = $2`,
-    [projectId, userId],
+    `SELECT u.id, u.display_name, u.avatar_url, w.owner_id = u.id AS is_owner, pm.role, pm.status
+     FROM projects p
+     JOIN workspaces w ON w.id = p.workspace_id
+     JOIN users u ON u.id = ANY($2::text[])
+     LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = u.id
+     WHERE p.id = $1 AND (w.owner_id = u.id OR pm.user_id IS NOT NULL)`,
+    [projectId, userIds],
   );
-
-  if (memRes.rows.length === 0) {
-    return null;
+  if (rows.length === 0) return found;
+  const suffixes = await projectNameSuffixes(pool, projectId);
+  for (const row of rows) {
+    const isActive = row.is_owner || row.status === 'active';
+    const role = row.is_owner ? 'owner' as const : row.role!;
+    found.set(row.id, withNameSuffix({
+      id: row.id,
+      displayName: row.display_name,
+      avatarUrl: row.avatar_url,
+      activeInProject: isActive,
+      scopedRole: role,
+      assignable: isActive && role !== 'viewer',
+      mentionable: isActive,
+    }, suffixes));
   }
-
-  const row = memRes.rows[0]!;
-  const isActive = row.status === 'active';
-  const role = row.role;
-  const isWritable = role === 'manager' || role === 'member';
-
-  return {
-    id: row.id,
-    displayName: row.display_name,
-    avatarUrl: row.avatar_url,
-    activeInProject: isActive,
-    scopedRole: role,
-    assignable: isActive && isWritable,
-    mentionable: isActive,
-  };
+  return found;
 }
 
 // ============================================================================

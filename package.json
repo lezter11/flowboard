@@ -27,6 +27,7 @@
     "check": "npm run typecheck && npm run build && npm run build --workspace @flowboard/mcp && npm test && npm run test:artifact --workspace @flowboard/mcp",
     "openapi:generate": "node scripts/generate-openapi.ts",
     "openapi:check": "node scripts/generate-openapi.ts --check",
+    "test:tour-export": "NODE_ENV=test node scripts/e2e/tour-export.mjs",
     "test:browser": "npm run deps:verify && NODE_ENV=test FLOWBOARD_BROWSER_FLOWS=true FLOWBOARD_BROWSER_BOARD_FLOWS=true FLOWBOARD_BROWSER_ROLE_FLOWS=true FLOWBOARD_BROWSER_EXTENDED=true node scripts/e2e/diagnostic.mjs",
     "test:mcp-integration": "npm run deps:verify && NODE_ENV=test WRANGLER_SEND_METRICS=false node scripts/e2e/mcp-acceptance.mjs",
     "migrations:embed": "node scripts/sync-embedded-migrations.ts",

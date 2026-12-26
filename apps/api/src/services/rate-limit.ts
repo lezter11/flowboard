@@ -64,6 +64,9 @@ export const WINDOW_BUCKETS = {
   // Own-projects creates, counted per actor id (edge-case review rule 14, F-19).
   'project-create': { limit: 5, windowSeconds: 60 },
   'project-create-hour': { limit: 30, windowSeconds: 3600 },
+  // Everyday use, counted per signed-in person wherever they are. Far above normal work; stops scripts and runaway tabs.
+  'person-write': { limit: 120, windowSeconds: 60 },
+  'person-read': { limit: 180, windowSeconds: 60 },
   'board-create': { limit: 10, windowSeconds: 60 },
   'board-create-hour': { limit: 60, windowSeconds: 3600 },
 } as const;
@@ -102,6 +105,13 @@ export function windowBucketsFor(method: string, path: string): WindowBucket[] {
     buckets.push('upload');
   }
   return buckets;
+}
+
+/** Which everyday limit a signed-in person's request counts against. Only the heavy reads are counted. */
+export function personBucketFor(method: string, path: string): WindowBucket | null {
+  if (!path.startsWith('/api/v1/')) return null;
+  if (SOFT_WRITE_METHODS.has(method)) return 'person-write';
+  return method === 'GET' && (/\/(activity|trash|cards\/search)$/.test(path) || path === '/api/v1/me/tasks') ? 'person-read' : null;
 }
 
 // --- Client key -----------------------------------------------------------------------------

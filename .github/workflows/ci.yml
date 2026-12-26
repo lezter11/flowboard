@@ -127,6 +127,12 @@ jobs:
       - name: Install pinned isolated browser
         run: npx --no-install playwright install --with-deps chromium
 
+      # The development server hides page-change loops, so tours are also started on the built site.
+      - name: Tours on the built website
+        env:
+          FLOWBOARD_UI_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_ui_test
+        run: npm run test:tour-export
+
       - name: Browser integration with synthetic local accounts
         env:
           FLOWBOARD_UI_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_ui_test

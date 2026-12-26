@@ -109,3 +109,14 @@ Option B is scripted through the normal `wrangler deploy --env uat` path. It nee
 - Whether the invitation, import and upload limits sit on the zone or in the Worker. Recommendation: zone rules on Business; Worker limiter on Pro or Free.
 - Mitigation durations above are starting values, not measured.
 - Response-code rules (for example "5 failed sign-ins") need Business and a separate design.
+
+## Everyday limits per person (added 26 December 2026)
+
+Counted in PostgreSQL per signed-in person, wherever they connect from. They stop scripts and runaway tabs, not normal work.
+
+| Bucket | Limit | Covers |
+| --- | --- | --- |
+| `person-write` | 120 a minute | Every change a signed-in person or access token makes |
+| `person-read` | 180 a minute | Search, activity, trash and My tasks |
+
+These two **fail open**: if the counter cannot be reached the request continues, because the route needs the same database anyway. The failure is logged as `person_limit_error`. Hosted connections keep their own `mcp-*` limits. Code: `limitPerson` in `apps/api/src/http/middleware/rate-limit.ts`.

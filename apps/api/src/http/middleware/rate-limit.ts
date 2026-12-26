@@ -2,6 +2,7 @@ import { EDGE_RETRY_AFTER_SECONDS, scopeForBucket, scopeForPath } from '../../se
 import type { Context, MiddlewareHandler } from 'hono';
 import {
   clientKey,
+  personBucketFor,
   softBindingsFor,
   softKeyFor,
   UNKNOWN_CLIENT_KEY,
@@ -109,4 +110,38 @@ export function windowRateLimitMiddleware(resolve: WindowCounterResolver, option
     }
     return next();
   };
+}
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    /** Present on the deployed Worker only. Tests and local development are not limited per person. */
+    personCounter?: WindowCounter;
+    personCounted?: boolean;
+  }
+}
+
+/**
+ * Everyday limit for one signed-in person, called once they are known. Unlike the sensitive routes it fails open:
+ * a counter problem is logged, and the request goes on to the route, which needs the same database anyway.
+ */
+export async function limitPerson(c: Context): Promise<void> {
+  const counter = c.get('personCounter');
+  const actor = c.get('actor');
+  // Hosted connections have their own limits (mcp-protocol, mcp-create).
+  if (!counter || !actor || c.get('personCounted') || c.get('machineCredentialKind') === 'mcp_oauth') return;
+  const bucket = personBucketFor(c.req.method, c.req.path);
+  if (!bucket) return;
+  c.set('personCounted', true);
+  const config = WINDOW_BUCKETS[bucket];
+  let counted;
+  try {
+    counted = await counter.consume(bucket, actor.id, config.windowSeconds);
+  } catch (error) {
+    logLine('error', 'person_limit_error', { bucket, errorClass: errorClass(error) });
+    return;
+  }
+  if (counted.count > config.limit) {
+    logLine('warn', 'person_limit_refused', { bucket });
+    throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again later.', { retryAfterSeconds: counted.retryAfterSeconds, scope: scopeForBucket(bucket) });
+  }
 }

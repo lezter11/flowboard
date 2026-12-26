@@ -8,4 +8,4 @@ A browser remembers each outcome under the signed-in account ID. A successful el
 
 The confirmed first-tour cutoff is 2026-12-26 00:00 UTC. People who joined at or after that instant have never had a tour, so they qualify for welcome. Earlier accounts qualify for plan-and-link. Keep this boundary separate from the date shown in release notes.
 
-Before releasing a tour change, build the static site (`NEXT_EXPORT=true npm run build:web`) and run `node scripts/e2e/tour-export.mjs`. It starts tours from Projects, Inbox and Settings on the built site.
+Before releasing a tour change, build the static site (`NEXT_EXPORT=true npm run build:web`) and run `npm run test:tour-export`. It starts tours from Projects, Inbox and Settings on the built site.

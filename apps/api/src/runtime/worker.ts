@@ -9,6 +9,7 @@ import { processOutboxLease } from '../adapters/notifications.ts';
 import { mailerFromEnv, type MailEnv } from '../services/mailer.ts';
 import { createDueReminders } from '../services/card-notifications.ts';
 import { purgeEndedWindows } from '../adapters/rate-limit-postgres.ts';
+import { purgeExpiredRecords } from '../services/record-retention.ts';
 import { purgeSettledOutbox } from '../services/outbox-retention.ts';
 import { cleanupExpiredHostedOAuth } from '../services/hosted-oauth-cleanup.ts';
 import { cleanupGithubRecords } from '../adapters/github.ts';
@@ -138,6 +139,7 @@ export default {
         // Replay receipts and records nobody can see any more. Does nothing before migration 0033.
         { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
+        { name: 'expired-records', run: () => purgeExpiredRecords(pool) },
       ]);
     } finally {
       await pool.end();

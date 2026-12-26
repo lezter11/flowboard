@@ -134,12 +134,24 @@ interface CallbackDiagnostic {
   stage: CallbackStage;
 }
 
+/** Google normally answers in well under a second. Without a limit a stalled call would hold sign-in for 25 seconds. */
+async function askGoogle(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(8_000) });
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new HttpError(503, 'SERVICE_UNAVAILABLE', 'Google did not answer in time. Try signing in again.');
+    }
+    throw error;
+  }
+}
+
 async function verifiedGoogleProfile(c: Context, code: string, verifier: string, diagnostic: CallbackDiagnostic): Promise<VerifiedGoogleProfile> {
   diagnostic.stage = 'token-exchange';
   const { clientId, clientSecret } = getGoogleConfig(c);
   if (!clientId || !clientSecret) throw HttpError.internal('Google OAuth client configuration incomplete.');
 
-  const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+  const tokenResponse = await askGoogle('https://oauth2.googleapis.com/token', {
     method: 'POST',
     // Workers support manual redirects. The !ok check below rejects every 3xx
     // before the code, the client secret, or any returned credentials can be forwarded.
@@ -167,7 +179,7 @@ async function verifiedGoogleProfile(c: Context, code: string, verifier: string,
   }
   // Only this fixed Google TLS endpoint, authorized by the code exchange above, supplies the subject.
   diagnostic.stage = 'userinfo-request';
-  const userinfoResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+  const userinfoResponse = await askGoogle('https://www.googleapis.com/oauth2/v3/userinfo', {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
     redirect: 'manual',
   });

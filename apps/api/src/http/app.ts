@@ -177,6 +177,19 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   // Preserve the exact-path OAuth/method policy for HEAD and unsupported methods.
   app.use('*', (c, next) => c.req.path === HOSTED_MCP_PATH ? protocolHandler(c) : next());
 
+  // Everyday limits per signed-in person: counted as soon as the person is known (see limitPerson).
+  if (options?.rateLimitBindingsRequired) {
+    const counterFor = options.windowCounter ?? ((c) => postgresWindowCounter(getPool(c)));
+    app.use('*', async (c, next) => {
+      c.set('personCounter', { consume: async (...input) => {
+        const counter = counterFor(c);
+        if (!counter) throw new Error('no database pool for rate limit');
+        return counter.consume(...input);
+      } });
+      await next();
+    });
+  }
+
   // Explicit bearer credentials never inherit cookie/public route authority.
   app.use('*', personalAccessTokenMiddleware);
 

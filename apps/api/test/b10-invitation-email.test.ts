@@ -195,6 +195,16 @@ test('B-10 email: Brevo 5xx, 429 and network errors retry; other 4xx is permanen
       if (expected === 'pending') {
         assert.equal(row!.retry_count, 1, 'the retry is counted');
         assert.equal(row!.payload.token, token, 'the link is kept for the retry');
+        // Keep trying for most of a day: a minute at first, then hours, and only then give up.
+        const failing = brevoFor(fakeBrevo(reply).fetchImpl); const waits: number[] = [];
+        for (let tries = 1; tries <= 8; tries += 1) {
+          const now = (await pool.query(`SELECT status, round(extract(epoch FROM next_retry_at - NOW()) / 60)::int AS minutes FROM outbox WHERE id = $1`, [row!.id])).rows[0];
+          if (now.status !== 'pending') { assert.equal(now.status, 'failed'); break; }
+          waits.push(now.minutes);
+          await pool.query('UPDATE outbox SET next_retry_at = NOW() WHERE id = $1', [row!.id]);
+          await processOutboxLease(pool, { batchSize: 50, mailer: failing });
+        }
+        assert.deepEqual(waits, [1, 5, 15, 60, 120, 240, 480]);
       } else {
         assert.equal(row!.payload.token, undefined, 'the token is dropped once the send is refused');
       }

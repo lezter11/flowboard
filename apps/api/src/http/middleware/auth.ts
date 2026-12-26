@@ -7,6 +7,7 @@ import { getPool } from '../../adapters/postgres.ts';
 import type { SessionActor, TokenScope } from '@flowboard/contracts';
 import { enforcePersonalAccessTokenPolicy } from './token-policy.ts';
 import { readHostedMcpContext } from '../hosted-mcp-context.ts';
+import { limitPerson } from './rate-limit.ts';
 
 declare module 'hono' {
   interface ContextVariableMap {
@@ -56,6 +57,7 @@ export const personalAccessTokenMiddleware: MiddlewareHandler = async (c, next) 
     c.set('machineCredentialKind', 'personal_access_token');
   }
   if (c.get('authType') === 'token') await enforcePersonalAccessTokenPolicy(c);
+  await limitPerson(c);
   await next();
 };
 
@@ -84,6 +86,7 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
   c.set('sessionId', sessionData.session.id);
   c.set('authType', 'session');
   c.set('legacyGoogleEmailSession', isLegacyGoogleEmailSession(sessionId));
+  await limitPerson(c);
   await next();
 };
 
