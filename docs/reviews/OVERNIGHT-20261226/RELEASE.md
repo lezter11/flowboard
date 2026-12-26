@@ -59,3 +59,7 @@ GitHub stays "not ready" until the owner runs migration 0033 with `node scripts/
 | Page-loop fix | `614c28d` | unchanged | `95db3567` | Website only. Fixes T7-B1 from review 7, which was live in `24fa07b`. **Do not roll back to `34f42079`**; use `0d8db19a` (no walkthrough) instead. |
 
 Migration 0034 was run on UAT by the owner; both permission checks said OK. Reviews: GitHub fixes passed review 4 (9.06). The walkthrough failed reviews 4 to 7; see `docs/reviews/TOUR-20261226/`. It is not approved for production.
+| Drag fix | `b79accc` | unchanged | `50eba5d2` | Website only. CI 51948127871 passed. The walkthrough box steps aside while a card is dragged. |
+
+## Hardening release, 26 December, evening
+Fixes from the production checklist (minimum, essential, good to have). Reviews: [H1](../HARDENING-20261226/REVIEW-H1-fail.md) 8.41, [H2](../HARDENING-20261226/REVIEW-H2-fail.md) 8.40 (walkthrough passed at 9.00), [H3](../HARDENING-20261226/REVIEW-H3-fail.md) 8.645 with one blocker in the account-removal command. Every finding is fixed; **no reviewer has seen the fixes after H3.** After three failed rounds the owner decided on 26 December: UAT now, a last review before production.
