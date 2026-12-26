@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+
+// Only guide receipts may change while someone reads the walkthrough.
+async function workSnapshot(pool) {
+  const result = {};
+  for (const table of ['projects', 'boards', 'columns', 'cards', 'comments', 'activity_log', 'project_memberships', 'board_grants']) {
+    result[table] = (await pool.query(`SELECT * FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
+  }
+  return result;
+}
+
+export async function tourFlow({ browser, api, expect, observations }) {
+  const { pool, people, board } = await api.fixture({ guidesSeen: false });
+  await pool.query("UPDATE users SET created_at='2025-01-01' WHERE id=$1", [people.owner.user.id]);
+  const before = await workSnapshot(pool);
+  const base = 'http://127.0.0.1:44932';
+  async function visit(role, path, width, expectedOutcome, run) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
+    try {
+      await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+      await context.addCookies([{ name: 'flowboard_session', value: people[role].session.id,
+        domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
+      const page = await context.newPage();
+      const guide = page.locator('[data-guide]');
+      const press = name => guide.getByRole('button', { name, exact: true }).click();
+      await page.goto(base + path, { waitUntil: 'networkidle', timeout: 60_000 });
+      await expect(guide).toContainText('Want a quick look around?', { timeout: 15_000 });
+      await press('Start');
+      await expect(guide).toBeFocused();
+      await expect(page.locator('[data-guided]')).toBeInViewport();
+      await expect(guide).toBeInViewport({ ratio: 1 });
+      await run(page, guide, press);
+      await expect(guide).toHaveCount(0);
+      const guideId = role === 'owner' ? 'plan-and-link' : 'welcome';
+      await expect.poll(async () => {
+        const { rows } = await pool.query('SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id=$2',
+          [people[role].user.id, guideId]);
+        return rows[0]?.outcome;
+      }).toBe(expectedOutcome);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(guide).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // The outsider owns no projects. The tour should point out creation without submitting a form.
+  await visit('outsider', '/projects', 1280, 'skipped', async (page, guide, press) => {
+    await expect(guide).toContainText('Your first project');
+    await press('Skip tour');
+  });
+
+  await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
+    await expect(guide).toContainText('Your boards');
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (let i = 0; i < 7; i++) {
+      await expect(guide).toBeInViewport({ ratio: 1 });
+      await expect(guide).not.toContainText(/Add work|Move a card/);
+      if (await guide.getByRole('button', { name: 'Finish' }).isVisible()) {
+        await press('Finish');
+        return;
+      }
+      await press('Next');
+    }
+    assert.fail('Viewer never reached Finish');
+  });
+
+  await visit('owner', '/board?id=' + board.id, 1440, 'skipped', async (page, guide, press) => {
+    await expect(guide).toContainText('Plan by date');
+    await press('Next');
+    await press('Back');
+    await expect(guide).toContainText('Plan by date');
+    await press('Skip tour');
+    const account = page.locator('[data-tour="account"]:visible').first();
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Take the tour' }).click();
+    await expect(guide).toContainText('Your boards');
+    await page.keyboard.press('n');
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(account).toBeFocused();
+  });
+
+  assert.deepEqual(await workSnapshot(pool), before);
+  observations.results.push({ name: 'Welcome on empty account, viewer on phone, release, replay, focus and unchanged work', status: 'pass' });
+}

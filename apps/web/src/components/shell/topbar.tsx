@@ -28,6 +28,7 @@ export function Topbar() {
       {!isBoard && (
         <button
           className="icon-btn menu-btn"
+          data-tour="navigation"
           ref={shell.menuRef}
           type="button"
           aria-label={shell.navVisible ? 'Hide navigation' : 'Show navigation'}

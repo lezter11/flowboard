@@ -44,7 +44,7 @@ export function generateOpenApiDocument() {
     for (const name of [route.requestSchema, route.querySchema, ...Object.values(route.responses).map((r) => r.schema), ...Object.values(route.variants ?? {})].filter((v): v is string => Boolean(v))) {
       if (!schemas[name]) throw new Error(`Missing schema ${name} for ${route.method} ${operationPath}`);
     }
-    const parameters: Record<string, unknown>[] = [...operationPath.matchAll(/\{([^}]+)\}/g)].map((match) => ({ name: match[1], in: 'path', required: true, schema: { type: 'string', minLength: 1 } }));
+    const parameters: Record<string, unknown>[] = [...operationPath.matchAll(/\{([^}]+)\}/g)].map((match) => ({ name: match[1], in: 'path', required: true, schema: match[1] === 'guideId' ? ref('GuideId') : { type: 'string', minLength: 1 } }));
     if (route.querySchema) {
       const schema = schemas[route.querySchema]!;
       const required = schema['required'] as string[] | undefined;

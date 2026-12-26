@@ -55,6 +55,8 @@ add('GET','/health/ready','authenticated','Database readiness probe','Ready',{au
 add('GET','/session','authenticated','Read signed-in actor, owned containers, authorized project summaries, limits and last location','GetSessionResponse',{source:source('session')});
 add('PATCH','/session/profile','authenticated','Update own display name; avatar/email remain provider-managed','ProfileResponse',{requestSchema:'UpdateProfileInput',source:source('session')});
 add('PATCH','/session/name','authenticated','Save and confirm first/last names','SaveNameResponse',{requestSchema:'SaveNameInput',source:source('session')});
+add('GET','/me/guides','authenticated','Read own guide eligibility and receipts, including availability during rollout','GuidesResponse',{source:source('guides')});
+add('PUT','/me/guides/{guideId}','authenticated','Keep the first outcome for this guide on the signed-in account','GuideReceiptResponse',{requestSchema:'GuideInput',source:source('guides')});
 add('PUT','/session/last-location','authenticated','Remember currently authorized project/board location','LastLocationWireResponse',{requestSchema:'UpdateLastLocationInput',source:source('session')});
 add('POST','/session/logout','authenticated','Revoke an optional current cookie session and clear cookie; anonymous/expired sessions also receive204 with no JSON response',undefined,{auth:'optional-session',status:204,source:source('session')});
 add('POST','/session/dev-login','authenticated','Synthetic/local opt-in email login; unavailable on deployed Worker','DevLoginResponse',{auth:'local-test',lifecycle:'local-only',requestSchema:'DevLoginInput',source:source('session')});

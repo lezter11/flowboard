@@ -1,0 +1,234 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import type { GuideId } from '@flowboard/contracts';
+import { useActiveProject } from '@/lib/active-project';
+import { api } from '@/lib/api';
+import { useRouter } from '@/lib/guarded-router';
+import { hasUnsaved } from '@/lib/unsaved';
+import { allowedStep, chooseGuide, placeGuide, remember, remembered, type Outcome } from '@/lib/guide-state';
+import { tours, type TourStep } from '@/lib/tours';
+import { useShell } from './shell-context';
+import './guide.css';
+
+function blocked() {
+  return hasUnsaved() || !!document.querySelector('[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[data-state=open][role=dialog]');
+}
+
+function visible(name?: string) {
+  if (!name) return;
+  return Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`)).find(node =>
+    !node.closest('[inert],[aria-hidden=true],:disabled') && node.checkVisibility({visibilityProperty:true, opacityProperty:name !== 'move'})
+    && node.offsetWidth && node.offsetHeight);
+}
+
+function resolveSteps(steps: readonly TourStep[]) {
+  const edit = !!document.querySelector('[data-tour-edit=true]');
+  const manage = !!document.querySelector('[data-tour-manage=true]');
+  return steps.flatMap(step => {
+    if (!allowedStep(step, edit, manage)) return [];
+    const direct = visible(step.target);
+    const node = direct ?? visible(step.fallback);
+    return node ? [{ ...step, node, body: direct ? step.body : step.fallbackBody ?? step.body }] : [];
+  });
+}
+
+export function Guide({ actor }: { actor: string }) {
+  const { closeNav, overlay, menuRef } = useShell();
+  const path = usePathname();
+  const router = useRouter();
+  const { projects, projectId, boards, boardsLoaded, boardId } = useActiveProject();
+  const [offer, setOffer] = useState<GuideId | null>(null);
+  const [active, setActive] = useState<GuideId | null>(null);
+  const [index, setIndex] = useState(-1);
+  const [steps, setSteps] = useState<ReturnType<typeof resolveSteps>>([]);
+  const panel = useRef<HTMLElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const current = steps[index];
+  const busy = useRef(false);
+  const resume = useRef(false);
+  useEffect(() => {
+    if (resume.current && path === '/board' && boardsLoaded && boards.length) {
+      resume.current = false;
+      setActive('welcome');
+      setIndex(0);
+    }
+  }, [path, boardsLoaded, boards.length]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.guides().then(({ data }) => {
+      if (cancelled || busy.current) return;
+      if (data.available) {
+        for (const id of Object.keys(tours) as GuideId[]) {
+          const outcome = remembered(actor, id);
+          if (outcome && !data.seen.includes(id)) void api.saveGuide(id, outcome).catch(() => {});
+        }
+      }
+      setOffer(chooseGuide(actor, data));
+    }).catch(() => {}); // Only the server can tell who joined before release.
+    return () => { cancelled = true; };
+  }, [actor]);
+
+  useEffect(() => {
+    function replay(event: Event) {
+      const id = (event as CustomEvent<GuideId>).detail;
+      if (!Object.hasOwn(tours, id) || hasUnsaved()) return;
+      busy.current = true;
+      origin.current = overlay ? menuRef.current : visible('account') ?? null;
+      if (overlay) closeNav(false);
+      setSteps([]);
+      setOffer(null);
+      setActive(id);
+      setIndex(0);
+    }
+    window.addEventListener('take-tour', replay);
+    return () => window.removeEventListener('take-tour', replay);
+  }, [closeNav, overlay, menuRef]);
+
+  useEffect(() => {
+    const id = active ?? offer;
+    if (!id || path === '/' || path === '/add-card') return;
+    let navigating = false;
+    function prepare() {
+      if (!id || navigating || blocked() || document.querySelector('input:focus,textarea:focus,[contenteditable=true]:focus')) return;
+      if (!active) {
+        if (path === '/board' && !document.querySelector('[data-tour-edit]')) return;
+        if (remembered(actor, id)) return;
+        if (!resolveSteps(tours[id]).length && !(projectId && boardsLoaded && boards.some(item => !item.isArchived))) return;
+        origin.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement : document.getElementById('main');
+        setActive(id);
+        return;
+      }
+      if (index < 0 || steps.length) return;
+      if (projectId && !boardsLoaded) return;
+      const board = boards.find(item => item.id === boardId && !item.isArchived) ?? boards.find(item => !item.isArchived);
+      const destination = board ? '/board' : projectId ? '/project' : '/projects';
+      if (destination !== path) {
+        navigating = true;
+        router.push(destination + (destination === '/projects' ? '' : '?id=' + encodeURIComponent(board?.id ?? projectId!)));
+        return;
+      }
+      if (board && !document.querySelector('[data-tour-edit]')) return;
+      const targets = resolveSteps(tours[id]).filter(step =>
+        step.target === 'create-project' ? !projects.length : step.target !== 'create-board' || !board);
+      if (targets.length) setSteps(targets);
+    }
+    if (steps.length) return;
+    prepare();
+    const check = window.setInterval(prepare, 300);
+    if (!active || index < 0) return () => clearInterval(check);
+    const timeout = window.setTimeout(() => {
+      setActive(null);
+      setOffer(null);
+      setIndex(-1);
+      origin.current?.focus({preventScroll:true});
+      clearInterval(check);
+    }, 10000);
+    return () => { clearInterval(check); clearTimeout(timeout); };
+  }, [active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router]);
+
+  function finish(outcome: Outcome) {
+    if (!active) return;
+    busy.current = true;
+    const waiting = active === 'welcome' && outcome === 'completed' && steps.some(step => step.target.startsWith('create-'));
+    if (waiting) {
+      resume.current = true;
+      setActive(null);
+      setOffer(null);
+      setSteps([]);
+      setIndex(-1);
+      origin.current?.focus({preventScroll:true});
+      return;
+    }
+    resume.current = false;
+    remember(actor, active, outcome);
+    void api.saveGuide(active, outcome).catch(() => {});
+    setActive(null);
+    setOffer(null);
+    setSteps([]);
+    setIndex(-1);
+    const back = origin.current;
+    (back?.isConnected ? back : document.getElementById('main'))?.focus({preventScroll:true});
+  }
+
+  useLayoutEffect(() => {
+    const card = panel.current;
+    if (!card || !active) return;
+    const target = current?.node;
+    if (target) {
+      target.setAttribute('data-guided', '');
+      target.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
+    }
+    let retired = false;
+    function position() {
+      if (!card || retired) return;
+      if (blocked()) {
+        retired = true;
+        setActive(null);
+        setOffer(null);
+        setSteps([]);
+        setIndex(-1);
+        return;
+      }
+      const rect = target?.getBoundingClientRect();
+      const point = placeGuide(innerWidth, innerHeight, card.getBoundingClientRect(), rect);
+      if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
+          rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
+          target.closest('[inert],[aria-hidden=true]') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
+        retired = true;
+        setSteps(previous => previous.filter(step => step.node !== target));
+        if (index >= steps.length - 1) finish('skipped');
+        return;
+      }
+      if (point) {
+        card.style.left = point.left + 'px';
+        card.style.top = point.top + 'px';
+      }
+    }
+    position();
+    if (current && !blocked()) card.focus({preventScroll:true});
+    const observer = new ResizeObserver(position);
+    observer.observe(card);
+    if (target) observer.observe(target);
+    const timer = window.setInterval(position, 250);
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !blocked()) {
+        event.stopPropagation();
+        finish(current ? 'skipped' : 'dismissed');
+      }
+    }
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      target?.removeAttribute('data-guided');
+      observer.disconnect();
+      clearInterval(timer);
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [active, current, index, steps.length]);
+
+  if (!active || (index >= 0 && !current)) return null;
+  const last = index === steps.length - 1;
+  return <aside data-guide="" role="region" ref={panel} tabIndex={-1}
+    aria-labelledby="guide-title" aria-describedby="guide-copy"
+    onKeyDown={event => { if (['n','N','/'].includes(event.key)) event.stopPropagation(); }}>
+    <div aria-live="polite" aria-atomic="true">
+      {current && <small>{index + 1} of {steps.length}</small>}
+      <strong id="guide-title">{current?.title ?? 'Want a quick look around?'}</strong>
+      <p id="guide-copy">{current?.body ?? 'About a minute.'}</p>
+    </div>
+    <div className="guide-actions">
+      <button onClick={() => finish(current ? 'skipped' : 'dismissed')}>{current ? 'Skip tour' : 'Not now'}</button>
+      {current && <button disabled={!index} onClick={() => setIndex(index - 1)}>Back</button>}
+      <button className="guide-primary" onClick={() => last ? finish('completed') : setIndex(index + 1)}>
+        {current ? last ? 'Finish' : 'Next' : 'Start'}
+      </button>
+    </div>
+  </aside>;
+}

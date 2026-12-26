@@ -1,5 +1,6 @@
 'use client';
 
+import { Guide } from "./guide";
 import { useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -69,6 +70,7 @@ function Frame({ children }: { children: ReactNode }) {
           <main className={`page${pathname === '/projects' || pathname === '/project' ? ' portfolio-page' : ''}${pathname === '/project' ? ' project-workspace' : ''}${pathname === '/activity' ? ' activity-page' : ''}${pathname === '/trash' ? ' recovery-page' : ''}${pathname === '/people' ? ' people-page' : ''}${pathname === '/inbox' ? ' inbox-page' : ''}${pathname === '/my-tasks' ? ' my-work' : ''}${pathname === '/settings' ? ' settings-page' : ''}`} id="main" tabIndex={-1}>{content}</main>
         </div>
       </div>
+      {state.status === "ready" && <Guide actor={state.session.actor.id} key={state.session.actor.id} />}
       <span className="sr-only" id="workspaceModeStatus" aria-live="polite">{shell.modeStatus}</span>
     </>
   );

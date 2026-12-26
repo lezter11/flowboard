@@ -16,6 +16,7 @@ export * from './trash.ts';
 export * from './imports.ts';
 export * from './tokens.ts';
 export * from './github.ts';
+export * from './guides.ts';
 
 export interface FormattedZodIssue {
   path: string;

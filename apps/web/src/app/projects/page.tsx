@@ -186,7 +186,7 @@ function ProjectsScreen() {
         </div>
         <div className="page-actions">
           {signedIn && usage && <span className={`usage-hint${usage.atCap ? ' is-full' : ''}`} id="projectUsage">{usageText(usage)}</span>}
-          {signedIn && <button className="btn primary" type="button" aria-describedby={usage ? 'projectUsage' : undefined} onClick={() => setCreating(true)}><Icon name="plus" />New project</button>}
+          {signedIn && <button data-tour="create-project" className="btn primary" type="button" aria-describedby={usage ? 'projectUsage' : undefined} onClick={() => setCreating(true)}><Icon name="plus" />New project</button>}
         </div>
       </div>
 

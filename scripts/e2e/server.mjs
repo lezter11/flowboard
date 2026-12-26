@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import pg from 'pg';
+import { GUIDE_IDS } from '@flowboard/contracts';
 import { serve } from '@hono/node-server';
 import { createApp } from '../../apps/api/src/http/app.ts';
 import { runMigrations } from '../../apps/api/src/adapters/migrations.ts';
@@ -35,11 +36,16 @@ export async function startSyntheticApi() {
     windowCounter: () => ({ consume: async () => ({ count: 1, retryAfterSeconds: 60 }) }),
   });
   const fixtures = [];
-  async function fixture() {
+  async function fixture({ guidesSeen = true } = {}) {
     const suffix = crypto.randomUUID().replaceAll('-', '');
     const people = {};
     for (const role of ['owner', 'manager', 'member', 'viewer', 'outsider']) {
       people[role] = await createDevUserAndSession(`${role}.${suffix}@example.invalid`, `Synthetic ${role}`, pool);
+      // Routine flows start with a settled account. The tour diagnostic needs fresh accounts.
+      if (guidesSeen) {
+        await pool.query(`INSERT INTO user_guides(user_id,guide_id,outcome)
+          SELECT $1, guide_id, 'completed' FROM unnest($2::text[]) AS ids(guide_id)`, [people[role].user.id, GUIDE_IDS]);
+      }
     }
     async function call(role, method, path, body, key = crypto.randomUUID()) {
       const headers = { cookie: `flowboard_session=${people[role].session.id}`,

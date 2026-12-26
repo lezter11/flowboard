@@ -1,0 +1,46 @@
+import type { GuideId, GuidesResponse } from '@flowboard/contracts';
+
+export type Outcome = 'completed' | 'skipped' | 'dismissed';
+const memory = new Map<string, Outcome>();
+
+function key(actor: string, id: GuideId) {
+  return 'flowboard.guide.' + encodeURIComponent(actor) + ':' + id;
+}
+
+export function remembered(actor: string, id: GuideId) {
+  const name = key(actor, id);
+  try {
+    const value = localStorage.getItem(name);
+    if (value === 'completed' || value === 'skipped' || value === 'dismissed') return value;
+  } catch { /* Private browsing can disable storage. */ }
+  return memory.get(name);
+}
+
+export function remember(actor: string, id: GuideId, outcome: Outcome) {
+  const name = key(actor, id);
+  memory.set(name, outcome);
+  try { localStorage.setItem(name, outcome); } catch { /* Keep the tab copy. */ }
+}
+
+export function chooseGuide(actor: string, response: GuidesResponse) {
+  const { eligible, seen } = response;
+  return seen.includes(eligible) || remembered(actor, eligible) ? null : eligible;
+}
+
+export function allowedStep(step: { editOnly?: boolean; manageOnly?: boolean }, edit: boolean, manage: boolean) {
+  return (!step.editOnly || edit) && (!step.manageOnly || manage);
+}
+
+export function placeGuide(width: number, height: number, box: {width:number; height:number},
+  target?: {top:number; bottom:number; left:number; right:number}) {
+  const right = width - box.width - 12;
+  const bottom = height - box.height - 12;
+  if (!target) return { left: right, top: bottom };
+  const left = Math.max(12, Math.min(right, target.left));
+  if (target.bottom + 14 <= bottom) return { left, top: target.bottom + 14 };
+  if (target.top >= box.height + 26) return { left, top: target.top - box.height - 14 };
+  const top = Math.max(12, Math.min(bottom, target.top));
+  if (target.right + 14 <= right) return { top, left: target.right + 14 };
+  if (target.left >= box.width + 26) return { top, left: target.left - box.width - 14 };
+  return null;
+}

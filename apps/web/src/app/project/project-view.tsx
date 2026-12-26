@@ -100,7 +100,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <nav className="project-switcher" aria-label="Project views">
         <span className="project-tab is-active" aria-current="page"><Icon name="folder" /><span className="project-tab-label">Overview</span></span>
         {boards.map((b) => (
-          <Link key={b.id} className={`project-tab tone-${projectTone(b.id)}`} href={`/board?id=${encodeURIComponent(b.id)}`}>
+          <Link data-tour="boards" key={b.id} className={`project-tab tone-${projectTone(b.id)}`} href={`/board?id=${encodeURIComponent(b.id)}`}>
             <i className="project-tab-dot" aria-hidden="true" />
             <span className="project-tab-label">{b.name}</span>
             <span className="project-tab-count">{statsOf(b.id)?.total ?? '—'}</span>
@@ -122,7 +122,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 </div>
                 <div className="page-actions">
                   {can(role, 'manageBoard') && <div role="group" aria-label="Board status"><button className="btn" type="button" aria-pressed={!includeArchived} onClick={() => setShowArchived(false)}>Active boards</button><button className="btn" type="button" aria-pressed={includeArchived} onClick={() => setShowArchived(true)}>Archived boards</button></div>}
-                  {canCreate && <button className="btn primary" type="button" onClick={() => setCreating(true)}>New board</button>}
+                  {canCreate && <button data-tour="create-board" className="btn primary" type="button" onClick={() => setCreating(true)}>New board</button>}
                 </div>
               </div>
               <div className="project-boards-panel" aria-live="polite">
