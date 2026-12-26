@@ -17,7 +17,8 @@ const asRole = (v: unknown): string => { const r = roleLabel(v); return r ? ` as
 const pullRequest = (v: unknown): string => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? `pull request #${v}` : 'a pull request');
 
 /** Pull request events come from GitHub. The stored person only connected the project, so naming them would be wrong. */
-export const activityActor = (action: string, name: string): string => (action.startsWith('pull_request_') ? 'GitHub' : name);
+export const isGithubEvent = (action: string): boolean => action.startsWith('pull_request_');
+export const activityActor = (action: string, name: string): string => (isGithubEvent(action) ? 'GitHub' : name);
 
 /** Turns an activity record (action code + safe changes) into a sentence in the prototype's wording. */
 export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: 'this card' | 'a card' = 'this card'): ActivityView {

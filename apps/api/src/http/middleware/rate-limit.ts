@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import {
   clientKey,
   softBindingsFor,
+  softKeyFor,
   UNKNOWN_CLIENT_KEY,
   windowBucketsFor,
   WINDOW_BUCKETS,
@@ -41,8 +42,8 @@ export function rateLimitMiddleware(resolve: RateLimiterResolver, options: RateL
     const bindings = softBindingsFor(c.req.method, c.req.path);
     if (bindings.length === 0) return next();
 
-    const key = clientKey(c.req.raw.headers);
     for (const binding of bindings) {
+      const key = softKeyFor(binding, c.req.path, c.req.raw.headers);
       const limiter = resolve(c, binding);
       if (!limiter) {
         if (options.bindingsRequired) logLine('error', 'rate_limit_binding_absent', { binding });

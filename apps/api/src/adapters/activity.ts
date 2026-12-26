@@ -288,7 +288,7 @@ export async function listProjectActivity(
   }
 
   if (options?.actorId) {
-    whereClause += ` AND a.actor_id = $${paramIdx++}`;
+    whereClause += ` AND a.actor_id = $${paramIdx++} AND a.action NOT LIKE 'pull\\_request\\_%'`; // GitHub did those
     params.push(options.actorId);
   }
 
@@ -443,7 +443,7 @@ export async function listWorkspaceActivity(
   }
 
   if (options?.actorId) {
-    whereClause += ` AND actor_id = $${paramIdx++}`;
+    whereClause += ` AND actor_id = $${paramIdx++} AND action NOT LIKE 'pull\\_request\\_%'`; // GitHub did those
     params.push(options.actorId);
   }
 

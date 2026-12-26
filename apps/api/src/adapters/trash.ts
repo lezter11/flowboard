@@ -26,12 +26,13 @@ import {
 import { recordActivity } from './activity.ts';
 import { lockBoardAccess } from './board-grants-foundation.ts';
 
-async function lockCardBoard(client: pg.ClientBase, cardId: string, actorId: string): Promise<void> {
+async function lockCardBoard(client: pg.ClientBase, cardId: string, actorId: string): Promise<{ boardId: string; projectId: string }> {
   const context = await client.query<{ board_id: string }>(
     'SELECT board_id FROM cards WHERE id = $1', [cardId],
   );
   if (!context.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  await lockBoardAccess(client, context.rows[0].board_id, actorId);
+  const boardId = context.rows[0].board_id;
+  return { boardId, projectId: (await lockBoardAccess(client, boardId, actorId)).projectId };
 }
 
 export interface ListTrashResult {
@@ -522,9 +523,15 @@ export async function restoreCard(
   actorId: string,
 ): Promise<Card> {
   const validated = parseOrThrow(restoreCardInputSchema, input);
-  await lockCardBoard(client, cardId, actorId);
+  const place = await lockCardBoard(client, cardId, actorId);
 
-  // 1. Fetch card with row lock (DEL-06: serialize against concurrent purge)
+  // 1. Owner or Manager only (DEL-03), then project and board before the card: the order every other
+  // writer uses. Archived contexts are refused here. Both rows stay locked, so the read below is current.
+  await acquireWriteGrantLock(client, place.projectId, actorId, 'manager', place.boardId);
+  await acquireWritableProjectContextLock(client, place.projectId, place.boardId);
+
+  // 2. Lock only the card (DEL-06: serialize against concurrent purge). Locking the project row as well
+  // would raise its shared lock to an exclusive one and deadlock with anyone else sharing it.
   const cardRes = await client.query<{
     id: string;
     workspace_id: string;
@@ -538,21 +545,16 @@ export async function restoreCard(
     restore_until: Date | null;
     board_structure_version: number;
     board_snapshot_version: number;
-    project_archived: boolean;
-    board_archived: boolean;
   }>(
     `SELECT c.id, c.workspace_id, c.project_id, c.board_id, c.column_id, c.title, c.position, c.version, c.state,
             c.restore_until,
             b.structure_version AS board_structure_version,
-            b.snapshot_version AS board_snapshot_version,
-            b.archived AS board_archived,
-            p.archived AS project_archived
+            b.snapshot_version AS board_snapshot_version
      FROM cards c
      JOIN boards b ON c.board_id = b.id
-     JOIN projects p ON c.project_id = p.id
-     WHERE c.id = $1
-     FOR UPDATE`,
-    [cardId],
+     WHERE c.id = $1 AND c.board_id = $2
+     FOR UPDATE OF c`,
+    [cardId, place.boardId],
   );
 
   if (cardRes.rows.length === 0 || !cardRes.rows[0]) {
@@ -566,23 +568,6 @@ export async function restoreCard(
   }
   if (card.state !== 'trashed') {
     throw HttpError.badRequest('CARD_NOT_TRASHED', 'Card is not in trashed state.');
-  }
-
-  // 2. Authorization check: Owner or Manager only (DEL-03)
-  await acquireWriteGrantLock(client, card.project_id, actorId, 'manager', card.board_id);
-
-  // 3. Read-only context check
-  if (card.project_archived) {
-    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot restore card in an archived project.', {
-      reason: 'project_archived',
-      contextId: card.project_id,
-    });
-  }
-  if (card.board_archived) {
-    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot restore card on an archived board.', {
-      reason: 'board_archived',
-      contextId: card.board_id,
-    });
   }
 
   // 4. Strict 24-hour restore deadline check (DEL-05)

@@ -270,16 +270,48 @@ export function activityFor(action: string, previous: PullRequestState | null, n
 }
 
 /**
+ * Deliveries can arrive out of order, and GitHub's time has whole seconds only. An older one is old news. A
+ * merge is final. In the same second as a close, only GitHub's own 'reopened' event opens the pull request
+ * again: an edit that was sent just before the close still says "open".
+ */
+export function isOldNews(event: Pick<PullRequestEvent, 'action' | 'state' | 'updatedAt'>, known: { state: PullRequestState; github_updated_at: Date }): boolean {
+  if (event.updatedAt < known.github_updated_at) return true;
+  if (known.state === 'merged') return event.state !== 'merged';
+  return known.state === 'closed' && (event.state === 'open' || event.state === 'draft')
+    && event.action !== 'reopened' && event.updatedAt.getTime() === known.github_updated_at.getTime();
+}
+
+/**
  * Applies one verified pull_request delivery. Everything, including the delivery receipt, commits or
  * rolls back together, so a failed delivery can be sent again from GitHub and is then processed.
  * Lock order: project, connection (one delivery per project at a time), boards, cards, pull request.
  * null means the connection was removed or got a new secret after the signature check.
  */
-export function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, delivery: VerifiedDelivery): Promise<GithubWebhookResult | null> {
+export async function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, delivery: VerifiedDelivery): Promise<GithubWebhookResult | null> {
+  // GitHub never resends by itself, so a lost race with someone's edit is tried again here. Each try is a
+  // whole new transaction. A try waits at most 1.5 s for a lock and none starts after 3 s, which keeps
+  // the answer well inside the 8 s limit.
+  const started = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await applyOnce(pool, connection, delivery);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if ((code !== '40P01' && code !== '55P03') || attempt >= MAX_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 40 * attempt + Math.random() * 120 * attempt));
+      if (Date.now() - started > RETRY_WINDOW_MS) throw error;
+    }
+  }
+}
+
+const MAX_ATTEMPTS = 4;
+const RETRY_WINDOW_MS = 3_000;
+
+function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: VerifiedDelivery): Promise<GithubWebhookResult | null> {
   const { event } = delivery;
   return inTransaction(pool, async (client) => {
     // GitHub gives up after 10 seconds. Fail early and clearly instead.
-    await client.query("SET LOCAL statement_timeout = '3000ms'; SET LOCAL lock_timeout = '2000ms'");
+    await client.query("SET LOCAL statement_timeout = '3000ms'; SET LOCAL lock_timeout = '1500ms'");
     const project = await client.query<{ archived: boolean; key_prefix: string }>(
       'SELECT archived, key_prefix FROM projects WHERE id = $1 AND workspace_id = $2 FOR SHARE',
       [connection.projectId, connection.workspaceId]);
@@ -288,10 +320,12 @@ export function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, d
       [connection.id, connection.salt]);
     if (!project.rows[0] || !live.rows[0]) return null;
 
-    const receipt = await client.query(
-      `INSERT INTO github_webhook_deliveries (connection_id, delivery_id, body_sha256) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [connection.id, delivery.deliveryId, delivery.bodySha256]);
-    if (!receipt.rowCount) return 'duplicate';
+    // The connection row is locked, so nobody else can add this receipt meanwhile. It is written only when a
+    // card was reached (below): a delivery that was ignored can be sent again once the reason is gone.
+    const receipt = [connection.id, delivery.deliveryId, delivery.bodySha256];
+    const seen = await client.query(
+      'SELECT 1 FROM github_webhook_deliveries WHERE connection_id = $1 AND (delivery_id = $2 OR body_sha256 = $3)', receipt);
+    if (seen.rowCount) return 'duplicate';
 
     const finish = async (result: GithubDeliveryResult, answer: GithubWebhookResult) => {
       await noteDelivery(client, connection, result);
@@ -301,16 +335,13 @@ export function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, d
     if (connection.repositories.length > 0 && !connection.repositories.includes(event.repository.toLowerCase())) {
       return finish('repository_not_listed', 'ignored');
     }
-    if (event.fromPublicFork) return finish('public_fork', 'ignored');
-
     const known = await client.query<{ id: string; state: PullRequestState; github_updated_at: Date }>(
       'SELECT id, state, github_updated_at FROM github_pull_requests WHERE project_id = $1 AND repository_id = $2 AND number = $3',
       [connection.projectId, event.repositoryId, event.number]);
     const pr = known.rows[0];
-    // Deliveries can arrive out of order. An older one, or anything after a merge that is not merged, is old news.
-    if (pr && (event.updatedAt < pr.github_updated_at || (pr.state === 'merged' && event.state !== 'merged'))) {
-      return finish('updated', 'ignored');
-    }
+    // A pull request that is already here still gets its news, for example after its repository became public.
+    if (event.fromPublicFork && !pr) return finish('public_fork', 'ignored');
+    if (pr && isOldNews(event, pr)) return finish('updated', 'ignored');
 
     const numbers = cardNumbersIn(event.keySources, project.rows[0].key_prefix);
     const scope = await client.query<{ id: string; board_id: string }>(
@@ -330,7 +361,8 @@ export function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, d
               (c.state = 'active' AND c.duplicate_of_card_id IS NULL AND NOT b.archived) AS open
        FROM cards c JOIN boards b ON b.id = c.board_id WHERE c.id = ANY($1::text[]) ORDER BY c.id`,
       [ids, numbers, pr?.id ?? null]);
-    const targets = cards.rows.filter((card) => card.mentioned && card.open);
+    // A public fork may update the cards it is on, never reach new ones.
+    const targets = cards.rows.filter((card) => card.mentioned && card.open && (card.linked || !event.fromPublicFork));
     if (!pr && targets.length === 0) return finish('no_card', 'ignored');
 
     const pullRequestId = pr?.id ?? `ghp_${crypto.randomUUID()}`;
@@ -368,7 +400,9 @@ export function applyPullRequest(pool: pg.Pool, connection: WebhookConnection, d
         }, { id: pullRequestId, number: event.number, state: event.state, updatedAt: event.updatedAt });
       }
     }
-    return finish(targets.length > 0 ? 'updated' : 'no_card', 'processed');
+    if (targets.length === 0) return finish('no_card', 'processed');
+    await client.query('INSERT INTO github_webhook_deliveries (connection_id, delivery_id, body_sha256) VALUES ($1, $2, $3)', receipt);
+    return finish('updated', 'processed');
   });
 }
 

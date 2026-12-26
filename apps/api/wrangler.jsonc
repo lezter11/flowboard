@@ -18,7 +18,8 @@
   // Per-client-IP counters (see src/services/rate-limit.ts). Namespace ids are account-wide and
   // must not collide with another Worker's; UAT uses its own range below.
   "ratelimits": [
-    { "name": "FB_RL_WRITES", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+    { "name": "FB_RL_WRITES", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+    { "name": "FB_RL_WEBHOOKS", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } }
   ],
   // Optional numeric beta limits: FB_LIMIT_OWNED_PROJECTS (3), FB_LIMIT_BOARDS_PER_PROJECT (10),
   // FB_LIMIT_OWNED_PROJECTS_TOTAL (20), FB_LIMIT_BOARDS_PER_PROJECT_TOTAL (25),
@@ -50,7 +51,8 @@
       "placement": { "mode": "off" },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "b1ed622add1d41b5a8575c6d03cc7bba" }],
       "ratelimits": [
-        { "name": "FB_RL_WRITES", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } }
+        { "name": "FB_RL_WRITES", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } },
+        { "name": "FB_RL_WEBHOOKS", "namespace_id": "2003", "simple": { "limit": 300, "period": 60 } }
       ],
       "vars": {
         "FRONTEND_URL": "https://flowboard-app-uat.pages.dev",

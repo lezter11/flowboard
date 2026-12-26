@@ -67,7 +67,7 @@ wire('ImportMultipartInput', z.object({ file: z.string().meta({ description: 'Ma
 wire('ImportCancelResponse', data(z.object({ id, state: z.literal('cancelled') })), 'apps/api/src/adapters/imports.ts:cancelCardImport');
 wire('TrashQuery', z.object({ limit: z.coerce.number().int().min(1).max(100).optional(), cursor: z.string().min(1).max(4096).optional() }), 'apps/api/src/http/routes/trash.ts:GET project trash');
 wire('SystemStatusResponse', data(z.object({ migrations: z.array(z.object({ version: z.string(), name: z.string(), applied_at: timestamp })),
-  rateLimitBindings: z.object({ FB_RL_WRITES: z.boolean() }) })), 'apps/api/src/http/routes/system.ts:status; adapters/rate-limit-cloudflare.ts');
+  rateLimitBindings: z.object({ FB_RL_WRITES: z.boolean(), FB_RL_WEBHOOKS: z.boolean() }) })), 'apps/api/src/http/routes/system.ts:status; adapters/rate-limit-cloudflare.ts');
 wire('SystemMigrateResponse', data(z.object({ status: z.literal('ok'), appliedCount: revision, applied: z.array(z.object({ version: z.string(), name: z.string() })) })), 'apps/api/src/http/routes/system.ts:migrate');
 wire('AdminStatusError', z.object({ error: z.object({ code: z.literal('FORBIDDEN'), message: z.string() }) }), 'apps/api/src/http/routes/system.ts:GET status 403', 'This route-specific denial lacks requestId; do not represent it as ordinary ErrorEnvelope.');
 wire('WorkerBootstrapError', z.object({ error: z.object({ code: z.literal('CONFIG_ERROR'), message: z.string() }) }), 'apps/api/src/runtime/worker.ts:missing database bindings before createApp', 'Worker bootstrap errors lack requestId because global middleware has not run.');

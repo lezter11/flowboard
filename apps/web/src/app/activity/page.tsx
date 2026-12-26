@@ -7,7 +7,7 @@ import {api} from '@/lib/api';
 import {useSession} from '@/lib/session';
 import {useCursorFeed} from '@/lib/cursor-feed';
 import {auditServerFilters,EMPTY_AUDIT_FILTERS,type AuditFilters} from '@/lib/audit-filters';
-import {activityActor,describeActivity} from '@/lib/activity';
+import {activityActor,isGithubEvent,describeActivity} from '@/lib/activity';
 import {ActivityDetails} from '@/components/board/activity-details';
 import {formatPersonName} from '@/lib/person-name';
 import {relativeTime} from '@/lib/dates';
@@ -36,7 +36,7 @@ function ActivityScreen(){
   usePollKeys([key],enabled);
   const items=feed.items.map((item)=>({item,view:describeActivity(item,'a card')}));
   const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item.action,formatPersonName(item.actor))} ${view.text} ${view.category}`.toLowerCase().includes(needle));
-  const actors=[...new Map(items.map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
+  const actors=[...new Map(items.filter(({item})=>!isGithubEvent(item.action)).map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
   const actions=[...new Set(items.map(({item})=>item.action))];
   const reset=()=>{setDraft(EMPTY_AUDIT_FILTERS);setApplied(EMPTY_AUDIT_FILTERS);setQ('');setFilterError('');};
   const update=(key:keyof AuditFilters,value:string)=>setDraft((old)=>({...old,[key]:value}));

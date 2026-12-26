@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { ACTIVITY_ACTIONS, GITHUB_DELIVERY_RESULTS, PULL_REQUEST_STATES } from '@flowboard/contracts';
 import { activityActor, describeActivity } from '../src/lib/activity.ts';
-import { DELIVERY_TEXT, PULL_REQUEST_LABEL, readRepositories } from '../src/lib/github.ts';
+import { QueryClient } from '@tanstack/react-query';
+import { DELIVERY_TEXT, PULL_REQUEST_LABEL, readRepositories, secretReplaced, withNewSecret } from '../src/lib/github.ts';
 import { proxyApiRequest } from '../src/lib/pages-api-proxy.ts';
 
 test('GitHub history names GitHub, not the person who connected the project', () => {
@@ -48,4 +49,27 @@ test('the Pages proxy hands a signed delivery to the API byte for byte', async (
   const received = new Uint8Array(await seen!.arrayBuffer());
   assert.deepEqual(received, body);
   assert.equal('sha256=' + crypto.createHmac('sha256', secret).update(received).digest('hex'), signature);
+});
+
+test('a refresh that was already running cannot bring back the state from before a new secret', async () => {
+  const client = new QueryClient(), key = ['github', 'prj', 'usr'];
+  const at = (version: number) => ({ available: true, connection: { id: 'ghc_1', version } }) as never;
+  client.setQueryData(key, at(1));
+  let answer!: (value: unknown) => void;
+  const refresh = () => { void client.fetchQuery({ queryKey: key, queryFn: () => new Promise((resolve) => { answer = resolve; }) }).catch(() => {}); };
+  // The poll starts while the command is on its way, and answers last with what it read before it.
+  await withNewSecret(client, key, async () => { refresh(); return { connection: { id: 'ghc_1', version: 2 } as never, secret: 's' }; });
+  answer(at(1));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(client.getQueryData<{ connection: { version: number } }>(key)!.connection.version, 2);
+  client.clear();
+});
+
+test('a secret on screen counts as replaced only by something newer', () => {
+  const shown = { id: 'ghc_1', version: 2 };
+  assert.equal(secretReplaced(shown, { id: 'ghc_1', version: 2 }), false);
+  assert.equal(secretReplaced(shown, { id: 'ghc_1', version: 1 }), false, 'an answer from before it');
+  assert.equal(secretReplaced(shown, { id: 'ghc_1', version: 3 }), true);
+  assert.equal(secretReplaced(shown, { id: 'ghc_2', version: 1 }), true);
+  assert.equal(secretReplaced(shown, null), true);
 });

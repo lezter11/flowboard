@@ -226,7 +226,7 @@ test('soft binding: the default resolver reads the Cloudflare binding from the W
 
 test('binding status: booleans for the Cloudflare binding the runtime can see', async () => {
   const { rateLimitBindingStatus } = await import('../src/adapters/rate-limit-cloudflare.ts');
-  assert.deepEqual(rateLimitBindingStatus({ FB_RL_WRITES: { limit: async () => ({ success: true }) } }), { FB_RL_WRITES: true });
+  assert.deepEqual(rateLimitBindingStatus({ FB_RL_WRITES: { limit: async () => ({ success: true }) } }), { FB_RL_WRITES: true, FB_RL_WEBHOOKS: false });
 });
 
 test('admin status route reports the binding and needs the admin secret', async () => {
@@ -238,10 +238,10 @@ test('admin status route reports the binding and needs the admin secret', async 
   const allowed = await app.request('/api/v1/system/status', { headers: { 'x-dev-secret': secret } }, env);
   assert.equal(allowed.status, 200);
   const body = (await allowed.json()) as { data: { rateLimitBindings: Record<string, boolean> } };
-  assert.deepEqual(body.data.rateLimitBindings, { FB_RL_WRITES: true });
+  assert.deepEqual(body.data.rateLimitBindings, { FB_RL_WRITES: true, FB_RL_WEBHOOKS: false });
 });
 
-test('config: wrangler declares only the soft writes binding, with the documented limit, in production and UAT', () => {
+test('config: wrangler declares only the two soft bindings, with the documented limits, in production and UAT', () => {
   const configPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
   const source = readFileSync(configPath, 'utf8').split('\n').filter((line) => !line.trim().startsWith('//')).join('\n');
   const config = JSON.parse(source) as {
@@ -250,7 +250,7 @@ test('config: wrangler declares only the soft writes binding, with the documente
   };
   for (const [environment, limiters] of Object.entries({ production: config.ratelimits, uat: config.env.uat.ratelimits })) {
     assert.deepEqual(limiters.map((l) => l.name), Object.keys(RATE_LIMIT_BINDINGS), environment);
-    assert.deepEqual(limiters[0]?.simple, { limit: 60, period: 60 }, environment);
+    assert.deepEqual(limiters.map((l) => l.simple), [{ limit: 60, period: 60 }, { limit: 300, period: 60 }], environment);
   }
   const namespaces = [...config.ratelimits, ...config.env.uat.ratelimits].map((l) => l.namespace_id);
   assert.equal(new Set(namespaces).size, namespaces.length);

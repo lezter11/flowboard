@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GithubConnection, GithubIntegration } from '@flowboard/contracts';
 import { api, ApiError } from '@/lib/api';
-import { DELIVERY_TEXT, readRepositories } from '@/lib/github';
+import { DELIVERY_TEXT, readRepositories, secretReplaced, withNewSecret, type ShownSecret } from '@/lib/github';
 import { usePollKeys } from '@/components/polling';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ErrorNote } from '@/components/ui/error-note';
@@ -38,7 +38,8 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
   const query = useQuery({ queryKey, queryFn: () => api.getGithub(projectId), enabled: !!actorId, retry: false });
   usePollKeys([queryKey], !!query.data?.connection);
   // The secret lives here only. It is never put in the shared cache or in browser storage.
-  const [secret, setSecret] = useState<string | null>(null);
+  // It stays until the person closes it; a refresh can only mark it as replaced.
+  const [shown, setShown] = useState<(ShownSecret & { secret: string }) | null>(null);
   const [repositories, setRepositories] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
@@ -51,12 +52,7 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const connection = query.data?.connection ?? null;
-  // A colleague replaced the secret or disconnected: the one on screen no longer works.
-  const shownFor = useRef<string | null>(null);
-  const mark = (c: GithubConnection) => `${c.id}:${c.version}`;
-  useEffect(() => {
-    if (secret && query.data && (!connection || shownFor.current !== mark(connection))) setSecret(null);
-  }, [query.data]);
+  const replaced = !!shown && !!query.data && secretReplaced(shown, connection);
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
@@ -68,13 +64,9 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
     } finally { if (alive.current) setBusy(false); }
   };
   const accept = async (load: () => Promise<{ connection: GithubConnection; secret: string }>) => {
-    // An older answer still on its way must not hide the new secret.
-    await queryClient.cancelQueries({ queryKey });
-    const data = await load();
-    shownFor.current = mark(data.connection);
-    queryClient.setQueryData<GithubIntegration>(queryKey, { available: true, connection: data.connection });
+    const data = await withNewSecret(queryClient, queryKey, load);
     if (!alive.current) return;
-    setSecret(data.secret); setAsking(null);
+    setShown({ id: data.connection.id, version: data.connection.version, secret: data.secret }); setAsking(null);
     requestAnimationFrame(() => secretBox.current?.focus());
   };
   const connect = (event: FormEvent) => {
@@ -88,7 +80,7 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
     if (asking === 'secret') return accept(() => api.newGithubSecret(projectId, connection.id, connection.version));
     await api.disconnectGithub(projectId, connection.id);
     if (!alive.current) return;
-    setSecret(null); setAsking(null); setNotice('GitHub is disconnected.');
+    setShown(null); setAsking(null); setNotice('GitHub is disconnected.');
     queryClient.setQueryData<GithubIntegration>(queryKey, { available: true, connection: null });
     requestAnimationFrame(() => heading.current?.focus());
   });
@@ -110,6 +102,14 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
       {query.isError && !missing && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
       {error != null && !asking && <ErrorNote error={error} />}
 
+      {shown && <div className="github-secret" ref={secretBox} tabIndex={-1} role="group" aria-label="Your new secret">
+        {replaced
+          ? <p role="status"><strong>This secret no longer works.</strong> Someone made a new one or disconnected GitHub.</p>
+          : <p><strong>Copy this secret now.</strong> Flowboard shows it only once. If you lose it, make a new one.</p>}
+        <CopyField label="Secret" value={shown.secret} />
+        <div className="row"><button className="btn sm" type="button" onClick={() => { setShown(null); requestAnimationFrame(() => heading.current?.focus()); }}>{replaced ? 'Close' : 'I saved it, hide it'}</button></div>
+      </div>}
+
       {!query.isError && !unavailable && query.data && !connection && <form className="stack-sm" onSubmit={connect}>
         <div className="field">
           <label className="field-label" htmlFor={`${id}-repos`}>Only these repositories (optional)</label>
@@ -123,14 +123,10 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
       </form>}
 
       {!query.isError && connection && <>
-        {secret && <div className="github-secret" ref={secretBox} tabIndex={-1} role="group" aria-label="Your new secret">
-          <p><strong>Copy this secret now.</strong> Flowboard shows it only once. If you lose it, make a new one.</p>
-          <CopyField label="Secret" value={secret} />
-        </div>}
-        {!secret && connection.needsNewSecret && <div className="note warn" role="status"><Icon name="alert" /><span><strong>GitHub needs a new secret.</strong> The old one stopped working after a server change. Make a new secret and paste it into GitHub.</span></div>}
+        {!shown && connection.needsNewSecret && <div className="note warn" role="status"><Icon name="alert" /><span><strong>GitHub needs a new secret.</strong> The old one stopped working after a server change. Make a new secret and paste it into GitHub.</span></div>}
         {!connection.secretSetBy.managesProject && <div className="note warn"><Icon name="alert" /><span>{connection.secretSetBy.displayName} made the current secret and no longer manages this project. Make a new secret to be safe.</span></div>}
         <CopyField label="Webhook address" value={connection.webhookUrl} />
-        <details open={!!secret || !connection.lastDelivery}>
+        <details open={!!shown || !connection.lastDelivery}>
           <summary>How to set it up in GitHub</summary>
           <ol className="github-steps">
             <li>Open your repository on GitHub and choose <strong>Settings</strong>, then <strong>Webhooks</strong>. You need admin access.</li>

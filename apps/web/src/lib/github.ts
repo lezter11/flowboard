@@ -1,4 +1,5 @@
-import type { GithubDeliveryResult, PullRequestState } from '@flowboard/contracts';
+import type { QueryClient } from '@tanstack/react-query';
+import type { GithubConnection, GithubDeliveryResult, GithubIntegration, PullRequestState } from '@flowboard/contracts';
 import { githubRepositorySchema } from '@flowboard/contracts';
 
 export const PULL_REQUEST_LABEL: Record<PullRequestState, string> = { open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed' };
@@ -21,4 +22,20 @@ export function readRepositories(text: string): { repositories: string[]; proble
   if (wrong !== undefined) return { repositories: [], problem: `“${wrong.length > 60 ? `${wrong.slice(0, 59)}…` : wrong}” is not a repository. Write it as owner/name.` };
   if (names.length > 20) return { repositories: [], problem: 'List up to 20 repositories.' };
   return { repositories: names, problem: null };
+}
+
+/** Which connection and version a secret on screen belongs to. */
+export type ShownSecret = Pick<GithubConnection, 'id' | 'version'>;
+
+/** True once the server is known to be past the secret on screen. An answer from before it does not count. */
+export const secretReplaced = (shown: ShownSecret, now: ShownSecret | null): boolean =>
+  now === null || now.id !== shown.id || now.version > shown.version;
+
+/** Runs a command that returns a new secret, and keeps refreshes that started before or during it from undoing it. */
+export async function withNewSecret<T extends { connection: GithubConnection }>(client: QueryClient, queryKey: readonly unknown[], load: () => Promise<T>): Promise<T> {
+  await client.cancelQueries({ queryKey });
+  const data = await load();
+  await client.cancelQueries({ queryKey });
+  client.setQueryData<GithubIntegration>(queryKey, { available: true, connection: data.connection });
+  return data;
 }

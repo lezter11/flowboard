@@ -81,6 +81,15 @@ export function cleanLine(value: string, max: number): string {
   return [...line].slice(0, max).join('').trim();
 }
 
+/** The start of a text, without a word cut in half at the end: WEB-1234 must not be read as WEB-123. */
+export function startOf(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const inWord = (at: number) => /[A-Za-z0-9-]/.test(value[at]!);
+  let end = max;
+  if (inWord(max)) while (end > 0 && inWord(end - 1)) end--;
+  return value.slice(0, end);
+}
+
 /** 'ignored' is a valid event Flowboard has no use for; null is a shape GitHub does not send. */
 export function readPullRequestEvent(payload: unknown): PullRequestEvent | 'ignored' | null {
   const root = object(payload);
@@ -112,7 +121,7 @@ export function readPullRequestEvent(payload: unknown): PullRequestEvent | 'igno
     state: pr.state === 'closed' ? (pr.merged === true ? 'merged' : 'closed') : pr.draft === true ? 'draft' : 'open',
     authorLogin: login || null,
     updatedAt,
-    keySources: [text(head?.ref).slice(0, 1_000), text(pr.title).slice(0, 1_000), text(pr.body).slice(0, MAX_BODY_SCAN)],
+    keySources: [startOf(text(head?.ref), 1_000), startOf(text(pr.title), 1_000), startOf(text(pr.body), MAX_BODY_SCAN)],
   };
 }
 

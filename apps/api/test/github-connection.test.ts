@@ -173,7 +173,7 @@ test('retention removes old receipts, old connections and unseen pull requests, 
   await f.pool.query("UPDATE github_webhook_deliveries SET received_at=NOW()-INTERVAL '31 days'");
   await f.pool.query("UPDATE github_pull_requests SET updated_at=NOW()-INTERVAL '31 days'");
   assert.deepEqual(await cleanupGithubRecords(f.pool, { batchSize: 1 }), { deliveries: 1, connections: 0, pullRequests: 1 });
-  assert.deepEqual(await cleanupGithubRecords(f.pool), { deliveries: 2, connections: 0, pullRequests: 0 });
+  assert.deepEqual(await cleanupGithubRecords(f.pool), { deliveries: 1, connections: 0, pullRequests: 0 });
   assert.equal((await f.pulls('card')).length, 1);
   // Without its receipt, an old copy is still stopped by GitHub's own update time.
   await f.result(await f.deliver(c, prPayload({ title: own, action: 'closed', state: 'closed', at: '2026-12-26T12:00:00Z' })));

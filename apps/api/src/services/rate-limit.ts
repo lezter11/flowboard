@@ -10,14 +10,29 @@ export interface RateLimiter {
 // Binding names are the wrangler.jsonc `ratelimits[].name` values.
 export const RATE_LIMIT_BINDINGS = {
   FB_RL_WRITES: { limit: 60, periodSeconds: 60 },
+  // GitHub deliveries, before the signature is known. Counted per webhook address and sender.
+  FB_RL_WEBHOOKS: { limit: 300, periodSeconds: 60 },
 } as const;
 
 export type RateLimitBinding = keyof typeof RATE_LIMIT_BINDINGS;
 
 export const SOFT_WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// Exactly the one webhook route with a well-formed connection id. Any other spelling is an ordinary write.
+const GITHUB_DELIVERY = /^\/api\/v1\/webhooks\/github\/(ghc_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/**
+ * The key a soft binding counts. All of GitHub sends from the same few addresses, so a webhook is counted
+ * per connection as well: noise sent to one address (or to made-up ones) never uses up another's allowance.
+ */
+export function softKeyFor(binding: RateLimitBinding, path: string, headers: Headers): string {
+  const client = clientKey(headers);
+  return binding === 'FB_RL_WEBHOOKS' ? `${GITHUB_DELIVERY.exec(path)?.[1] ?? 'none'}:${client}` : client;
+}
+
 export function softBindingsFor(method: string, path: string): RateLimitBinding[] {
   if (path.startsWith('/health/')) return [];
+  if (method === 'POST' && GITHUB_DELIVERY.test(path)) return ['FB_RL_WEBHOOKS'];
   return SOFT_WRITE_METHODS.has(method) && path.startsWith('/api/v1/') ? ['FB_RL_WRITES'] : [];
 }
 

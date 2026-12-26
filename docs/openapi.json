@@ -30859,10 +30859,14 @@
                 "properties": {
                   "FB_RL_WRITES": {
                     "type": "boolean"
+                  },
+                  "FB_RL_WEBHOOKS": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "FB_RL_WRITES"
+                  "FB_RL_WRITES",
+                  "FB_RL_WEBHOOKS"
                 ],
                 "additionalProperties": false
               }
