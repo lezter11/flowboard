@@ -77,6 +77,9 @@ export async function createPersonalAccessToken(
     if (Number(count.rows[0]?.count ?? 0) >= MAX_ACTIVE_PERSONAL_ACCESS_TOKENS) {
       throw HttpError.conflict('Revoke an active token before creating another.', 'TOKEN_LIMIT_REACHED');
     }
+    // An account being removed holds this row; after the wait it is read again (scripts/remove-account.mjs).
+    const present = await client.query("SELECT 1 FROM users WHERE id = $1 AND email NOT LIKE 'deleted-%@deleted.invalid' FOR KEY SHARE", [input.userId]);
+    if (!present.rowCount) throw HttpError.unauthorized('Invalid or missing authentication session.');
     const { rawToken, prefix, tokenHash } = generatePersonalAccessToken();
     const id = `pat_${crypto.randomUUID()}`;
 

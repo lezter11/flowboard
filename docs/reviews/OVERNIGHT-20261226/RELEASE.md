@@ -63,3 +63,9 @@ Migration 0034 was run on UAT by the owner; both permission checks said OK. Revi
 
 ## Hardening release, 26 December, evening
 Fixes from the production checklist (minimum, essential, good to have). Reviews: [H1](../HARDENING-20261226/REVIEW-H1-fail.md) 8.41, [H2](../HARDENING-20261226/REVIEW-H2-fail.md) 8.40 (walkthrough passed at 9.00), [H3](../HARDENING-20261226/REVIEW-H3-fail.md) 8.645 with one blocker in the account-removal command. Every finding is fixed; **no reviewer has seen the fixes after H3.** After three failed rounds the owner decided on 26 December: UAT now, a last review before production.
+
+| UAT | Version | Worker | Pages | Notes |
+|---|---|---|---|---|
+| First | `90bfb14` | `76b13e34-19d8-4bef-a08e-510bfc9c47a2` | `36adcf48-8de8-4ff4-b5e5-31df2971d6e6` | CI 51955710559 passed. First use of `deploy.mjs`. Rollback: Pages `50eba5d2`, then Worker `d45dae95`. |
+
+[H4](../HARDENING-20261226/REVIEW-H4-fail.md) 8.670: the release order holds, no security hole, no data loss; three broken promises (job check blind to a job that never worked, a name in a re-sent invitation, a false alarm against the old website) and a token race. All four fixed after it.

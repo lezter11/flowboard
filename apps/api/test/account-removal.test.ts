@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
 import { saveUserName, updateUserProfile } from '../src/adapters/session.ts';
+import { createPersonalAccessToken } from '../src/adapters/tokens.ts';
 import { signInWithGoogle } from '../src/adapters/google-identity.ts';
 import { importTestDatabaseUrl } from './support/import-database.ts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
@@ -25,6 +26,9 @@ test('removing an account leaves the work, and no trace of the person', async (t
   await f.pool.query(`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at) VALUES('out_1','ws','prj','invitation.created',$1,'pending',0,NOW()+INTERVAL '1 hour',NOW())`, [JSON.stringify({ invitationId: 'inv_1', email, rawToken: 'secret-link' })]);
   await f.pool.query(`INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at) VALUES('inv_2','prj','ws','new@else.example','member','h2',$1,'pending',NOW()+INTERVAL '1 day',NOW(),NOW())`, [member.id]);
   await f.pool.query(`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at) VALUES('out_2','ws','prj','invitation.created',$1,'pending',0,NOW()+INTERVAL '1 hour',NOW())`, [JSON.stringify({ invitationId: 'inv_2', email: 'new@else.example', inviterName: name })]);
+  // The Owner's invitation, sent again by this person while email was down: only the waiting email knows that.
+  await f.pool.query(`INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at) VALUES('inv_3','prj','ws','third@else.example','member','h3',$1,'pending',NOW()+INTERVAL '1 day',NOW(),NOW())`, [owner.id]);
+  await f.pool.query(`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at) VALUES('out_3','ws','prj','invitation.created',$1,'pending',0,NOW()+INTERVAL '1 hour',NOW())`, [JSON.stringify({ invitationId: 'inv_3', email: 'third@else.example', inviterName: name })]);
   // One preview still open, one import finished, one row whose only trace is an error message.
   for (const [id, state] of [['imp_open', 'ready'], ['imp_done', 'committed'], ['imp_bad', 'invalid'], ['imp_other', 'ready']]) await f.pool.query(`INSERT INTO card_imports(id,workspace_id,project_id,board_id,default_column_id,uploader_id,state,preview_digest,expires_at,created_at,updated_at)
     VALUES($1,'ws','prj','brd','col',$2,$3,'digest',NOW()+INTERVAL '1 day',NOW(),NOW())`, [id, f.actors.owner!.user.id, state]);
@@ -88,7 +92,7 @@ test('removing an account leaves the work, and no trace of the person', async (t
   await f.pool.query("UPDATE users SET display_name='Orla Finch' WHERE id=$1", [viewer.id]);
   try {
     await holder.query('BEGIN'); await holder.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [viewer.id]);
-    const names = [saveUserName(viewer.id, 'Orla', 'Finch', slow), updateUserProfile(viewer.id, { displayName: 'Orla Finch' }, f.pool)].map((change) => assert.rejects(change, /authentication session/));
+    const names = [saveUserName(viewer.id, 'Orla', 'Finch', slow), updateUserProfile(viewer.id, { displayName: 'Orla Finch' }, f.pool), createPersonalAccessToken(f.pool, { userId: viewer.id, name: 'Late', scopes: ['projects:read'], expiresInDays: 1 })].map((change) => assert.rejects(change, /authentication session/));
     await new Promise((resolve) => setTimeout(resolve, 200));
     await holder.query("UPDATE users SET display_name='Deleted person', email='deleted-x@deleted.invalid' WHERE id=$1", [viewer.id]);
     await holder.query('COMMIT'); await Promise.all(names);

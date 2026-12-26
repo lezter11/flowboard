@@ -23,10 +23,10 @@ export async function recordJobRuns(pool: pg.Pool | pg.ClientBase, results: Read
   }
 }
 
-/** "late" when any job has gone an hour without success, or none was ever recorded. "unknown" before migration 0035. */
+/** "late" when any job has gone an hour without success, has never had one, or none was ever recorded. "unknown" before migration 0035. */
 export async function jobHealth(pool: pg.Pool | pg.ClientBase): Promise<'ok' | 'late' | 'unknown'> {
   if (!await ready(pool)) return 'unknown';
   const { rows } = await pool.query<{ ok: boolean }>(
-    `SELECT COUNT(*) > 0 AND COALESCE(bool_and(succeeded_at > NOW() - INTERVAL '${JOB_OVERDUE}'), false) AS ok FROM job_runs`);
+    `SELECT COUNT(*) > 0 AND bool_and(COALESCE(succeeded_at > NOW() - INTERVAL '${JOB_OVERDUE}', false)) AS ok FROM job_runs`);
   return rows[0]!.ok ? 'ok' : 'late';
 }

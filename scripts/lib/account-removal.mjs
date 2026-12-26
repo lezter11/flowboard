@@ -58,9 +58,9 @@ async function removeOnce(client, email) {
     // An invitation email that is still waiting holds the address and the link. It is dropped, not sent.
     await client.query(`UPDATE outbox SET status = 'failed', settled_at = NOW(), payload = jsonb_build_object('invitationId', payload->>'invitationId')
       WHERE event_type = 'invitation.created' AND payload->>'invitationId' IN (SELECT id FROM project_invitations WHERE lower(btrim(email)) = lower(btrim($1)))`, [email]);
-    // Emails this person's own invitations are still waiting to send carry their name.
+    // Invitation emails still waiting to be sent carry the name of whoever sent or re-sent them. Without it they say "A Flowboard member".
     await client.query(`UPDATE outbox SET payload = jsonb_set(payload, '{inviterName}', '""') WHERE event_type = 'invitation.created' AND payload ? 'inviterName'
-      AND payload->>'invitationId' IN (SELECT id FROM project_invitations WHERE invited_by = $1)`, [id]);
+      AND (payload->>'invitationId' IN (SELECT id FROM project_invitations WHERE invited_by = $1) OR payload->>'inviterName' = (SELECT display_name FROM users WHERE id = $1))`, [id]);
     await client.query(`UPDATE project_invitations SET status = CASE WHEN status = 'pending' THEN 'revoked' ELSE status END, email = $2, updated_at = NOW() WHERE lower(btrim(email)) = lower(btrim($1))`, [email, former]);
     await client.query(`UPDATE users SET email = $2, display_name = 'Deleted person', first_name = NULL, last_name = NULL, name_confirmed_at = NOW(), avatar_url = NULL,
       google_issuer = NULL, google_subject = NULL, google_email_conflict = FALSE, updated_at = NOW() WHERE id = $1`, [id, former]);
