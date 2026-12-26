@@ -41,7 +41,7 @@ It asks for the database password (hidden), only reads, and saves one file in `~
 2. Write down the current Worker version and Pages deployment (they are listed in the latest `docs/reviews/*/RELEASE.md`).
 3. Take a backup and see **OK: restored**.
 4. Run the database upgrades and check both OK lines.
-5. Deploy the Worker, then Pages straight after, from a clean copy of that commit.
+5. Run `node scripts/deploy.mjs production`. It refuses unless GitHub's checks passed on exactly this commit, deploys the API and then the website, and prints how to go back. `--check` only looks.
 6. Check sign-in, health and one board. Watch the logs for `request_failed` for 15 minutes.
 
 ## Undoing a release
@@ -57,3 +57,9 @@ Exception: rolling back past the Google account binding release (upgrades 0030 a
 
 - **Automatic daily backups.** Either Supabase's own daily backups (depends on the plan; check the current price) or a scheduled job with a read-only login and an encrypted copy in a private bucket.
 - **The first restore test on real production data.** Record its date here: ____
+
+## Removing a person's account
+
+When someone asks for their account to be removed, run `node scripts/remove-account.mjs production db.PROJECT.supabase.co`. It refuses while they still own a project, shows what will happen, and asks for the address twice. It signs them out, ends their tokens and connected apps, takes them off projects and cards, and replaces their name and address with "Deleted person". The team's cards and comments stay.
+
+Not covered: their name typed inside other people's comments, and backups taken earlier. Delete old backup files once they are no longer needed.
