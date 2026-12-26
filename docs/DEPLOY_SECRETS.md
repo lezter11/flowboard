@@ -8,7 +8,7 @@ Names only. Never put values in Git, docs or chat. Set secrets with `wrangler se
 |---|---|---|
 | `GOOGLE_CLIENT_ID` | Google OAuth client | Prefer a separate OAuth client per environment |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret | Matches the client above |
-| `CURSOR_SECRET` | Signs pagination cursors | 32+ random characters, unique per environment |
+| `CURSOR_SECRET` | Signs pagination cursors. Also makes the GitHub webhook secrets: after a change, every connected project must choose Make a new secret (see GITHUB_INTEGRATION.md) | 32+ random characters, unique per environment |
 | `DEV_LOGIN_SECRET` | Admin secret for `/api/v1/system/*` | 32+ random characters, unique per environment, no default fallback |
 | `BREVO_API_KEY` | Brevo transactional mail API key (B-10) | Set per environment. Absent means invitation email is disabled: rows wait, nothing else changes |
 

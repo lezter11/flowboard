@@ -145,7 +145,7 @@ Provider ingress handles initial balancing. Stateless API instances share DB-bac
 
 Separate liveness from readiness, bound dependency checks and expose no credentials. Add request IDs plus portable trace context across HTTP, SQL and outbox; redact tokens/content, sample deliberately and measure overhead. Track lock/pool waits, retry/error rates, outbox age, failed work, DB capacity and free-tier headroom. Alert thresholds and SLOs require measured baselines.
 
-Before integrations: verify webhooks against raw body/signature/provider freshness policy, persist/deduplicate receipt before acknowledging, and test replay/tampering. Outbound hooks use bounded signed retries and failed-work recovery. No webhook endpoint is enabled just because its design exists.
+Before integrations: verify webhooks against raw body/signature/provider freshness policy, persist/deduplicate receipt before acknowledging, and test replay/tampering. Outbound hooks use bounded signed retries and failed-work recovery. No webhook endpoint is enabled just because its design exists. The first one is the GitHub pull request webhook (GIT-01): see [docs/GITHUB_INTEGRATION.md](docs/GITHUB_INTEGRATION.md).
 
 ## Migration and provider exit
 

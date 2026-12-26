@@ -45,6 +45,8 @@ export const ERROR_CATALOG = {
   FINAL_COLUMN_CANNOT_BE_DELETED: { status: 400, hasDetails: false },
   FORBIDDEN: { status: 403, hasDetails: true },
   FORMULA_REJECTED: { status: 422, hasDetails: false },
+  GITHUB_ALREADY_CONNECTED: { status: 409, hasDetails: false },
+  GITHUB_NOT_AVAILABLE: { status: 409, hasDetails: false },
   GOOGLE_RECOVERY_REQUIRED: { status: 403, hasDetails: false },
   GOOGLE_SUBJECT_INVALID: { status: 403, hasDetails: false },
   HTTPS_REQUIRED: { status: 400, hasDetails: false },

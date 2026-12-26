@@ -38,6 +38,8 @@ import { activityRoutes } from './routes/activity.ts';
 import { notificationsRoutes } from './routes/notifications.ts';
 import { systemRoutes } from './routes/system.ts';
 import { tokensRoutes } from './routes/tokens.ts';
+import { createGithubRoutes } from './routes/github.ts';
+import { isGithubWebhookPath } from '../services/github-webhook.ts';
 import { setGlobalPool, poolStorage, createPool } from '../adapters/postgres.ts';
 import { runWithStorageDriver, type StorageDriver } from '../adapters/storage.ts';
 import { readHostedMcpContext } from './hosted-mcp-context.ts';
@@ -207,8 +209,11 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   // imageDeadlineMs is supplied (Worker ordinary25s/image10s are explicit).
   const ordinaryDeadline=deadlineMiddleware(options?.deadlineMs??DEFAULT_DEADLINE_MS);
   const imageDeadline=deadlineMiddleware(options?.imageDeadlineMs??options?.deadlineMs??10_000);
+  // GitHub gives up on a webhook after 10 seconds, so answer before that.
+  const webhookDeadline=deadlineMiddleware(Math.min(8_000,options?.deadlineMs??DEFAULT_DEADLINE_MS));
   app.use('*',(c,next)=>c.get('machineCredentialKind') === 'mcp_oauth' || isHostedOAuthBodyRequest(c.req.method,c.req.path) ? next()
-    : isImageMemoryWrite(c.req.method,c.req.path)?imageDeadline(c,next):ordinaryDeadline(c,next));
+    : isImageMemoryWrite(c.req.method,c.req.path)?imageDeadline(c,next)
+    : isGithubWebhookPath(c.req.path)?webhookDeadline(c,next):ordinaryDeadline(c,next));
 
   // Default no-store cache policy for private application endpoints
   app.use('*', async (c, next) => {
@@ -256,6 +261,7 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   app.route('/api/v1', notificationsRoutes);
   app.route('/api/v1/system', systemRoutes);
   app.route('', tokensRoutes);
+  app.route('/api/v1', createGithubRoutes(options?.mcpPublicOrigin === undefined ? {} : { publicOrigin: options.mcpPublicOrigin }));
   app.route('', createHostedOAuthRoutes(options?.mcpPublicOrigin === undefined ? {} : { publicOrigin: options.mcpPublicOrigin }));
 
   const resourceMetadata = (c: import('hono').Context) => {

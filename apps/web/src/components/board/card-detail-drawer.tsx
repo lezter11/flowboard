@@ -15,7 +15,7 @@ import { describeError, describeFailure, isStale } from '@/lib/errors';
 import { ErrorNote } from '@/components/ui/error-note';
 import { usePollKeys } from '@/components/polling';
 import { dueInfo, formatShort, relativeTime } from '@/lib/dates';
-import { describeActivity } from '@/lib/activity';
+import { activityActor, describeActivity } from '@/lib/activity';
 import { ActivityDetails } from './activity-details';
 import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
 import { useAssignablePeople, useProjectPeople } from '@/lib/assignee-people';
@@ -30,6 +30,7 @@ import { branchName } from '@/lib/card-copy';
 import { CardImages } from './card-images';
 import { columnDot, priorityDot, PropertyRow, ReadOnlyProperties, UnsavedMark } from './card-properties';
 import { CardDocumentLinks } from './card-document-links';
+import { CardPullRequests } from './card-pull-requests';
 import { formatPersonName } from '@/lib/person-name';
 import { useSession } from '@/lib/session';
 import { Avatar } from '@/components/ui/avatar';
@@ -604,6 +605,8 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
             disabled={!editable || save.isPending || moving}
             onChange={(links) => set('documentLinks', links)}
           />}
+
+          <CardPullRequests cardId={card.id} actorId={actorId} />
         </div>
 
         <section className="detail-section" aria-label="Discussion and activity">
@@ -674,7 +677,7 @@ function CardActivity({ cardId, people }: { cardId: string; people: Map<string, 
       {feed.isSuccess && !items.length && <p className="hint"><Icon name="info" />No recorded history for this card yet.</p>}
       {items.map((event) => {
         const view = describeActivity(event);
-        const name = formatPersonName(event.actor ?? people.get(event.actorId), 'Former member');
+        const name = activityActor(event.action, formatPersonName(event.actor ?? people.get(event.actorId), 'Former member'));
         return <article key={event.id} className="activity-item">
           <span className="activity-icon"><Icon name={view.icon} /></span>
           <div className="activity-main"><div className="activity-text"><strong>{name}</strong> {view.text}</div><ActivityDetails item={event} /><time className="activity-time" dateTime={event.createdAt}>{relativeTime(event.createdAt)}</time></div>

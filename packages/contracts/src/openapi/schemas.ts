@@ -55,6 +55,8 @@ wire('CardPatchResponse', shared.cardResponseSchema, 'apps/api/src/http/routes/c
   'A fresh authorized browser save includes the link list. A replay returns only safe identifiers and versions in MinimalReplayResponse.');
 wire('CardSearchResponse', shared.cardListResponseSchema.extend({ activeCardCount: revision, matchingCardCount: revision }), 'apps/api/src/adapters/cards.ts:searchProjectCards');
 wire('MoveUndoInput', shared.moveUndoInputSchema, 'packages/contracts/src/cards.ts:moveUndoInputSchema');
+wire('GithubWebhookInput', z.looseObject({ action: z.string().optional(), pull_request: z.looseObject({}).optional(), repository: z.looseObject({}).optional() }),
+  'apps/api/src/services/github-webhook.ts:readPullRequestEvent', 'GitHub defines this body. Only the fields of a pull_request event that Flowboard shows are read; a ping body is not read.');
 wire('SuccessResponse', data(z.object({ success: z.literal(true) })), 'apps/api/src/http/routes/members.ts:DELETE; routes/tokens.ts:DELETE; routes/invitations.ts:leave');
 wire('CommentDeleteResponse', data(z.object({ success: z.literal(true), id, version: revision })), 'apps/api/src/adapters/comments.ts:deleteComment');
 wire('DeleteCommentBodyInput', shared.deleteCommentInputSchema.partial(), 'apps/api/src/http/routes/comments.ts:delete', 'The JSON body may omit expectedVersion only when supplied in the validated query. Runtime requires one source and rejects disagreement.');

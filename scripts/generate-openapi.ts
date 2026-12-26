@@ -79,9 +79,14 @@ export function generateOpenApiDocument() {
     const security = route.auth === 'public' || route.auth === 'local-test' ? []
       : route.auth === 'optional-session' ? [{},{sessionCookie:[]}]
       : route.auth === 'oauth-mcp' ? [{oauthMcpBearer:[]}]
+      : route.auth === 'github-signature' ? [{githubSignature:[]}]
       : route.auth === 'admin-secret' ? [{adminSecret:[]}]
       : route.auth === 'session-or-token' ? [{sessionCookie:[]},{personalAccessToken:[]}]
       : [{sessionCookie:[]}];
+    if (route.auth === 'github-signature') {
+      parameters.push({name:'X-GitHub-Event',in:'header',required:true,schema:{type:'string'},description:'ping or pull_request. Anything else is answered 202 without work.'});
+      parameters.push({name:'X-GitHub-Delivery',in:'header',required:true,schema:{type:'string',format:'uuid'},description:'A delivery is applied once. Sending the same one again answers duplicate.'});
+    }
     if (route.auth === 'oauth-mcp' && route.method === 'POST') {
       parameters.push({name:'Accept',in:'header',required:true,schema:{type:'string'},description:'Must include both application/json and text/event-stream with positive quality.'});
       parameters.push({name:'MCP-Protocol-Version',in:'header',required:false,schema:{type:'string'},description:'Installed SDK-supported protocol version; future protocol support is not implied.'});
@@ -103,7 +108,7 @@ export function generateOpenApiDocument() {
       ...(route.replay ? {'x-replay-schema':'MinimalReplayResponse','x-response-validation':'Documented wire projection; not a claim all handlers execute output-schema parsing.'} : {}) };
   }
   return { ...OPENAPI_SPEC_METADATA, jsonSchemaDialect:'https://json-schema.org/draft/2020-12/schema', paths,
-    components: { securitySchemes: { sessionCookie:{type:'apiKey',in:'cookie',name:'flowboard_session'}, oauthMcpBearer:{type:'http',scheme:'bearer',bearerFormat:'flw_mcp_access_<64 hex characters>',description:'OAuth resource credential accepted only by /api/v1/mcp, never ordinary REST operations.'}, personalAccessToken:{type:'http',scheme:'bearer',bearerFormat:'flw_pat_<64 hex characters>'}, adminSecret:{type:'apiKey',in:'header',name:'X-Dev-Secret'} },schemas },
+    components: { securitySchemes: { sessionCookie:{type:'apiKey',in:'cookie',name:'flowboard_session'}, oauthMcpBearer:{type:'http',scheme:'bearer',bearerFormat:'flw_mcp_access_<64 hex characters>',description:'OAuth resource credential accepted only by /api/v1/mcp, never ordinary REST operations.'}, personalAccessToken:{type:'http',scheme:'bearer',bearerFormat:'flw_pat_<64 hex characters>'}, githubSignature:{type:'apiKey',in:'header',name:'X-Hub-Signature-256',description:'sha256=<hex HMAC-SHA256 of the raw body>, keyed with the one-time secret of the project connection.'}, adminSecret:{type:'apiKey',in:'header',name:'X-Dev-Secret'} },schemas },
     'x-error-catalog':ERROR_CATALOG,
     'x-runtime-inventory':'Explicit mounted Node/Worker routes and aliases. Automatic HEAD behavior for GET and shared CORS OPTIONS are middleware behavior, not additional route capabilities. The exact hosted MCP path has its own explicit OPTIONS protocol handler documented here.',
     'x-evidence-limit':'Generated contract and route parity do not approve implementation, real OAuth, provider delivery, UAT or production. Custom JavaScript refinements and authorization are not fully expressible in JSON Schema.' };

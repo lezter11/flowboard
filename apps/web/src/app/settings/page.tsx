@@ -24,6 +24,7 @@ import { useMemoryValue, useMemoryRef, useMemoryDirty } from '@/lib/use-memory-d
 import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ColumnsDialog } from '@/components/board/columns-dialog';
+import { GithubPanel } from '@/components/settings/github-panel';
 import { ConnectionsPanel } from '@/components/integrations/connections-panel';
 import { ReleaseNotesPanel } from '@/components/settings/release-notes-panel';
 
@@ -282,6 +283,7 @@ function SettingsScreen() {
                     {!isOwner && <span className="field-help">Only the project Owner can archive or reopen a project.</span>}
                   </div>
                 </div>
+                {project && can(role, 'manageBoard') && <GithubPanel key={project.id} projectId={project.id} projectName={project.name} actorId={sessionActorId} archived={!!project.isArchived} />}
                 <div className="divider" />
                 <div className="stack-sm">
                   <h3 className="settings-section-title">Leave this project</h3>

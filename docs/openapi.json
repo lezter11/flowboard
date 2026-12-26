@@ -4103,6 +4103,84 @@
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
     },
+    "/api/v1/cards/{cardId}/pull-requests": {
+      "get": {
+        "operationId": "get_api_v1_cards_cardId_pull_requests",
+        "summary": "List pull requests linked to a readable card, newest first, at most 50",
+        "description": "Same project membership and board grant as the card. An empty list before migration 0033.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List pull requests linked to a readable card, newest first, at most 50",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPullRequestsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "viewer",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/cards/{cardId}/restore": {
       "post": {
         "operationId": "post_api_v1_cards_cardId_restore",
@@ -8813,6 +8891,354 @@
         "x-token-project-binding": "A project-limited PAT cannot read/write another project; current project/board grants remain mandatory."
       }
     },
+    "/api/v1/projects/{projectId}/github": {
+      "get": {
+        "operationId": "get_api_v1_projects_projectId_github",
+        "summary": "Read the GitHub connection of a project; available is false until the server is ready for it",
+        "description": "Owner/Project Manager only. Never returns the webhook secret. Member/Viewer403, outsider/removed404. Before migration 0033 the answer is available:false, not an error.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the GitHub connection of a project; available is false until the server is ready for it",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubIntegrationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "manager",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      },
+      "post": {
+        "operationId": "post_api_v1_projects_projectId_github",
+        "summary": "Connect one project to GitHub; the webhook secret is returned once",
+        "description": "One active connection per project. A repeat is refused with409 GITHUB_ALREADY_CONNECTED, so no idempotency receipt is kept and the secret is never stored in one. An empty repository list accepts any repository that signs with the secret.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Connect one project to GitHub; the webhook secret is returned once",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubSecretResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectGithubInput"
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "manager",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
+    "/api/v1/projects/{projectId}/github/{connectionId}": {
+      "delete": {
+        "operationId": "delete_api_v1_projects_projectId_github_connectionId",
+        "summary": "Disconnect GitHub; repeating it is safe and pull requests already on cards stay",
+        "description": "Also allowed while the project is archived.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Disconnect GitHub; repeating it is safe and pull requests already on cards stay",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "manager",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
+    "/api/v1/projects/{projectId}/github/{connectionId}/secret": {
+      "post": {
+        "operationId": "post_api_v1_projects_projectId_github_connectionId_secret",
+        "summary": "Replace the webhook secret; the old one stops working at once and the new one is returned once",
+        "description": "expectedVersion makes a repeated or stale request409 STALE_VERSION instead of replacing the secret twice.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replace the webhook secret; the old one stops working at once and the new one is returned once",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubSecretResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateGithubSecretInput"
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "manager",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/projects/{projectId}/invitations": {
       "get": {
         "operationId": "get_api_v1_projects_projectId_invitations",
@@ -10869,6 +11295,132 @@
         "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
       }
     },
+    "/api/v1/webhooks/github/{connectionId}": {
+      "post": {
+        "operationId": "post_api_v1_webhooks_github_connectionId",
+        "summary": "Receive signed GitHub ping and pull_request deliveries",
+        "description": "Called by GitHub, never by a browser. The only authority is X-Hub-Signature-256: HMAC-SHA256 of the exact body bytes with the secret of this one project. An unknown address, a wrong secret and a changed body get the same401. Cookies are ignored; bearer credentials are refused.",
+        "security": [
+          {
+            "githubSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "X-GitHub-Event",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "ping or pull_request. Anything else is answered 202 without work."
+          },
+          {
+            "name": "X-GitHub-Delivery",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A delivery is applied once. Sending the same one again answers duplicate."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified and handled: pong, processed, duplicate or ignored",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubWebhookResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "An event or action Flowboard does not use; nothing was read or stored",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubWebhookResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GithubWebhookInput"
+              }
+            }
+          }
+        },
+        "x-max-request-bytes": 1048576,
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/github.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/workspaces": {
       "get": {
         "operationId": "get_api_v1_workspaces",
@@ -11828,6 +12380,12 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "flw_pat_<64 hex characters>"
+      },
+      "githubSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Hub-Signature-256",
+        "description": "sha256=<hex HMAC-SHA256 of the raw body>, keyed with the one-time secret of the project connection."
       },
       "adminSecret": {
         "type": "apiKey",
@@ -15935,6 +16493,137 @@
         "description": "A fresh authorized browser save includes the link list. A replay returns only safe identifiers and versions in MinimalReplayResponse.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "CardPullRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1
+          },
+          "number": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string",
+            "format": "starts_with",
+            "pattern": "^https:\\/\\/github\\.com\\/.*"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "draft",
+              "merged",
+              "closed"
+            ]
+          },
+          "authorLogin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "number",
+          "url",
+          "title",
+          "state",
+          "authorLogin",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:cardPullRequestSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "CardPullRequestsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "repository": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "number": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "url": {
+                  "type": "string",
+                  "format": "starts_with",
+                  "pattern": "^https:\\/\\/github\\.com\\/.*"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "draft",
+                    "merged",
+                    "closed"
+                  ]
+                },
+                "authorLogin": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "repository",
+                "number",
+                "url",
+                "title",
+                "state",
+                "authorLogin",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:cardPullRequestsResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "CardResponse": {
         "type": "object",
         "properties": {
@@ -17969,6 +18658,23 @@
         "x-zod-source": "packages/contracts/src/index.ts:commitImportInputSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "ConnectGithubInput": {
+        "type": "object",
+        "properties": {
+          "repositories": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 201,
+              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,98}[A-Za-z0-9_])?\\/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:connectGithubInputSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "CreateBoardInput": {
         "type": "object",
         "properties": {
@@ -19511,6 +20217,529 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "packages/contracts/src/index.ts:getSessionResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubConnection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "webhookUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "repositories": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needsNewSecret": {
+            "type": "boolean"
+          },
+          "secretSetBy": {
+            "type": "object",
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "managesProject": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "displayName",
+              "managesProject"
+            ],
+            "additionalProperties": false
+          },
+          "secretSetAt": {
+            "type": "string"
+          },
+          "lastDelivery": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "ping",
+                      "updated",
+                      "no_card",
+                      "repository_not_listed",
+                      "public_fork",
+                      "project_archived"
+                    ]
+                  }
+                },
+                "required": [
+                  "at",
+                  "result"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "webhookUrl",
+          "repositories",
+          "needsNewSecret",
+          "secretSetBy",
+          "secretSetAt",
+          "lastDelivery",
+          "version",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:githubConnectionSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubDeliveryResult": {
+        "type": "string",
+        "enum": [
+          "ping",
+          "updated",
+          "no_card",
+          "repository_not_listed",
+          "public_fork",
+          "project_archived"
+        ],
+        "x-zod-source": "packages/contracts/src/index.ts:githubDeliveryResultSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubIntegration": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "webhookUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "repositories": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "needsNewSecret": {
+                    "type": "boolean"
+                  },
+                  "secretSetBy": {
+                    "type": "object",
+                    "properties": {
+                      "displayName": {
+                        "type": "string"
+                      },
+                      "managesProject": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "displayName",
+                      "managesProject"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "secretSetAt": {
+                    "type": "string"
+                  },
+                  "lastDelivery": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string"
+                          },
+                          "result": {
+                            "type": "string",
+                            "enum": [
+                              "ping",
+                              "updated",
+                              "no_card",
+                              "repository_not_listed",
+                              "public_fork",
+                              "project_archived"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "result"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "webhookUrl",
+                  "repositories",
+                  "needsNewSecret",
+                  "secretSetBy",
+                  "secretSetAt",
+                  "lastDelivery",
+                  "version",
+                  "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "connection"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:githubIntegrationSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubIntegrationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "connection": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "webhookUrl": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "repositories": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "needsNewSecret": {
+                        "type": "boolean"
+                      },
+                      "secretSetBy": {
+                        "type": "object",
+                        "properties": {
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "managesProject": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "displayName",
+                          "managesProject"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "secretSetAt": {
+                        "type": "string"
+                      },
+                      "lastDelivery": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "at": {
+                                "type": "string"
+                              },
+                              "result": {
+                                "type": "string",
+                                "enum": [
+                                  "ping",
+                                  "updated",
+                                  "no_card",
+                                  "repository_not_listed",
+                                  "public_fork",
+                                  "project_archived"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "at",
+                              "result"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "webhookUrl",
+                      "repositories",
+                      "needsNewSecret",
+                      "secretSetBy",
+                      "secretSetAt",
+                      "lastDelivery",
+                      "version",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "available",
+              "connection"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:githubIntegrationResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubRepository": {
+        "type": "string",
+        "maxLength": 201,
+        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,98}[A-Za-z0-9_])?\\/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$",
+        "x-zod-source": "packages/contracts/src/index.ts:githubRepositorySchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubSecretResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "webhookUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "repositories": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "needsNewSecret": {
+                    "type": "boolean"
+                  },
+                  "secretSetBy": {
+                    "type": "object",
+                    "properties": {
+                      "displayName": {
+                        "type": "string"
+                      },
+                      "managesProject": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "displayName",
+                      "managesProject"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "secretSetAt": {
+                    "type": "string"
+                  },
+                  "lastDelivery": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string"
+                          },
+                          "result": {
+                            "type": "string",
+                            "enum": [
+                              "ping",
+                              "updated",
+                              "no_card",
+                              "repository_not_listed",
+                              "public_fork",
+                              "project_archived"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "result"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "webhookUrl",
+                  "repositories",
+                  "needsNewSecret",
+                  "secretSetBy",
+                  "secretSetAt",
+                  "lastDelivery",
+                  "version",
+                  "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              "secret": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "connection",
+              "secret"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:githubSecretResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubWebhookInput": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "pull_request": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": {}
+          },
+          "repository": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": {}
+          }
+        },
+        "additionalProperties": {},
+        "x-zod-source": "apps/api/src/services/github-webhook.ts:readPullRequestEvent",
+        "description": "GitHub defines this body. Only the fields of a pull_request event that Flowboard shows are read; a ping body is not read.",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "GithubWebhookResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "pong",
+                  "processed",
+                  "duplicate",
+                  "ignored"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:githubWebhookResponseSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "GoogleCallbackQuery": {
@@ -28331,6 +29560,17 @@
         "x-zod-source": "packages/contracts/src/index.ts:projectRoleSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "PullRequestState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "draft",
+          "merged",
+          "closed"
+        ],
+        "x-zod-source": "packages/contracts/src/index.ts:pullRequestStateSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "QuotaExceededDetails": {
         "type": "object",
         "properties": {
@@ -28661,6 +29901,22 @@
           "viewer"
         ],
         "x-zod-source": "packages/contracts/src/index.ts:roleSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "RotateGithubSecretInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:rotateGithubSecretInputSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "SaveNameInput": {
@@ -29376,6 +30632,8 @@
           "FINAL_COLUMN_CANNOT_BE_DELETED",
           "FORBIDDEN",
           "FORMULA_REJECTED",
+          "GITHUB_ALREADY_CONNECTED",
+          "GITHUB_NOT_AVAILABLE",
           "GOOGLE_RECOVERY_REQUIRED",
           "GOOGLE_SUBJECT_INVALID",
           "HTTPS_REQUIRED",
@@ -30977,6 +32235,14 @@
     },
     "FORMULA_REJECTED": {
       "status": 422,
+      "hasDetails": false
+    },
+    "GITHUB_ALREADY_CONNECTED": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "GITHUB_NOT_AVAILABLE": {
+      "status": 409,
       "hasDetails": false
     },
     "GOOGLE_RECOVERY_REQUIRED": {

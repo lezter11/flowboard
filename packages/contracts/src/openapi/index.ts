@@ -11,7 +11,7 @@ export interface OpenApiRouteDefinition {
 }
 /** Rich build-time operation bindings extend the original consumer metadata interface. */
 export interface OpenApiOperationDefinition extends OpenApiRouteDefinition {
-  auth: 'public' | 'optional-session' | 'session' | 'session-or-token' | 'admin-secret' | 'local-test' | 'oauth-mcp';
+  auth: 'public' | 'optional-session' | 'session' | 'session-or-token' | 'admin-secret' | 'local-test' | 'oauth-mcp' | 'github-signature';
   patScope?: 'projects:read' | 'boards:read' | 'cards:read' | 'cards:create';
   requestSchema?: string;
   querySchema?: string;
@@ -133,6 +133,14 @@ for(const prefix of ['/imports/{importId}','/card-imports/{importId}']) {
   add('DELETE',prefix,'manager','Cancel pre-commit import and remove temporary content','ImportCancelResponse',{source:source('imports')});
   add('GET',`${prefix}/report`,'manager','Download safe UTF-8 CSV outcome report, not JSON',undefined,{contentType:'text/csv',source:source('imports')});
 }
+add('GET','/projects/{projectId}/github','manager','Read the GitHub connection of a project; available is false until the server is ready for it','GithubIntegrationResponse',{source:source('github'),description:'Owner/Project Manager only. Never returns the webhook secret. Member/Viewer403, outsider/removed404. Before migration 0033 the answer is available:false, not an error.'});
+add('POST','/projects/{projectId}/github','manager','Connect one project to GitHub; the webhook secret is returned once','GithubSecretResponse',{status:201,requestSchema:'ConnectGithubInput',source:source('github'),description:'One active connection per project. A repeat is refused with409 GITHUB_ALREADY_CONNECTED, so no idempotency receipt is kept and the secret is never stored in one. An empty repository list accepts any repository that signs with the secret.'});
+add('POST','/projects/{projectId}/github/{connectionId}/secret','manager','Replace the webhook secret; the old one stops working at once and the new one is returned once','GithubSecretResponse',{requestSchema:'RotateGithubSecretInput',source:source('github'),description:'expectedVersion makes a repeated or stale request409 STALE_VERSION instead of replacing the secret twice.'});
+add('DELETE','/projects/{projectId}/github/{connectionId}','manager','Disconnect GitHub; repeating it is safe and pull requests already on cards stay','SuccessResponse',{source:source('github'),description:'Also allowed while the project is archived.'});
+add('GET','/cards/{cardId}/pull-requests','viewer','List pull requests linked to a readable card, newest first, at most 50','CardPullRequestsResponse',{source:source('github'),description:'Same project membership and board grant as the card. An empty list before migration 0033.'});
+add('POST','/webhooks/github/{connectionId}','authenticated','Receive signed GitHub ping and pull_request deliveries','GithubWebhookResponse',{auth:'github-signature',requestSchema:'GithubWebhookInput',maxRequestBytes:1048576,source:source('github'),
+  description:'Called by GitHub, never by a browser. The only authority is X-Hub-Signature-256: HMAC-SHA256 of the exact body bytes with the secret of this one project. An unknown address, a wrong secret and a changed body get the same401. Cookies are ignored; bearer credentials are refused.',
+  responses:{200:{schema:'GithubWebhookResponse',description:'Verified and handled: pong, processed, duplicate or ignored'},202:{schema:'GithubWebhookResponse',description:'An event or action Flowboard does not use; nothing was read or stored'}}});
 add('POST','/tokens','authenticated','Mint own hashed project-limited capability token; session required; raw token returned once','CreatedTokenResponse',{requestSchema:'CreateTokenInput',status:201,source:source('tokens')});
 add('GET','/tokens','authenticated','List own token summaries, never raw bearer secrets','TokenListResponse',{source:source('tokens')});
 add('DELETE','/tokens/{tokenId}','authenticated','Revoke own token; cannot administer credentials using a PAT','SuccessResponse',{source:source('tokens')});

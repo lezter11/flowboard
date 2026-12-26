@@ -14,6 +14,11 @@ const named = (v: unknown): string => { const n = str(v); return n ? ` “${n.le
 const roleLabel = (v: unknown): string | null => { const r = str(v); return r ? (ROLE_META as Record<string, { label: string }>)[r]?.label.toLowerCase() ?? r.replace(/_/g, ' ') : null; };
 const asRole = (v: unknown): string => { const r = roleLabel(v); return r ? ` as ${/^[aeiou]/.test(r) ? 'an' : 'a'} ${r}` : ''; };
 
+const pullRequest = (v: unknown): string => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? `pull request #${v}` : 'a pull request');
+
+/** Pull request events come from GitHub. The stored person only connected the project, so naming them would be wrong. */
+export const activityActor = (action: string, name: string): string => (action.startsWith('pull_request_') ? 'GitHub' : name);
+
 /** Turns an activity record (action code + safe changes) into a sentence in the prototype's wording. */
 export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: 'this card' | 'a card' = 'this card'): ActivityView {
   const raw = (item.safeChanges ?? {}) as Record<string, unknown>;
@@ -72,6 +77,15 @@ export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChange
     case 'member_removed': return { icon: 'users', category: 'People', text: `removed a member${roleLabel(c.role) ? ` (${roleLabel(c.role)})` : ''}` };
     case 'member_reinstated': return { icon: 'user-plus', category: 'People', text: `reinstated a member${roleLabel(c.role) ? ` (${roleLabel(c.role)})` : ''}` };
     case 'member_left': return { icon: 'users', category: 'People', text: 'left the project' };
+    // GitHub (the person connects the project; GitHub itself reports pull requests, see activityActor)
+    case 'github_connected': return { icon: 'link', category: 'Project', text: 'connected this project to GitHub' };
+    case 'github_secret_replaced': return { icon: 'link', category: 'Project', text: 'made a new secret for GitHub' };
+    case 'github_disconnected': return { icon: 'link', category: 'Project', text: 'disconnected this project from GitHub' };
+    case 'pull_request_opened': return { icon: 'link', category: 'GitHub', text: `opened ${pullRequest(c.number)} for ${subject}` };
+    case 'pull_request_linked': return { icon: 'link', category: 'GitHub', text: `linked ${pullRequest(c.number)} to ${subject}` };
+    case 'pull_request_merged': return { icon: 'check', category: 'GitHub', text: `merged ${pullRequest(c.number)} for ${subject}` };
+    case 'pull_request_closed': return { icon: 'x-circle', category: 'GitHub', text: `closed ${pullRequest(c.number)} for ${subject} without merging` };
+    case 'pull_request_reopened': return { icon: 'restore', category: 'GitHub', text: `reopened ${pullRequest(c.number)} for ${subject}` };
     // Unknown future actions: readable text, never a crash.
     default: return { icon: 'activity', category: 'Other', text: item.action.replace(/[_-]+/g, ' ').trim() || 'made a change' };
   }

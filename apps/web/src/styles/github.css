@@ -1,0 +1,28 @@
+/* Pull requests on a card, and the GitHub part of project settings. */
+.pull-state { flex: none; margin-left: auto; padding: 2px 8px; border-radius: 99px; background: var(--surface-3); color: var(--ink-soft); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.pull-state + .document-link-external { margin-left: 0; }
+.pull-state[data-state="open"], .pull-icon[data-state="open"] { background: color-mix(in srgb, var(--dot-completed) 16%, var(--surface)); }
+.pull-state[data-state="merged"], .pull-icon[data-state="merged"] { background: var(--accent-soft); color: var(--accent); }
+.pull-state[data-state="closed"], .pull-icon[data-state="closed"] { background: var(--danger-soft); color: var(--danger); }
+.pull-icon[data-state="draft"] { background: var(--surface-3); color: var(--muted); }
+.pull-icon[data-state="open"] { color: var(--dot-completed); }
+.card-pulls .document-link { text-decoration: none; }
+.card-pulls .document-link:hover strong { text-decoration: underline; }
+
+.github-panel { display: grid; gap: 12px; min-width: 0; scroll-margin-top: 80px; }
+.github-panel p, .github-panel li, .github-panel dd { line-height: 1.55; overflow-wrap: anywhere; }
+.github-panel .settings-section-sub, .github-panel .field-help { font-size: 12.5px; }
+.github-copy { display: flex; flex-wrap: wrap; gap: 8px; }
+.github-copy .control { flex: 1 1 220px; min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+.github-secret { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--accent-line); border-radius: var(--radius-md); background: var(--accent-soft); }
+.github-secret p { margin: 0; color: var(--ink-soft); font-size: 13px; }
+.github-panel summary { padding: 4px 0; font-size: 13px; font-weight: 600; cursor: pointer; }
+.github-steps { display: grid; gap: 6px; margin: 6px 0 10px; padding-left: 22px; color: var(--ink-soft); font-size: 13px; }
+.github-steps strong { color: var(--ink); font-weight: 620; }
+.github-facts { display: grid; gap: 8px; margin: 0; font-size: 13px; }
+.github-facts > div { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 3fr); gap: 12px; }
+.github-facts dt { color: var(--muted); }
+.github-facts dd { margin: 0; }
+.github-facts small { color: var(--muted); font-size: 12px; }
+@media (max-width: 480px) { .github-facts > div { grid-template-columns: 1fr; gap: 2px; } }
+@media (pointer: coarse) { .github-panel :is(.btn, .control, summary) { min-height: 44px; } }

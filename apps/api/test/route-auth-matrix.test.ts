@@ -36,6 +36,8 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
   ]):[
     ...(op.auth==='session'||op.auth==='session-or-token'?[{name:'anonymous',expected:401,headers:{}},{name:'expired_session',expected:401,headers:{Cookie:cookie('expired')}}]:[]),
     ...(op.path==='/session/logout'&&op.auth==='optional-session'?[{name:'anonymous_optional_logout',expected:204,headers:{}},{name:'expired_session_optional_logout',expected:204,headers:{Cookie:cookie('expired')}}]:[]),
+    // Only GitHub's signature has authority here. Being signed in as the Owner adds nothing.
+    ...(op.auth==='github-signature'?[{name:'anonymous_wrong_signature',expected:401,headers:{}},{name:'owner_cookie_wrong_signature',expected:401,headers:{Cookie:cookie('owner')}}]:[]),
     ...(op.auth==='admin-secret'?[{name:'anonymous_admin',expected:403,headers:{}},{name:'expired_session_admin',expected:403,headers:{Cookie:cookie('expired')}}]:[]),
     {name:'valid_pat_with_owner_cookie',expected:patAllowed.has(key(op))?(op.method==='POST'?201:200):403,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.pat.token}},
     {name:'expired_pat_with_owner_cookie',expected:401,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.expiredPat.token}},
@@ -112,6 +114,8 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
     'GET /api/v1/boards/{boardId}/cards':{foreign:404,grantless:404},
     'GET /api/v1/boards/{boardId}/access':{foreign:404,grantless:404},
     'GET /api/v1/cards/{cardId}':{foreign:404,grantless:404},
+    'GET /api/v1/projects/{projectId}/github':{foreign:404,grantless:403},
+    'GET /api/v1/cards/{cardId}/pull-requests':{foreign:404,grantless:404},
     'GET /api/v1/cards/{cardId}/comments':{foreign:404,grantless:404},
     'GET /api/v1/cards/{cardId}/activity':{foreign:404,grantless:404},
     'GET /api/v1/cards/{cardId}/images':{foreign:404,grantless:404},
