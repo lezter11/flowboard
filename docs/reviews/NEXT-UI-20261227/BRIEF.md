@@ -2,6 +2,14 @@
 
 Read AGENTS.md, RULES.md, DESIGN.md and BACKEND_REVIEW_GATE.md first. Plain, short, friendly English in the app. Light and dark, phone (320, 390, 421 px) and desktop, keyboard and screen reader, Reduced Motion. Never change the sign-in screen design, logo or palette. No new npm dependencies.
 
+## The owner's design rule (applies to both phases)
+"The navigation should be user friendly but with our current UI UX and should be feature full and intuitive and helpful."
+- Keep Flowboard's current look: the existing colour tokens, pastel palette, type, spacing, radii, frosted floating surfaces, icons and components. Extend them; do not restyle the app or introduce a second visual language.
+- Nothing that works today may get harder to reach. Every destination and action has a visible, labelled way in (no hover-only or unlabelled controls).
+- Intuitive: the current project and board are obvious at a glance; long lists stay usable (search or "All projects", scroll inside the sidebar, never push Manage and the account menu off screen).
+- Helpful: short empty-state hints with the next action, tooltips on icon-only buttons, counts where they help, and keyboard shortcuts shown where they exist.
+- Before finishing, screenshot your own work (1440, 1024, 390 px, light and dark) through scripts/e2e/server.mjs, LOOK at the images, and fix anything cramped, clipped or inconsistent. List the screenshot paths in your report.
+
 ## Phase "nav": navigation
 The owner said: clicking the project opens a popup to choose, "which is not user friendly", and the three dots on a board "hide a lot of features" and are barely visible.
 1. The sidebar shows, near the top: a **Projects** section listing the projects directly (no popup needed; group "Yours" and "Shared with you"; show up to 6, then "All projects"), with a + for New project; then a **Boards** section listing every board of the selected project (with Overview and a + for New board where the role allows). One click switches project or board. Keep My tasks, Inbox, Activity, Search, New card, Manage. The collapsed icon rail and the phone drawer must work too.
