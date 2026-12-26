@@ -9,6 +9,7 @@ import { Writable } from 'node:stream';
 import pg from 'pg';
 import { runMigrations } from '../apps/api/src/adapters/migrations.ts';
 
+process.noDeprecation = true; // The pg driver's advice to developers would only confuse the person running this.
 const ROLES = { uat: 'flowboard_uat_runtime', production: 'flowboard_prod_runtime' };
 const target = process.argv[2];
 if (!Object.hasOwn(ROLES, target ?? '')) { console.error('Say which database: node scripts/upgrade-database.mjs uat'); process.exit(2); }
