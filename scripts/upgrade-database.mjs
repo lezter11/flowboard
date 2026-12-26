@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// Guided database upgrade for one environment. Run it yourself: node scripts/upgrade-database.mjs uat
+// It asks for the migration connection string without showing it, never stores or prints it, checks that it is the
+// environment you named, lists what is missing, and changes nothing until you type yes.
+import { readFile, readdir } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import pg from 'pg';
+import { runMigrations } from '../apps/api/src/adapters/migrations.ts';
+
+const ROLES = { uat: 'flowboard_uat_runtime', production: 'flowboard_prod_runtime' };
+const target = process.argv[2];
+if (!Object.hasOwn(ROLES, target ?? '')) { console.error('Say which database: node scripts/upgrade-database.mjs uat'); process.exit(2); }
+const role = ROLES[target];
+const other = Object.values(ROLES).find((name) => name !== role);
+
+let hidden = false;
+const output = new Writable({ write(chunk, _encoding, done) { if (!hidden) process.stdout.write(chunk); done(); } });
+const lines = createInterface({ input: process.stdin, output, terminal: Boolean(process.stdin.isTTY) });
+const queue = []; const waiting = [];
+lines.on('line', (line) => (waiting.length ? waiting.shift()(line) : queue.push(line)));
+lines.on('close', () => { while (waiting.length) waiting.shift()(''); });
+const ask = async (question, secret = false) => {
+  process.stdout.write(question); hidden = secret;
+  const answer = await new Promise((resolve) => (queue.length ? resolve(queue.shift()) : waiting.push(resolve)));
+  hidden = false; if (secret) process.stdout.write('\n');
+  return answer.trim();
+};
+const stop = (message) => { console.error(`\nStopped: ${message}\nNothing was changed.`); process.exit(1); };
+
+const text = await ask(`Paste the ${target.toUpperCase()} migration connection string (it stays hidden), then press Enter: `, true);
+let url;
+try { url = new URL(text); } catch { stop('that is not a complete connection string. If the password has special characters, copy it again from Supabase.'); }
+if (!['postgres:', 'postgresql:'].includes(url.protocol)) stop('it should start with postgresql://');
+if (url.port === '6543') stop('this is the transaction pooler. In Supabase choose "Session pooler" or "Direct connection" (port 5432).');
+if (text.includes('YOUR-PASSWORD')) stop('replace [YOUR-PASSWORD] with the database password first.');
+const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+url.search = '';
+// Encrypted, but Supabase signs with its own certificate authority, so the certificate is not checked against the system list.
+const pool = new pg.Pool({ connectionString: url.href, max: 2, connectionTimeoutMillis: 15_000, ...(local ? {} : { ssl: { rejectUnauthorized: false } }) });
+pool.on('error', () => {});
+const rows = async (sql, values) => (await pool.query(sql, values)).rows;
+let changed = false;
+try {
+  const roles = (await rows('SELECT rolname FROM pg_roles WHERE rolname = ANY($1)', [[role, other]])).map((row) => row.rolname);
+  if (!roles.includes(role) || roles.includes(other)) stop(`this is not the ${target} database (its app login ${role} was not found here).`);
+  const [{ current_user: me }] = await rows('SELECT current_user');
+  if (me === role) stop('this is the app login. Use the login that owns the tables.');
+  const [{ owner }] = await rows(`SELECT pg_get_userbyid(relowner) AS owner FROM pg_class WHERE oid = 'cards'::regclass`);
+  const [{ member }] = await rows(`SELECT pg_has_role(current_user, $1, 'USAGE') AS member`, [owner]);
+  if (!member) stop(`the tables belong to "${owner}", and this login cannot change them.`);
+  const done = new Set((await rows('SELECT version FROM schema_migrations')).map((row) => row.version));
+  const missing = (await readdir(new URL('../database/migrations/', import.meta.url))).filter((name) => /^\d{4}_.*\.sql$/.test(name) && !done.has(name.slice(0, 4))).sort();
+  // Look tables up by their id: a name check would also be tried on system tables.
+  const TABLES = `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'`;
+  const unusable = async () => (await rows(`SELECT c.relname AS name ${TABLES} AND c.relname <> 'schema_migrations'
+    AND NOT (has_table_privilege($1, c.oid, 'SELECT') AND has_table_privilege($1, c.oid, 'INSERT') AND has_table_privilege($1, c.oid, 'UPDATE') AND has_table_privilege($1, c.oid, 'DELETE')) ORDER BY 1`, [role])).map((row) => row.name);
+  const listed = async () => (await rows(`SELECT c.relname AS name ${TABLES}`)).map((row) => row.name);
+  const before = new Set(await listed());
+  console.log(`\nConnected to ${target.toUpperCase()} as ${me}.`);
+  console.log(missing.length ? `Upgrades to run:\n${missing.map((name) => `  ${name}`).join('\n')}` : 'No upgrades are missing. Only the permissions will be checked.');
+  if ((await ask(`\nType yes to continue: `)).toLowerCase() !== 'yes') stop('you did not type yes.');
+  if (missing.length) {
+    const result = await runMigrations(pool); changed = result.applied.length > 0;
+    for (const item of result.applied) console.log(`Done: ${item.name}`);
+  }
+  // New tables, and any left without permissions by an interrupted run.
+  const needs = new Set([...(await listed()).filter((name) => !before.has(name)), ...await unusable()]);
+  for (const name of needs) {
+    const id = pg.escapeIdentifier(name);
+    // The same rights the app login already has on its other tables, and nothing for Supabase's public web logins.
+    await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${id} TO ${pg.escapeIdentifier(role)}`);
+    for (const { rolname } of await rows(`SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')`)) await pool.query(`REVOKE ALL ON TABLE public.${id} FROM ${pg.escapeIdentifier(rolname)}`);
+  }
+  if (needs.size) console.log(`Permissions set on: ${[...needs].join(', ')}`);
+  const blocked = await unusable();
+  const open = (await rows(`SELECT DISTINCT c.relname AS name ${TABLES} AND NOT c.relrowsecurity AND EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname IN ('anon', 'authenticated') AND has_table_privilege(r.oid, c.oid, 'SELECT')) ORDER BY 1`)).map((row) => row.name);
+  console.log(blocked.length ? `CHECK: the app cannot use ${blocked.join(', ')}` : 'OK: the app can use every table.');
+  console.log(open.length ? `CHECK: ${open.length} tables may be readable through Supabase's public web API: ${open.join(', ')}` : 'OK: no table is open to Supabase\'s public web API.');
+  console.log('\nFinished. You can close this window. Tell Claude what the CHECK or OK lines say; they contain no secrets.');
+} catch (error) {
+  // Driver messages can include the address or login, so show only the kind of problem.
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'UNKNOWN';
+  const hint = { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found. On a home network, use "Session pooler" instead of "Direct connection".', EHOSTUNREACH: 'use "Session pooler" instead of "Direct connection".', ENETUNREACH: 'use "Session pooler" instead of "Direct connection".' }[code];
+  console.error(`\nIt did not finish (${code})${hint ? `: ${hint}` : '.'}\n${changed ? 'The upgrade itself was saved; only the permission step is left. Run this command again.' : 'A failed upgrade is undone by the database, so it is safe to run this command again.'}`);
+  process.exitCode = 1;
+} finally { lines.close(); await pool.end().catch(() => {}); }

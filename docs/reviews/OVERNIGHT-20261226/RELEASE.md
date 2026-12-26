@@ -28,7 +28,7 @@ API 1,995 local tests on the merged batches, then CI on the final commit; web 44
 Signed-in use on hosted UAT, real phones, Safari, Firefox, screen readers, a real Figma file.
 
 ## Not in this release
-GitHub pull request sync is on `feat-github` work, unfinished, and needs migration 0033.
+GitHub pull request sync came in the second UAT update below.
 
 ## Production order (needs the owner's explicit go)
 1. Owner tests UAT: real Google sign-in, Settings > Account shows it as confirmed, tick a checklist on a card with a due date, calendar, drag, a Figma link.
@@ -38,3 +38,16 @@ GitHub pull request sync is on `feat-github` work, unfinished, and needs migrati
 5. Roll back in reverse: Pages, then Worker. Rolling the Worker back reopens email-only matching.
 
 Low-severity items left from review 2: a reminder run that overlaps a due-date save can leave one outdated alert; undoing a move to Done does not bring the due alert back; migration 0030 has no `lock_timeout`.
+
+## Second UAT update, 26 December, 10:22
+
+Commit `9d8ad4e`, [CI passed](https://github.com/lezter11/flowboard/actions/runs/51896987266).
+
+| | Live on UAT | Previous (rollback) |
+|---|---|---|
+| Worker | `43a80703-93a9-4b76-9c09-b18917981c0d` | `7b6c3b60-b0d8-4b99-b974-ca407279052b` |
+| Pages | `0d8db19a-091c-4267-951a-05501a310583` | `0841286e-3c39-4333-8df2-064974a96b71` |
+
+Adds GitHub pull requests on cards ([guide](../../GITHUB_INTEGRATION.md)), reminder fixes and the Figma branch fix. [Independent review 3](independent-review-3-github.md) of `9c3cd21` found no blocker or high issue but failed the gate on data integrity and tests. Its findings were fixed or documented in `9d8ad4e`. **That commit still needs a fresh review before production.**
+
+GitHub stays "not ready" until the owner runs migration 0033 with `node scripts/upgrade-database.mjs uat`. The command hides the connection string, refuses the wrong environment, asks before changing anything, and sets permissions for the new tables. It was rehearsed on a local database only.
