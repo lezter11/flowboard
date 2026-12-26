@@ -24,10 +24,10 @@ function blocked() {
   return hasUnsaved() || !!document.querySelector('[data-tour-block],[aria-modal=true],dialog[open],[role=menu]:not([hidden]),[role=dialog]:not([hidden]),[role=alertdialog]:not([hidden]),[popover]:popover-open');
 }
 
-function visible(name?: string) {
+function visible(name?: string, exclude?: HTMLElement) {
   if (!name) return;
   return Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`)).find(node =>
-    !node.closest('[inert],[aria-hidden=true],:disabled') && node.checkVisibility({visibilityProperty:true, opacityProperty:name !== 'move'})
+    node !== exclude && !node.closest('[inert],[aria-hidden=true],:disabled') && node.checkVisibility({visibilityProperty:true, opacityProperty:name !== 'move'})
     && node.offsetWidth && node.offsetHeight);
 }
 
@@ -59,9 +59,11 @@ export function Guide({ actor }: { actor: string }) {
   const [paused, setPaused] = useState(false);
 
   function restoreFocus() {
+    const replay = replaying.current;
+    replaying.current = false;
     if (typing()) return;
     // Navigation can replace the rail, and a phone drawer becomes inert when closed.
-    const back = replaying.current
+    const back = replay
       ? visible('account') ?? menuRef.current
       : origin.current;
     if (back?.isConnected && !back.closest('[inert],[aria-hidden=true],:disabled') &&
@@ -69,7 +71,6 @@ export function Guide({ actor }: { actor: string }) {
       back.focus({preventScroll:true});
     }
     if (!back || document.activeElement !== back) document.getElementById('main')?.focus({preventScroll:true});
-    replaying.current = false;
   }
 
   const busy = useRef(false);
@@ -159,7 +160,9 @@ export function Guide({ actor }: { actor: string }) {
         const target = id === 'welcome'
           ? continuation(current?.target, !!projects.length, !!board, steps.find(step => step.target.startsWith('create-'))?.target)
           : current?.target;
-        if (!(id === 'board-management' && path === '/project') && waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
+        if (id === 'board-management' && path === '/project') {
+          if (!document.querySelector('#projectContent[data-tour-ready=true]')) return;
+        } else if (waitingForBoard(target, path, !!board, !!document.querySelector('[data-tour-edit]'))) return;
         const catalogue: readonly TourStep[] = tours[id];
         const start = catalogue.findIndex(step => step.target === target);
         const resolved = resolveSteps(catalogue.filter(step => setupTarget(id, step.target, !!board, !!projects.length)));
@@ -232,6 +235,8 @@ export function Guide({ actor }: { actor: string }) {
       target.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
     }
     let retired = false;
+    let retry: number | undefined;
+    let settled = false;
     function position() {
       if (!card || retired) return;
       if (blocked() || (current && typing())) {
@@ -249,9 +254,18 @@ export function Guide({ actor }: { actor: string }) {
       if (target && (!point || !rect || !target.isConnected || !rect.width || !rect.height ||
           rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth ||
           target.closest('[inert],[aria-hidden=true],:disabled') || !target.checkVisibility({visibilityProperty:true, opacityProperty:true}))) {
+        // Let the rail transition and React's inert update settle before dropping a step.
+        if (retry === undefined) {
+          card.style.visibility = 'hidden';
+          retry = window.setTimeout(() => {
+            settled = true;
+            position();
+          }, 350);
+          return;
+        }
+        if (!settled) return;
         retired = true;
-        // A breakpoint can replace a sidebar link with the phone menu.
-        const replacement = visible(current?.target) ?? visible(current?.fallback);
+        const replacement = visible(current?.target, target) ?? visible(current?.fallback, target);
         if (replacement && replacement !== target) {
           setPaused(true);
           return;
@@ -261,6 +275,10 @@ export function Guide({ actor }: { actor: string }) {
         else setSteps(remaining);
         return;
       }
+      clearTimeout(retry);
+      retry = undefined;
+      settled = false;
+      card.style.visibility = '';
       if (point) {
         card.style.left = point.left + 'px';
         card.style.top = point.top + 'px';
@@ -299,6 +317,7 @@ export function Guide({ actor }: { actor: string }) {
       document.removeEventListener('toggle', position, true);
       dialogs.disconnect();
       observer.disconnect();
+      clearTimeout(retry);
       clearInterval(timer);
       window.removeEventListener('scroll', position, true);
       window.removeEventListener('resize', position);

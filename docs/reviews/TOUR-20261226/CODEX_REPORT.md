@@ -186,3 +186,16 @@ Both locked browser attempts failed before the walkthrough. Watchpack hit EMFILE
 Root and web typechecks passed. Web 464/464, contracts 142/142 and PostgreSQL guides 2/2 passed. OpenAPI matched 127 operations and 270 schemas. All 33 embedded migrations matched. Previous round results in tests-11.md are historical.
 
 Production web build passed. Browser script syntax passed. The first locked run protected prior evidence and stopped. With fresh output the watcher reported EMFILE and /signin returned 404 until the startup deadline. With polling the browser process aborted at launch (SIGABRT). No browser scenario ran here. The phone Overview assertion was added after starting the diagnostic. The architect needs to run the final locked suite, including both title widths, setup, resize, search and Overview. No full API rerun, independent approval, hosted checks, commit, push or deployment.
+
+## Round 13 — findings-12.md and tests-12.md
+
+Round 12 recorded a browser failure with Inside a card at 1 of 4. That is consistent with losing Your boards. The log alone cannot establish the order of resize events.
+
+- The guide now hides during a failed measurement and retries after 350 ms. A valid measurement cancels the retry. This gives the phone menu time to replace the rail before the guide drops a genuinely missing step. The cost is a short delay when a control really disappears. Replacement lookup excludes the old node, including for New card. Effect cleanup cancels pending retries.
+- Board management on Overview waits for project content and a settled boards query before checking permissions. Otherwise a Manager can lose Make another board while the page loads.
+- Focus restoration clears replay state before protecting a typing user's focus. I found no dedicated browser regression for this early return. Add work now asks for a title and priority in the selected column.
+- Browser assertions now check Your boards at 320 px, the owner's absent welcome receipt after search Escape, Inside a card after blur, and New project clickability during Search at 390 and 1440 px. Existing checks cover the resize fallback, hidden trigger retirement and phone Overview.
+
+Fresh local checks passed. Root and web typechecks, web 464/464, contracts 142/142, local PostgreSQL guides 2/2, OpenAPI 127 operations and 270 schemas, 33 embedded migrations, production web build and browser script syntax.
+
+The locked diagnostic first protected existing evidence, then required explicit test mode. With fresh output, test mode and the synthetic UI database, Chrome aborted at launch with SIGABRT. Zero browser scenarios ran. Architect rerun required for resize, setup, search, Overview, focus and unchanged-work assertions. No full API suite or independent approval claimed.

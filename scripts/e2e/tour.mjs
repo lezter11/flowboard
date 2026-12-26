@@ -123,6 +123,7 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(page.locator('[data-guided][data-tour="navigation"]')).toBeVisible();
     await expect(guide).toContainText('Your boards');
     await page.setViewportSize({ width: 320, height: 640 });
+    await expect(guide).toContainText('Your boards');
     for (let i = 0; i < 7; i++) {
       await expect(guide).toBeInViewport({ ratio: 1 });
       await expect(guide).not.toContainText(/Add work|Move a card/);
@@ -199,9 +200,11 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(field).toHaveValue('zzz qqqABC');
     await expect(field).toBeFocused();
     await page.keyboard.press('Escape');
+    expect((await pool.query("SELECT 1 FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id])).rowCount).toBe(0);
     await field.fill('');
     await expect(page.locator('[data-tour="card"]:visible').first()).toBeVisible();
     await field.blur();
+    await expect(guide).toContainText('Inside a card');
     await exercise('card', page.getByRole('dialog', { name: /^Card details/ }));
     for (let i = 0; i < 7 && !(await guide.getByText('Move a card', { exact: true }).isVisible()); i++) {
       await press('Next');
@@ -261,7 +264,13 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(project).toBeVisible();
     await press('Next');
     await expect(guide).toContainText('Search everywhere');
-    await page.locator('[data-tour="create-project"]').click();
+    const create = page.locator('[data-tour="create-project"]:visible').first();
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(guide).toContainText('Search everywhere');
+      await create.click({ trial: true, timeout: 3000 });
+    }
+    await create.click();
     await dialog.getByLabel('Project name').fill('Guided project');
     await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
     await page.locator('[data-guided][data-tour="create-board"]').click();

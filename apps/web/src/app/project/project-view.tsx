@@ -79,7 +79,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const tone = projectTone(p.id);
 
   return (
-    <section id="projectContent" aria-labelledby="projectTitle">
+    <section id="projectContent" data-tour-ready={!boardsQuery.isPending} aria-labelledby="projectTitle">
       <div className="project-overview-heading">
         <div className="project-overview-identity">
           <div className={`project-root-node tone-${tone}`} role="img" aria-label="Project"><span aria-hidden="true">{projectMark(p.name)}</span></div>

@@ -53,7 +53,7 @@ export const tours = {
     {
       target: 'new-card',
       title: 'Add work',
-      body: 'Choose New card in the sidebar or Add card on a phone. Give the task a title and pick a column.',
+      body: 'Choose New card in the sidebar or Add card on a phone. Give the task a title and choose a priority.',
       editOnly: true,
     },
     {
