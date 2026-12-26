@@ -113,6 +113,7 @@ export function Guide({ actor }: { actor: string }) {
     const id = active ?? offer;
     if (!id || path === '/' || path === '/add-card') return;
     let navigating = false;
+    let empty = 0;
     function prepare() {
       if (!id || navigating || blocked() || document.querySelector('input:focus,textarea:focus,[contenteditable=true]:focus')) return;
       if (!active) {
@@ -139,6 +140,12 @@ export function Guide({ actor }: { actor: string }) {
       if (targets.length) {
         setResume(false);
         setSteps(targets);
+      } else if (replaying.current && !board && ++empty > 5) {
+        // Most release tours describe cards, so say why nothing opens instead of closing quietly.
+        toast('Create a board first to see this tour.');
+        setActive(null);
+        setIndex(-1);
+        restoreFocus();
       }
     }
     if (steps.length || (resume && path !== '/board')) return;
@@ -153,7 +160,7 @@ export function Guide({ actor }: { actor: string }) {
       clearInterval(check);
     }, 10000);
     return () => { clearInterval(check); clearTimeout(timeout); };
-  }, [resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router]);
+  }, [resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router, toast]);
 
   function finish(outcome: Outcome) {
     if (!active) return;

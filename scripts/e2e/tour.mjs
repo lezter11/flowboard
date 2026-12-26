@@ -95,7 +95,10 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(guide).toContainText('Your first project');
     await press('Skip tour');
     await expect(guide).toHaveCount(0);
-
+    // A release tour about cards has nothing to point at yet, so it must say so.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('take-tour', { detail: 'card-workflow' })));
+    await expect(page.getByText('Create a board first to see this tour.')).toBeVisible();
+    await expect(guide).toHaveCount(0);
   });
 
   await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
