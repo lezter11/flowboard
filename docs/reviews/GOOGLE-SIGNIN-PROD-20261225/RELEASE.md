@@ -2,6 +2,9 @@
 
 Status: **prepared, not deployed.** Production needs the owner's explicit go.
 
+
+> **Corrected 2026-12-26: use the production order in [the overnight release record](../OVERNIGHT-20261226/RELEASE.md), migrations, then Worker, then Pages.** The Pages-first order below is wrong for the combined release. Production Pages at `d618eff` already uses the private service binding, so it does not have to go first.
+
 ## What ships
 
 Two owner-requested changes sit on top of the merge and have **not** been on UAT yet:

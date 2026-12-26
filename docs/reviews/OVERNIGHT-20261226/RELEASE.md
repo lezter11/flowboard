@@ -22,10 +22,19 @@ Commit `d520df3`, [CI passed every step](https://github.com/lezter11/flowboard/a
 - Due alerts: 8:00 in the workspace timezone, the day before and on the day. Moving the date or finishing the card settles them.
 
 ## Evidence
-API 1,995 local tests on the merged batches, then CI on the final commit; web 443; contracts 142; browser and hosted-connection suites. [Independent review](independent-review-1.md) of `a691c13`: five findings, one high (a checklist tick could later clear the due date). All five were fixed in `a2635de`, four with regression tests. **The fixes have not had a second independent review, so the backend gate is not yet passed for production.**
+API 1,995 local tests on the merged batches, then CI on the final commit; web 443; contracts 142; browser and hosted-connection suites. [Independent review](independent-review-1.md) of `a691c13`: five findings, one high (a checklist tick could later clear the due date). All five were fixed in `a2635de`, four with regression tests. A [second independent review](independent-review-2.md) of `d520df3` passes the code at 8.76, above every category minimum, with no blockers.
 
 ## Not verified
 Signed-in use on hosted UAT, real phones, Safari, Firefox, screen readers, a real Figma file.
 
 ## Not in this release
 GitHub pull request sync is on `feat-github` work, unfinished, and needs migration 0033.
+
+## Production order (needs the owner's explicit go)
+1. Owner tests UAT: real Google sign-in, Settings > Account shows it as confirmed, tick a checklist on a card with a due date, calendar, drag, a Figma link.
+2. Back up production Supabase and prove the backup can be read. Confirm the duplicate-address query returns 0.
+3. Run migrations `0030` and `0031`; expect exactly those two new rows. The old Worker keeps working on the new schema.
+4. Deploy the Worker, then Pages straight after.
+5. Roll back in reverse: Pages, then Worker. Rolling the Worker back reopens email-only matching.
+
+Low-severity items left from review 2: a reminder run that overlaps a due-date save can leave one outdated alert; undoing a move to Done does not bring the due alert back; migration 0030 has no `lock_timeout`.
