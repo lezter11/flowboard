@@ -1,5 +1,5 @@
 import { GUIDE_IDS } from '@flowboard/contracts';
-import { hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '../src/lib/guide-state.ts';
+import { continuation, guideHidden, preparationState, waitingForBoard, hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '../src/lib/guide-state.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -83,7 +83,7 @@ test('retiring a shared phone control preserves subsequent instructions and term
   assert.equal(guideAction(2, next.length), 'Finish');
   assert.deepEqual(retireStep([menu], 0), { remaining: [], outcome: 'skipped' });
   assert.deepEqual(retireStep(['setup', menu], 1), { remaining: ['setup'], outcome: 'skipped' });
-  assert.deepEqual(tours.welcome.filter(step => setupTarget(step.target,false,false)).map(step => step.target),
+  assert.deepEqual(tours.welcome.filter(step => setupTarget('welcome', step.target,false,false)).map(step => step.target),
     ['create-project','search','inbox']);
 });
 
@@ -113,4 +113,44 @@ test('preparation timeout leaves focus alone after the person moves outside the 
   assert.equal(calls, 0);
   restoreGuideFocus(panel, button, restore);
   assert.equal(calls, 1);
+});
+
+test('closing a surface preserves the instruction until setup advances', () => {
+  assert.equal(continuation(undefined, true, true), undefined);
+  assert.equal(continuation('create-project', false, false), 'create-project');
+  assert.equal(continuation('create-project', true, false), 'create-board');
+  assert.equal(continuation('create-board', true, false), 'create-board');
+  assert.equal(continuation('create-board', true, true), 'boards');
+  for (const target of ['boards', 'card', 'filter', 'search']) {
+    assert.equal(continuation(target, true, true), target);
+  }
+});
+
+test('release management keeps New board after setup', () => {
+  const step = tours['board-management'].find(item => item.target === 'create-board');
+  assert.ok(step);
+  assert.equal(setupTarget('board-management', step.target, true, true), true);
+  assert.equal(setupTarget('welcome', step.target, true, true), false);
+});
+
+test('paused setup survives extended navigation and board loading', () => {
+  const target = continuation('create-board', true, true);
+  for (let tick = 0; tick < 100; tick++) {
+    assert.equal(preparationState(true, false, tick), 'continue');
+    assert.equal(waitingForBoard(target, tick < 50 ? '/project' : '/board', true, false), true);
+  }
+  assert.equal(waitingForBoard(target, '/board', true, true), false);
+  assert.equal(preparationState(false, true, 100), 'continue');
+  assert.equal(preparationState(false, false, 34), 'expired');
+  assert.equal(preparationState(false, false, 0), 'search');
+});
+
+test('board instructions wait across detours and guides hide on entry routes', () => {
+  for (const target of ['boards','new-card','card','move','filter','layout','view']) {
+    assert.equal(waitingForBoard(target, '/settings', true, false), true);
+  }
+  assert.equal(waitingForBoard('inbox', '/settings', true, false), false);
+  assert.equal(guideHidden('/'), true);
+  assert.equal(guideHidden('/add-card'), true);
+  assert.equal(guideHidden('/board'), false);
 });

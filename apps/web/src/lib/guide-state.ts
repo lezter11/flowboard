@@ -56,7 +56,8 @@ export function retireStep<T>(steps: readonly T[], index: number) {
   return { remaining, outcome: index >= remaining.length ? 'skipped' as const : null };
 }
 
-export function setupTarget(target: string, board: boolean, project: boolean) {
+export function setupTarget(id: string, target: string, board: boolean, project: boolean) {
+  if (id !== 'welcome') return true;
   if (target === 'create-project') return !project;
   if (target === 'create-board') return project && !board;
   return board || target === 'search' || target === 'inbox' || (project && target === 'overview');
@@ -68,4 +69,25 @@ export function hasUsableBoard(loaded: boolean, boards: readonly { isArchived: b
 
 export function restoreGuideFocus(panel: Pick<Node, 'contains'> | null, focused: Element | null, restore: () => void) {
   if (panel?.contains(focused)) restore();
+}
+
+export function continuation(target: string | undefined, project: boolean, board: boolean) {
+  if (target === 'create-project' && project) return board ? 'boards' : 'create-board';
+  if (target === 'create-board' && board) return 'boards';
+  return target;
+}
+
+export function guideHidden(path: string) {
+  return path === '/' || path === '/add-card';
+}
+
+export function preparationState(paused: boolean, resume: boolean, attempts: number) {
+  if (paused || resume) return 'continue';
+  return attempts > 33 ? 'expired' : 'search';
+}
+
+export function waitingForBoard(target: string | undefined, path: string, board: boolean, ready: boolean) {
+  if (!board || !target) return false;
+  if (path === '/board') return !ready;
+  return ['boards', 'new-card', 'card', 'move', 'filter', 'layout', 'view'].includes(target);
 }

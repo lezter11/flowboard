@@ -10,7 +10,9 @@ export const guideRoutes = new Hono();
 
 // Probe on every request so a running Worker sees the upgrade immediately.
 async function available(pool: ReturnType<typeof getPool>): Promise<boolean> {
-  return (await pool.query("SELECT to_regclass('user_guides') IS NOT NULL AS ready")).rows[0].ready;
+  return (await pool.query(`SELECT COALESCE(
+    has_table_privilege(to_regclass('user_guides'), 'SELECT') AND
+    has_table_privilege(to_regclass('user_guides'), 'INSERT'), false) AS ready`)).rows[0].ready;
 }
 
 guideRoutes.get('/', authMiddleware, async (c) => {
