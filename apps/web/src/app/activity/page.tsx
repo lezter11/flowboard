@@ -7,7 +7,7 @@ import {api} from '@/lib/api';
 import {useSession} from '@/lib/session';
 import {useCursorFeed} from '@/lib/cursor-feed';
 import {auditServerFilters,EMPTY_AUDIT_FILTERS,type AuditFilters} from '@/lib/audit-filters';
-import {describeActivity} from '@/lib/activity';
+import {activityActor,describeActivity} from '@/lib/activity';
 import {ActivityDetails} from '@/components/board/activity-details';
 import {formatPersonName} from '@/lib/person-name';
 import {relativeTime} from '@/lib/dates';
@@ -35,7 +35,7 @@ function ActivityScreen(){
   const feed=useCursorFeed<ActivityItem>(key,(cursor,signal)=>{if(mode==='workspace')return api.listWorkspaceActivity(workspace!.id,{...filters,cursor,signal});const {projectId:_scope,...scoped}=filters;return api.listProjectActivity(project!.id,50,cursor,signal,scoped);},enabled);
   usePollKeys([key],enabled);
   const items=feed.items.map((item)=>({item,view:describeActivity(item,'a card')}));
-  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${formatPersonName(item.actor)} ${view.text} ${view.category}`.toLowerCase().includes(needle));
+  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item.action,formatPersonName(item.actor))} ${view.text} ${view.category}`.toLowerCase().includes(needle));
   const actors=[...new Map(items.map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
   const actions=[...new Set(items.map(({item})=>item.action))];
   const reset=()=>{setDraft(EMPTY_AUDIT_FILTERS);setApplied(EMPTY_AUDIT_FILTERS);setQ('');setFilterError('');};
@@ -61,7 +61,7 @@ function ActivityScreen(){
         <label className="activity-search" htmlFor="activitySearch"><Icon name="search" /><span className="sr-only">Search the activity shown</span><input id="activitySearch" type="search" placeholder="Search the activity shown" value={q} onChange={(e)=>setQ(e.target.value)} /></label>
         <div className="activity-results"><span>{visible.length} {visible.length===1?'change':'changes'} shown{feed.hasNextPage?' · more below':''}</span><span>Newest first</span></div>
         {feed.isPending&&<p role="status">Loading activity…</p>}{feed.isSuccess&&!visible.length&&<div className="activity-empty"><strong>No matching activity</strong><span>{feed.hasNextPage?'Load more to look further back.':'Try other filters or another search.'}</span></div>}
-        {visible.map(({item,view})=><article key={item.id} className="activity-event"><span className="event-icon" aria-hidden="true"><Icon name={view.icon} /></span><div className="event-body"><p className="event-title"><strong>{formatPersonName(item.actor,'Former member')}</strong> {view.text}</p><ActivityDetails item={item} />{item.boardId&&item.cardId&&<Link className="event-card" href={`/board?id=${encodeURIComponent(item.boardId)}&card=${encodeURIComponent(item.cardId)}`}>{item.cardKey??'Card'} {item.cardTitle??''}</Link>}<div className="event-context"><span>{projects.find((p)=>p.id===item.projectId)?.name??'Project'}</span><span>{view.category}</span></div></div><time className="event-time" dateTime={item.createdAt}>{relativeTime(item.createdAt)}</time></article>)}
+        {visible.map(({item,view})=><article key={item.id} className="activity-event"><span className="event-icon" aria-hidden="true"><Icon name={view.icon} /></span><div className="event-body"><p className="event-title"><strong>{activityActor(item.action,formatPersonName(item.actor,'Former member'))}</strong> {view.text}</p><ActivityDetails item={item} />{item.boardId&&item.cardId&&<Link className="event-card" href={`/board?id=${encodeURIComponent(item.boardId)}&card=${encodeURIComponent(item.cardId)}`}>{item.cardKey??'Card'} {item.cardTitle??''}</Link>}<div className="event-context"><span>{projects.find((p)=>p.id===item.projectId)?.name??'Project'}</span><span>{view.category}</span></div></div><time className="event-time" dateTime={item.createdAt}>{relativeTime(item.createdAt)}</time></article>)}
         <FeedControls name="activity" queryKey={key} feed={feed} loaded={feed.items.length} />
       </>}
     </section>

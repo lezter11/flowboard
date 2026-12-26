@@ -39,6 +39,7 @@
 @import "../styles/board-toolbar.css";
 @import "../styles/calendar.css";
 @import "../styles/checklist.css";
+@import "../styles/github.css";
 
 @tailwind components;
 @tailwind utilities;

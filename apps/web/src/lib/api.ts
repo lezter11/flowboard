@@ -63,6 +63,10 @@ import {
   type FinalizedImageListResponse,
   type ImageGalleryResponse,
   type ActivityFeedQuery,
+  type CardPullRequest,
+  type ConnectGithubInput,
+  type GithubIntegration,
+  type GithubSecretResponse,
 } from '@flowboard/contracts';
 
 import { isNetworkFailure, NETWORK_MESSAGE } from './error-codes.ts';
@@ -533,6 +537,21 @@ export const api = {
   async listWorkspaceActivity(workspaceId:string,options:Partial<ActivityFeedQuery>&{signal?:AbortSignal}={}):Promise<ActivityListResponse>{
     const query=new URLSearchParams({limit:String(options.limit??50)});for(const field of ['projectId','cardId','actorId','action','fromDate','toDate','cursor']as const)if(options[field])query.set(field,options[field]!);
     return request(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/activity?${query}`,{signal:options.signal});
+  },
+  async getGithub(projectId: string): Promise<GithubIntegration> {
+    return (await request<{ data: GithubIntegration }>(`/api/v1/projects/${encodeURIComponent(projectId)}/github`, { cache: 'no-store' })).data;
+  },
+  async connectGithub(projectId: string, input: ConnectGithubInput): Promise<GithubSecretResponse['data']> {
+    return (await request<GithubSecretResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/github`, { method: 'POST', body: JSON.stringify(input) })).data;
+  },
+  async newGithubSecret(projectId: string, connectionId: string, expectedVersion: number): Promise<GithubSecretResponse['data']> {
+    return (await request<GithubSecretResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/github/${encodeURIComponent(connectionId)}/secret`, { method: 'POST', body: JSON.stringify({ expectedVersion }) })).data;
+  },
+  async disconnectGithub(projectId: string, connectionId: string): Promise<void> {
+    await request(`/api/v1/projects/${encodeURIComponent(projectId)}/github/${encodeURIComponent(connectionId)}`, { method: 'DELETE' });
+  },
+  async listCardPullRequests(cardId: string, signal?: AbortSignal): Promise<CardPullRequest[]> {
+    return (await request<{ data: CardPullRequest[] }>(`/api/v1/cards/${encodeURIComponent(cardId)}/pull-requests`, signal ? { signal } : {})).data;
   },
   async listCardActivity(cardId: string, limit = 50, cursor?: string, signal?: AbortSignal): Promise<ActivityListResponse> {
     const query = new URLSearchParams({ limit: String(limit) });
