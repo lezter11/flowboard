@@ -2,6 +2,8 @@
 
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
+The Projects heading keeps All projects and the hidden count beside the plus button. Project rows stick at the top of the scrolling list. The drawer allows two lines for names, and icon mode disambiguates matching initials. Board creation names the destination project. Personal pins sit above Projects. Choose the pin beside a board or use Board options to pin or unpin it.
+
 ## Sidebar, board toolbar and glass — 26 December 2026
 
 This section replaces older notes on the navigation rail, the board toolbar and the header account menu. The look follows the owner's reference (Quire, Voxwell): calm, dense, solid.

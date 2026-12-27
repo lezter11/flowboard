@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Only guide receipts may change while someone reads the walkthrough.
 async function workSnapshot(pool) {
   const result = {};
-  for (const table of ['projects', 'boards', 'columns', 'cards', 'comments', 'activity_log', 'project_memberships', 'board_grants']) {
+  for (const table of ['projects', 'boards', 'columns', 'cards', 'comments', 'activity_log', 'project_memberships', 'board_grants', 'pinned_boards']) {
     result[table] = (await pool.query(`SELECT * FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
   }
   return result;
@@ -110,6 +110,7 @@ export async function tourFlow({ browser, api, expect, observations }) {
 
   await visit('viewer', '/board?id=' + board.id, 390, 'completed', async (page, guide, press) => {
     await expect(guide).toContainText('Your boards');
+    await expect(guide).toContainText('Board options');
     await page.locator('[data-guided]').click();
     const drawer = page.getByRole('dialog', { name: 'Main navigation' });
     await expect(drawer).toBeVisible();
@@ -319,6 +320,7 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
     await page.locator('[data-guided][data-tour="create-board"]').click();
     await expect(guide).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { name: 'New board in Guided project', exact: true })).toBeVisible();
     await dialog.getByLabel('Board name').fill('Guided board');
     await dialog.getByRole('button', { name: 'Create board', exact: true }).click();
     await expect(page.locator('#boardTitle')).toHaveText('Guided board');

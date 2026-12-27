@@ -7,7 +7,7 @@ import { isTypeahead, typeaheadIndex } from '@/lib/select-menu-state';
 import { glideTo, usePopover } from './use-popover';
 
 export type MenuItem =
-  | { kind: 'button'; label: string; icon: string; onSelect: () => void; disabled?: boolean; hint?: string; /** Keep the menu open while the action runs (Sign out). */ stay?: boolean }
+  | { kind: 'button'; label: string; icon: string; iconNode?: ReactNode; onSelect: () => void; disabled?: boolean; hint?: string; /** Keep the menu open while the action runs (Sign out). */ stay?: boolean }
   | { kind: 'link'; label: string; icon: string; href: string }
   | { kind: 'separator' };
 
@@ -82,7 +82,7 @@ export function MenuButton({ tour, tooltip, label, menuLabel = label, items, cla
             ) : (
               <button key={item.label} {...row} data-label={item.label} type="button" aria-disabled={item.disabled || undefined}
                 onClick={() => { if (item.disabled) return; if (!item.stay) close(true); item.onSelect(); }}>
-                <Icon name={item.icon} /><span>{item.label}</span>{item.hint && <small>{item.hint}</small>}
+                {item.iconNode ?? <Icon name={item.icon} />}<span>{item.label}</span>{item.hint && <small>{item.hint}</small>}
               </button>
             ))}
             {extra}

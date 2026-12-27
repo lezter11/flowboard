@@ -37,6 +37,9 @@ import { addTarget, addableBoards, boardTone, cardBoardMap, mergeColumns, planMo
 import { createDragStore, dropIndex } from '@/lib/drag-store';
 import { useStableCallback, useStableList, useStableMap } from '@/lib/stable';
 import { useSession } from '@/lib/session';
+import { usePinnedBoards } from '@/lib/pinned-boards';
+import { pinActionState } from '@/lib/sidebar-items';
+import { PinIcon } from '@/components/shell/pin-icon';
 import { Icon } from '@/components/ui/icon';
 import { formatPersonName } from '@/lib/person-name';
 import { NewBoardDialog } from '@/components/ui/new-board-dialog';
@@ -119,6 +122,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [quickAddError, setQuickAddError] = useState('');
   const actorId=state.status==='ready'?state.session.actor.id:'';
+  const pinned = usePinnedBoards(actorId);
   const boardIdentity=JSON.stringify(boardIds);
   const viewsKey = savedBoardViewsKey(actorId, boardIds);
   const quickSession=useMemo(()=>quickAddSessions.forBoards(actorId,boardIds),[actorId,boardIdentity]);
@@ -473,6 +477,13 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const primarySnap = first.snap;
   // An archived project freezes every board in it, exactly like an archived board.
   const board = projectArchived ? { ...primarySnap.board, isArchived: true } : primarySnap.board;
+  const boardPinned = pinned.isPinned(board.id);
+  const pinState = pinActionState({
+    available: pinned.available,
+    pinned: boardPinned,
+    count: pinned.pins.length,
+    isArchived: board.isArchived,
+  });
   const allCards = columns.flatMap((c) => c.cards);
   const total = merged ? infos.reduce((n, i) => n + i.snap.totals.activeCardCount, 0) : primarySnap.totals.activeCardCount;
   const notDone = allCards.filter((c) => cardIndex.get(c.id)?.column.category !== 'done');
@@ -547,7 +558,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   return (
     <>
       {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
-      <NewBoardDialog readOnly={projectArchived} projectId={board.projectId} role={role} open={newBoardOpen} onClose={() => setNewBoardOpen(false)} />
+      <NewBoardDialog readOnly={projectArchived} projectId={board.projectId} projectName={project?.name} role={role} open={newBoardOpen} onClose={() => setNewBoardOpen(false)} />
       {can(role, 'invite') && !board.isArchived && <InviteDialog projectId={board.projectId} projectName={project?.name ?? 'this project'} actorRole={role} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <ColumnsDialog readOnly={board.isArchived} boardId={board.id} open={columnsOpen} onClose={() => setColumnsOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <BoardLifecycleDialog board={primarySnap.board} open={lifecycleOpen} projectArchived={projectArchived} onClose={() => setLifecycleOpen(false)} onChanged={() => { refresh(board.id); void queryClient.invalidateQueries({ queryKey: ['boards', board.projectId] }); }} />}
@@ -587,6 +598,18 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
               label="Board options" tooltip="Board options"
               triggerRef={shell.fullscreenRef}
               items={[
+                ...(!merged && actorId && pinned.ready ? [{
+                  kind: 'button' as const,
+                  label: pinState.label,
+                  icon: 'board',
+                  iconNode: <PinIcon filled={boardPinned} />,
+                  disabled: pinState.disabled || pinned.busy,
+                  ...(pinState.hint ? { hint: pinState.hint } : {}),
+                  onSelect: () => {
+                    if (boardPinned) pinned.unpin(board.id, board.name);
+                    else pinned.pin({ boardId: board.id, boardName: board.name });
+                  },
+                }] : []),
                 ...(can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'New board', icon: 'plus', onSelect: () => setNewBoardOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'Edit columns', icon: 'columns', onSelect: () => setColumnsOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') ? [{ kind: 'button' as const, label: primarySnap.board.isArchived ? 'Reopen board' : 'Archive board', icon: 'archive', disabled: projectArchived, hint: projectArchived ? 'Reopen the project first.' : undefined, onSelect: () => setLifecycleOpen(true) }] : []),

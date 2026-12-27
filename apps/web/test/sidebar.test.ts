@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forgetProject, readRememberedProject, REMEMBERED_PROJECT_KEY, rememberProject, sidebarProject } from '../src/lib/remembered-project.ts';
-import { projectDestination, projectExpanded, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP, lastBoardKey, readLastBoard } from '../src/lib/sidebar-items.ts';
+import { allProjectsLabel, visiblePins, isBoardPinned, newBoardDialogTitle, pinActionState, projectDestination, projectExpanded, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP, lastBoardKey, readLastBoard } from '../src/lib/sidebar-items.ts';
 import { isSingleKey, singleKeysOn } from '../src/lib/shortcut-rules.ts';
 
 const memory = () => { const map = new Map<string, string>(); return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); }, removeItem: (k: string) => { map.delete(k); } }; };
@@ -124,4 +124,38 @@ test('project links use device history for this person and project only, even wh
   assert.equal(readLastBoard('ben', 'p', last, store), 'server');
   assert.equal(readLastBoard('ann', 'q', last, store), null);
   assert.equal(readLastBoard('ann', 'p', last, { getItem() { throw Error('blocked'); } }), 'server');
+});
+
+test('new board dialog heading and All projects label reflect current project and hidden count', () => {
+  assert.equal(newBoardDialogTitle('Alpha'), 'New board in Alpha');
+  assert.equal(newBoardDialogTitle('  Alpha  '), 'New board in Alpha');
+  assert.equal(newBoardDialogTitle(''), 'New board');
+  assert.equal(newBoardDialogTitle(null), 'New board');
+  assert.equal(allProjectsLabel(0), 'All projects');
+  assert.equal(allProjectsLabel(3), 'All projects, 3 more');
+});
+
+test('pin controls explain rollout, limit, archive and unpin states', () => {
+  const sample = (n: number) => ({ boardId: `b${n}`, projectId: 'p', boardName: `Board ${n}`, projectName: 'Alpha', pinnedAt: '2026-12-27T00:00:00.000Z' });
+  assert.deepEqual(pinActionState({ available: false, pinned: false, count: 0 }), { visible: true, disabled: true, label: 'Pin board', hint: 'Coming soon' });
+  assert.deepEqual(pinActionState({ available: true, pinned: false, count: 0 }), { visible: true, disabled: false, label: 'Pin board' });
+  assert.deepEqual(pinActionState({ available: true, pinned: false, count: 0, isArchived: true }), { visible: true, disabled: true, label: 'Pin board', hint: 'Archived' });
+  assert.deepEqual(pinActionState({ available: true, pinned: false, count: 5 }), { visible: true, disabled: true, label: 'Pin board', hint: 'Limit of 5 reached' });
+  assert.deepEqual(pinActionState({ available: true, pinned: true, count: 5, isArchived: true }), { visible: true, disabled: false, label: 'Unpin board' });
+
+  const list = [sample(1), sample(2), sample(3), sample(4)];
+  assert.equal(isBoardPinned(list, 'b2'), true);
+  assert.equal(isBoardPinned(list, 'b5'), false);
+});
+
+
+test('fresh project and board denials hide cached pin names, even before the next pin poll', () => {
+  const pin = { boardId: 'b', projectId: 'p', boardName: 'Private board', projectName: 'Private project', pinnedAt: '2026-12-27T00:00:00.000Z' };
+  const access = [project('p', 'viewer')];
+  assert.deepEqual(visiblePins([pin], [], null, []), []);
+  assert.deepEqual(visiblePins([pin], [project('p', 'owner', true)], null, []), []);
+  assert.deepEqual(visiblePins([pin], access, 'p', []), []);
+  assert.deepEqual(visiblePins([pin], access, 'p', [{ id: 'b', isArchived: true }]), []);
+  assert.deepEqual(visiblePins([pin], access, 'p', [{ id: 'b', isArchived: false }]), [pin]);
+  assert.deepEqual(visiblePins([pin], access, 'another-project', []), [pin]);
 });

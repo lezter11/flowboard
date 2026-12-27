@@ -11,9 +11,9 @@ export type TourStep = {
 const boards = {
   target: 'boards',
   title: 'Your boards',
-  body: 'Choose a board under your project in the sidebar. Each board groups related work into columns.',
+  body: 'Choose a board under your project. In Board options, choose Pin board to keep it above Projects.',
   fallback: 'navigation',
-  fallbackBody: 'Open the menu (the three lines) and choose a board under your project to see its cards.',
+  fallbackBody: 'Open the menu and choose a board under your project. Use Board options to pin it above Projects.',
 };
 const search = {
   target: 'search',
@@ -113,7 +113,7 @@ export const tours = {
     {
       target: 'overview',
       title: 'See all your boards',
-      body: 'Choose Overview to see the boards in this project. Each project can have up to ten active boards.',
+      body: 'Choose Overview for this project’s boards. Choose All projects beside Projects for the full list.',
       fallback: 'navigation',
       fallbackBody: 'Open the menu and choose Overview to see the boards in this project.',
     },
@@ -123,7 +123,7 @@ export const tours = {
       title: 'Make another board',
       fallback: 'navigation',
       fallbackBody: 'Open the menu and choose New board to give your project another set of columns.',
-      body: 'Choose New board to give a separate part of your project its own columns and cards.',
+      body: 'Choose New board. Check the project name in the heading before you create the board.',
       manageOnly: true,
     },
   ],

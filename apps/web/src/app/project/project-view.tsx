@@ -175,7 +175,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       </section>
 
       {lifecycleBoard && can(role, 'manageBoard') && <BoardLifecycleDialog key={lifecycleBoard.id} board={allBoards.find((board) => board.id === lifecycleBoard.id) ?? lifecycleBoard} open projectArchived={p.isArchived} onClose={() => setLifecycleBoard(null)} onChanged={() => { void queryClient.invalidateQueries({ queryKey: ['boards', projectId] }); void queryClient.invalidateQueries({ queryKey: ['board', lifecycleBoard.id] }); }} />}
-      <NewBoardDialog readOnly={p.isArchived} projectId={projectId} role={role} open={creating} onClose={() => setCreating(false)} />
+      <NewBoardDialog readOnly={p.isArchived} projectId={projectId} projectName={p.name} role={role} open={creating} onClose={() => setCreating(false)} />
     </section>
   );
 }

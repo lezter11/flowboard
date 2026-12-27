@@ -99,6 +99,8 @@ test('Walkthrough owner-only sample removal', async t => {
       VALUES ($1,$2,$3,'row-1',$4,'hash',NOW())`,[sample.workspaceId,sample.id,boardId,'sample_'+suffix]);
     await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES ($1,$2,$3,$4,$5)`,
       [boardId,sample.id,sample.workspaceId,users[2]!.id,owner]);
+    await pool.query(`INSERT INTO pinned_boards(user_id,board_id,project_id,workspace_id) VALUES ($1,$2,$3,$4),($5,$2,$3,$4)`,
+      [owner,boardId,sample.id,sample.workspaceId,users[2]!.id]);
     await pool.query(`INSERT INTO github_pull_requests(id,workspace_id,project_id,repository_id,repository,number,url,title,state,github_updated_at)
       VALUES ($1,$2,$3,1,'acme/website',1,'https://github.com/acme/website/pull/1','Practice','open',NOW())`,['pr_'+suffix,sample.workspaceId,sample.id]);
     await pool.query(`INSERT INTO card_pull_requests(card_id,pull_request_id,project_id,workspace_id) VALUES ($1,$2,$3,$4)`,

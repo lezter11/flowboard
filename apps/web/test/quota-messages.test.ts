@@ -84,5 +84,7 @@ test('friendly sentences for the new server refusals', () => {
   assert.match(friendlyMessage(f(409, 'INVITATION_EXPIRED'))!, /new one/);
   assert.match(friendlyMessage(f(429, 'RATE_LIMITED', { retryAfterSeconds: 30 }))!, /in 30 seconds/);
   assert.match(friendlyMessage(f(409, 'QUOTA_EXCEEDED', { scope: 'members', limit: 50, remedy: 'remove_member' }), { role: 'member' })!, /Ask the project Owner/);
+  assert.match(friendlyMessage(f(409, 'QUOTA_EXCEEDED', { scope: 'pinned_boards', limit: 5, current: 5, remedy: 'unpin_board' }))!, /up to 5 boards/);
+  assert.match(friendlyMessage(f(409, 'PINNED_BOARDS_UNAVAILABLE'))!, /small update before boards can be pinned/);
   assert.equal(friendlyMessage(f(500, 'SOMETHING_NEW')), null);
 });

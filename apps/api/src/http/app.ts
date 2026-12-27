@@ -24,6 +24,7 @@ import { cloudflareRateLimiter } from '../adapters/rate-limit-cloudflare.ts';
 import { postgresWindowCounter } from '../adapters/rate-limit-postgres.ts';
 import { getPool } from '../adapters/postgres.ts';
 import { guideRoutes } from './routes/guides.ts';
+import { pinnedBoardsRoutes } from './routes/pinned-boards.ts';
 import { sessionRoutes } from './routes/session.ts';
 import { googleAuthRoutes } from './routes/google-auth.ts';
 import { workspacesRoutes } from './routes/workspaces.ts';
@@ -270,6 +271,7 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
 
   // Mount API v1 routes
   app.route('/api/v1/me/guides', guideRoutes);
+  app.route('/api/v1/me/pinned-boards', pinnedBoardsRoutes);
   app.route('/api/v1/session', sessionRoutes);
   app.route('/api/v1/auth', googleAuthRoutes);
   app.route('', workspacesRoutes);

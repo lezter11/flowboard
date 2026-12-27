@@ -2,6 +2,8 @@
 
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
+Personal pins use the signed-in actor, active grants, composite board ancestry and per-user serialization. Migration 0037 revokes public web grants at creation. Authorization, concurrent quota enforcement, sample deletion and browser navigation have test coverage in source. Service-backed validation and acceptance remain pending.
+
 November 15 security repair covers coherent card reads (01, 03, 05, 07) and private Worker ingress through the Pages service binding (34). Release evidence tracks local verification and hosted rollout separately. See [security repair status](reviews/QUICK-SECURITY-AUDIT-20261115/FIXES.md).
 
 Card drawer, November 14. Local PostgreSQL and Chrome checks covered stale card versions (06), client refresh after photo finalization (21), and retrying an unconfirmed comment with its original request key (25, 26). Hosted verification is pending. [Drawer results](reviews/CARD-DRAWER-SAVE-20261114/SUMMARY.md).

@@ -37,6 +37,8 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await expect(projects.locator('.rail-projects > ul > li')).toHaveCount(6);
+    await expect(projects.getByRole('link', { name: 'All projects, 3 more', exact: true })).toHaveAttribute('href', '/projects');
+    await expect(projects.locator('.rail-all-more')).toHaveText('+3');
     await expect(projects.getByRole('region', { name: 'Shared with you' }).getByRole('link', { name: 'Alpha 7' })).toBeVisible();
     await expect(projects.getByRole('region', { name: 'Yours' }).getByRole('link', { name: fixture.project.name })).toHaveAttribute('aria-current', 'true');
     const before = page.url();
@@ -103,6 +105,12 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       await board('Extra board 19').scrollIntoViewIfNeeded();
       await expect(board('Extra board 19')).toBeInViewport();
       assert.ok(await lists.evaluate(el => el.scrollTop > 0));
+      // Sticky project name row and heading All projects link stay reachable while scrolling boards.
+      const stickyBox = await projects.locator('.project-row').first().boundingBox();
+      const listsBox = await lists.boundingBox();
+      assert.ok(stickyBox && listsBox && Math.abs(stickyBox.y - listsBox.y) <= 2, 'project row stays sticky at ' + width);
+      await expect(projects.getByRole('link', { name: 'All projects' })).toBeInViewport();
+      await expect(projects.getByRole('link', { name: 'New project' })).toBeInViewport();
       await expect(rail.getByRole('button', { name: 'Manage', exact: true })).toBeInViewport();
       await expect(rail.locator('.rail-user')).toBeInViewport();
       await lists.evaluate(el => el.scrollTop = 0);
@@ -118,10 +126,14 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
         await expect(board(fixture.board.name)).toBeVisible();
         await expect(rail.getByRole('link', { name: 'Trash', exact: true })).toBeVisible();
         await expect(projects.getByRole('link', { name: 'New project' })).toBeVisible();
+        const avatarMarks = await projects.locator('.rail-projects .workspace-avatar').allInnerTexts();
+        assert.equal(avatarMarks.length, 6);
+        assert.equal(new Set(avatarMarks).size, 6, 'project marks must be distinct in mini mode: ' + avatarMarks.join(','));
+        assert.ok(avatarMarks.includes('A0') && avatarMarks.includes('A1') && avatarMarks.includes('A7'), 'expected A0, A1, A7 in ' + avatarMarks.join(','));
         assert.ok(await lists.evaluate(el => el.scrollWidth <= el.clientWidth));
         if (output) await page.screenshot({ path: output + '/mini.png' });
         await projects.getByRole('link', { name: 'All projects' }).press('ArrowDown');
-        await expect(board('People')).toBeFocused();
+        await expect(projects.getByRole('link', { name: 'New project' })).toBeFocused();
         await lists.evaluate(el => el.scrollTop = 0);
         await collapse.click();
       }
@@ -136,6 +148,55 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await expect(board(fixture.board.name)).toHaveAttribute('aria-current', 'page');
+
+  // New board dialog heading names the project.
+  await rail.getByRole('button', { name: 'New board', exact: true }).click();
+  const newBoardDialog = page.getByRole('dialog', { name: 'New board in ' + fixture.project.name, exact: true });
+  await expect(newBoardDialog.getByRole('heading', { name: `New board in ${fixture.project.name}`, exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(newBoardDialog).toHaveCount(0);
+
+  // An older schema must leave the rest of navigation usable.
+  const pinList = '**/api/v1/me/pinned-boards';
+  await page.route(pinList, route => route.fulfill({ json: { data: { available: false, boards: [] } } }));
+  await page.reload({ waitUntil: 'networkidle' });
+  const pinControl = projects.getByRole('button', { name: 'Pin ' + fixture.board.name, exact: true });
+  await expect(pinControl).toBeDisabled();
+  await expect(pinControl).toHaveAttribute('aria-description', 'Coming soon');
+  await options.click();
+  await expect(page.getByRole('menuitem', { name: /Pin board.*Coming soon/ })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await page.unroute(pinList);
+  await page.reload({ waitUntil: 'networkidle' });
+
+  // Pin from the sidebar board row, reload to verify sync, open in one click, then unpin from Board options.
+  const pinRowBtn = projects.getByRole('button', { name: `Pin ${fixture.board.name}`, exact: true });
+  await pinRowBtn.focus();
+  const pinSaved = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/me/pinned-boards/${fixture.board.id}`);
+  await pinRowBtn.click();
+  assert.equal((await pinSaved).status(), 200);
+  const pinnedSection = rail.getByRole('region', { name: 'Pinned', exact: true });
+  await expect(pinnedSection).toBeVisible();
+  const pinnedLink = pinnedSection.getByRole('link', { name: `${fixture.board.name} in ${fixture.project.name}`, exact: true });
+  await expect(pinnedLink).toBeVisible();
+  assert.ok(await rail.evaluate(() => {
+    const pin = document.querySelector('.rail-pinned');
+    const proj = document.querySelector('.rail-projects-shell');
+    return Boolean(pin && proj && (pin.compareDocumentPosition(proj) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), 'Pinned section must appear above Projects');
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(pinnedLink).toBeVisible();
+  await board(fixture.hiddenBoard.name).click();
+  await expect(title).toHaveText(fixture.hiddenBoard.name);
+  await expect(pinnedLink).toHaveAttribute('href', '/board?id=' + fixture.board.id + '&boards=' + fixture.board.id);
+  await pinnedLink.click();
+  await expect(title).toHaveText(fixture.board.name);
+  await options.click();
+  const unpinSaved = page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname === `/api/v1/me/pinned-boards/${fixture.board.id}`);
+  await page.getByRole('menuitem', { name: 'Unpin board', exact: true }).click();
+  assert.equal((await unpinSaved).status(), 204);
+  await expect(pinnedSection).toHaveCount(0);
+
   await board(fixture.hiddenBoard.name).click();
   await expect(title).toHaveText(fixture.hiddenBoard.name);
   await expect(board(fixture.hiddenBoard.name)).toHaveAttribute('aria-current', 'page');
@@ -211,6 +272,44 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Main navigation' })).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  // Pin and unpin must both work by touch, even when the desktop rail was collapsed.
+  await page.getByRole('button', { name: 'Show navigation', exact: true }).click();
+  const phonePin = projects.getByRole('button', { name: 'Pin ' + fixture.board.name, exact: true });
+  await expect(phonePin).toBeEnabled();
+  assert.ok(await phonePin.evaluate(el => el.offsetWidth >= 44 && el.offsetHeight >= 44 && Number(getComputedStyle(el).opacity) > 0));
+  await phonePin.click();
+  await expect(pinnedLink).toBeVisible();
+  await pinnedSection.getByRole('button', { name: 'Unpin ' + fixture.board.name + ' in ' + fixture.project.name, exact: true }).click();
+  await expect(pinnedSection).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Long project names may wrap to two lines inside the phone drawer without sideways overflow.
+  const longName = 'Quarterly Product Planning and Cross-Team Launch Coordination';
+  const longSession = '**/api/v1/session';
+  await page.route(longSession, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const target = body.data.accessibleProjects.find(p => p.id === fixture.project.id);
+    if (target) target.name = longName;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`${base}/inbox`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Show navigation', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Main navigation' })).toBeVisible();
+  const longText = rail.getByRole('link', { name: longName, exact: true }).locator('.nav-text');
+  const wrapMetrics = await longText.evaluate(el => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const lineHeight = parseFloat(style.lineHeight) || 17;
+    return { whiteSpace: style.whiteSpace, clamp: style.webkitLineClamp, height: rect.height, lineHeight };
+  });
+  assert.notEqual(wrapMetrics.whiteSpace, 'nowrap');
+  assert.equal(wrapMetrics.clamp, '2');
+  assert.ok(wrapMetrics.height > wrapMetrics.lineHeight * 1.2 && wrapMetrics.height <= wrapMetrics.lineHeight * 2 + 6, JSON.stringify(wrapMetrics));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.keyboard.press('Escape');
+  await page.unroute(longSession);
   await page.setViewportSize({ width: 1440, height: 1000 });
 }
 

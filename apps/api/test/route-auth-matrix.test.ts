@@ -101,6 +101,7 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
   // Existing real targets, with actor-owned foreign context and with project membership but no board grant.
   // These are selected meaningful privacy cases; unlisted resource/write workflows remain explicit gaps.
   const targetReads:Record<string,{foreign:number;grantless:number;empty?:boolean}>={
+    'GET /api/v1/me/pinned-boards':{foreign:200,grantless:200},
     'GET /api/v1/projects/{projectId}':{foreign:404,grantless:200},
     'GET /api/v1/projects/{projectId}/boards':{foreign:404,grantless:200,empty:true},
     'GET /api/v1/projects/{projectId}/people':{foreign:404,grantless:404},
@@ -136,6 +137,7 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
       assert.equal(response.status,expected,`${key(op)} ${actor} status mismatch`);assert.deepEqual(effects,[]);
       if(expected===200&&actor==='owner'){assert.ok(text.length>0);if(response.headers.get('content-type')?.includes('application/json'))assert.equal(!!body&&Object.hasOwn(body,'data'),true);}
       if(expected>=400){assert.equal(!!body&&Object.hasOwn(body,'data'),false);assert.equal(text.includes('PRIVATE_MATRIX'),false);}
+      if(op.path==='/me/pinned-boards')assert.deepEqual(body.data,{available:true,boards:[]});
       if(actor==='grantless'&&expectation.empty)assert.deepEqual(body.data,[]);
     });
   }

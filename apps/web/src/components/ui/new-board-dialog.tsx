@@ -14,6 +14,7 @@ import { useToast } from '@/components/ui/toasts';
 import { ErrorNote } from '@/components/ui/error-note';
 import { QuotaPanel } from '@/components/ui/quota-panel';
 import { quotaAdvice, type QuotaAdvice } from '@/lib/quota-messages';
+import { newBoardDialogTitle } from '@/lib/sidebar-items';
 import type { Role } from '@/lib/roles';
 
 const NAME_MAX = 100;
@@ -24,12 +25,13 @@ const DESCRIPTION_MAX = 2000;
  * One Idempotency-Key per attempt: a retry after a lost response replays the same board instead of making a second one;
  * editing the form starts a new attempt. On success the user lands on the new board.
  */
-export function NewBoardDialog({ projectId, role, open, onClose, readOnly = false }: { readOnly?: boolean; projectId: string; role: Role; open: boolean; onClose: () => void }) {
+export function NewBoardDialog({ projectId, projectName, role, open, onClose, readOnly = false }: { readOnly?: boolean; projectId: string; projectName?: string; role: Role; open: boolean; onClose: () => void }) {
   const canCreate = !readOnly && (role === 'owner' || role === 'manager');
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const {state}=useSession();const actorId=state.status==='ready'?state.session.actor.id:'';
+  const resolvedProjectName = projectName ?? (state.status === 'ready' ? state.session.accessibleProjects.find((p) => p.id === projectId)?.name : undefined);
   const scope=['create-board',actorId,projectId];
   const [name,setName]=useMemoryValue([...scope,'name'],'');const [description,setDescription]=useMemoryValue([...scope,'description'],'');
   const [template,setTemplate]=useMemoryValue<BoardTemplateId>([...scope,'template'],'standard');
@@ -74,7 +76,7 @@ export function NewBoardDialog({ projectId, role, open, onClose, readOnly = fals
   return (
     <DialogLayer open={open} onClose={onClose} labelledBy="newBoardTitle" className="wide">
       <div className="dialog-head">
-        <div className="dialog-head-copy"><h2 id="newBoardTitle">New board</h2><p>Boards keep their own columns, cards and access inside this project.</p></div>
+        <div className="dialog-head-copy"><h2 id="newBoardTitle">{newBoardDialogTitle(resolvedProjectName)}</h2><p>Boards keep their own columns, cards and access inside this project.</p></div>
         <button className="dialog-close" type="button" onClick={onClose} aria-label="Close new board dialog"><Icon name="x" /></button>
       </div>
       <form onSubmit={submit} noValidate>

@@ -2,6 +2,8 @@
 
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
+Sidebar review in progress. Migration 0037 adds personal pins. The API filters them by current board and project access. The rail, Board options and walkthrough use the new navigation. API tests (2,131) and browser tests passed locally; independent gate review remains pending.
+
 November 14. Card drawer repair passes locally. Comments, photos and status moves can finish after the drawer closes in the same tab. Untouched forms stay clean, genuine drafts survive reopening and the discussion/activity footers only show pagination controls when needed. Static web build, 357 web tests and eight Chrome cases passed. UAT deployment is pending. [Drawer results](docs/reviews/CARD-DRAWER-SAVE-20261114/SUMMARY.md).
 November 14. The owner confirmed the existing drawer fixes on UAT. Native document uploads are deferred, with source at `5c334f1b24682228d601ada2a005e9806ac665cf` on the [archive branch](https://github.com/lezter11/flowboard/tree/codex/deferred-document-uploads). The new Documents section stores Google Drive links separately from comments. Local Chrome saved, opened and removed a named Sheet link through Hono and disposable PostgreSQL. The required review and hosted rollout are tracked separately. [Acceptance criteria](docs/reviews/CARD-DRIVE-LINKS-20261114/CRITERIA.md), [browser evidence](docs/reviews/CARD-DRIVE-LINKS-20261114/BROWSER.json).
 

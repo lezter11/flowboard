@@ -1,5 +1,19 @@
 # API contract v0.3
 
+## Personal pinned boards
+
+A signed-in browser session can use `/api/v1/me/pinned-boards`. A pin belongs to the person who saved it. The workspace owner can pin any active board in an active project they own. Every other role, including a viewer, needs active project membership and a grant for that board.
+
+| Method and suffix | Result |
+|---|---|
+| GET | 200 with `data.available` and `data.boards`. Each entry contains board and project IDs and names plus `pinnedAt`. The query checks current access and omits archived boards and projects. |
+| PUT `/{boardId}` | 200 with the saved pin. Repeating the request preserves its timestamp. Missing and inaccessible boards give 404. Five accessible pins give 409 `QUOTA_EXCEEDED` with scope `pinned_boards` and remedy `unpin_board`. |
+| DELETE `/{boardId}` | 204 with an empty body. Removes only the caller’s pin, including after access ends. Missing pins give the same response. |
+
+A person has five stored slots across all projects. If a pin becomes inaccessible, it stays hidden and can return when access resumes. At capacity, saving another board replaces the oldest hidden pin. Concurrent changes by the same person take turns inside PostgreSQL transactions.
+
+Until migration 0037 and its runtime SELECT, INSERT and DELETE grants are available, GET returns `{"data":{"available":false,"boards":[]}}`. Authorized PUT and DELETE return 409 `PINNED_BOARDS_UNAVAILABLE`. Running instances check readiness on each request. The migration revokes public web access within its transaction. The upgrade script grants the dedicated runtime login access.
+
 ## Hosted MCP OAuth contract — 2026-11-04
 
 Hosted MCP uses `POST /api/v1/mcp` with a project-restricted OAuth access credential. It is separate from PAT authentication and never admits that credential as an ordinary external REST/session credential. The five existing tools reuse current live authority. `GET`/`DELETE` authenticate then return405; `OPTIONS` has strict public preflight. Public discovery paths are `/.well-known/oauth-protected-resource/api/v1/mcp`, its root alias, and `/.well-known/oauth-authorization-server`. Exact public origin and service-binding request URL are mandatory.

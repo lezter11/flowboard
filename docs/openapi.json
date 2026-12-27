@@ -7511,6 +7511,221 @@
         "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
       }
     },
+    "/api/v1/me/pinned-boards": {
+      "get": {
+        "operationId": "get_api_v1_me_pinned_boards",
+        "summary": "Read own pinned boards with current access re-checked on every read; empty and available:false before migration 0037",
+        "description": "Read own pinned boards with current access re-checked on every read; empty and available:false before migration 0037",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Read own pinned boards with current access re-checked on every read; empty and available:false before migration 0037",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinnedBoardsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/pinned-boards.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
+    "/api/v1/me/pinned-boards/{boardId}": {
+      "delete": {
+        "operationId": "delete_api_v1_me_pinned_boards_boardId",
+        "summary": "Unpin a board for the signed-in person; idempotent and non-disclosing",
+        "description": "Session-only. Removes only the caller’s own pin row without revealing whether a foreign board exists. Returns 409 PINNED_BOARDS_UNAVAILABLE before migration 0037.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "boardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unpin a board for the signed-in person; idempotent and non-disclosing",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/pinned-boards.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      },
+      "put": {
+        "operationId": "put_api_v1_me_pinned_boards_boardId",
+        "summary": "Pin an accessible active board for the signed-in person (up to 5 per user)",
+        "description": "Session-only. Checks current board access and project/board active state. Enforces the 5-board limit under a per-user lock with 409 QUOTA_EXCEEDED. Returns 409 PINNED_BOARDS_UNAVAILABLE before migration 0037.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "boardId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pin an accessible active board for the signed-in person (up to 5 per user)",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinBoardResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "viewer",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/pinned-boards.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/me/tasks": {
       "get": {
         "operationId": "get_api_v1_me_tasks",
@@ -27690,6 +27905,202 @@
         "x-zod-source": "packages/contracts/src/index.ts:personDisplaySchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "PinBoardResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "boardId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "boardName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "projectName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "pinnedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "boardId",
+              "projectId",
+              "boardName",
+              "projectName",
+              "pinnedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:pinBoardResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "PinnedBoard": {
+        "type": "object",
+        "properties": {
+          "boardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "boardName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "projectName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "pinnedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "projectId",
+          "boardName",
+          "projectName",
+          "pinnedAt"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:pinnedBoardSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "PinnedBoardsData": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "boards": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "boardName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "projectName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "pinnedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "boardId",
+                "projectId",
+                "boardName",
+                "projectName",
+                "pinnedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "available",
+          "boards"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:pinnedBoardsDataSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "PinnedBoardsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "boards": {
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "boardId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "boardName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "projectName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "pinnedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "boardId",
+                    "projectId",
+                    "boardName",
+                    "projectName",
+                    "pinnedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "available",
+              "boards"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:pinnedBoardsResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "PlacementInput": {
         "type": "object",
         "properties": {
@@ -30161,7 +30572,8 @@
               "members",
               "pending_invitations",
               "owned_projects_total",
-              "boards_per_project_total"
+              "boards_per_project_total",
+              "pinned_boards"
             ]
           },
           "limit": {
@@ -30181,6 +30593,7 @@
               "archive_board",
               "remove_member",
               "revoke_invitation",
+              "unpin_board",
               "none"
             ]
           }
@@ -30201,6 +30614,7 @@
           "archive_board",
           "remove_member",
           "revoke_invitation",
+          "unpin_board",
           "none"
         ],
         "x-zod-source": "packages/contracts/src/index.ts:quotaRemedySchema",
@@ -30214,7 +30628,8 @@
           "members",
           "pending_invitations",
           "owned_projects_total",
-          "boards_per_project_total"
+          "boards_per_project_total",
+          "pinned_boards"
         ],
         "x-zod-source": "packages/contracts/src/index.ts:quotaScopeSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
@@ -31271,6 +31686,7 @@
           "OAUTH_ERROR",
           "OLE_EMBEDDINGS_REJECTED",
           "PAYLOAD_TOO_LARGE",
+          "PINNED_BOARDS_UNAVAILABLE",
           "PREVIEW_EXPIRED",
           "PREVIEW_STALE",
           "QUOTA_EXCEEDED",
@@ -33046,6 +33462,10 @@
     "PAYLOAD_TOO_LARGE": {
       "status": 413,
       "hasDetails": true
+    },
+    "PINNED_BOARDS_UNAVAILABLE": {
+      "status": 409,
+      "hasDetails": false
     },
     "PREVIEW_EXPIRED": {
       "status": 410,

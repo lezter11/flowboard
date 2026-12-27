@@ -3,14 +3,14 @@ import { usePollKeys } from '@/components/polling';
 import { useProjectBoards } from '@/lib/portfolio';
 import { projectDestination, projectExpanded } from '@/lib/sidebar-items';
 import type { useRailGroups } from '@/lib/rail-state';
-import { useId, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { Icon } from '@/components/ui/icon';
-import { sidebarProjects } from '@/lib/project-switcher';
+import { projectMarks, sidebarProjects, type SidebarGroup } from '@/lib/project-switcher';
 
 type Props = {
   projects: SessionProjectSummary[];
+  groups?: SidebarGroup<SessionProjectSummary>[];
   current: SessionProjectSummary | null;
   onNavigate: () => void;
   compact: boolean;
@@ -19,7 +19,7 @@ type Props = {
   children: (project: SessionProjectSummary, boards: Board[]) => ReactNode;
 };
 
-function ProjectRow({ item, current, compact, groupsState, lastBoard, onNavigate, children }: Omit<Props, 'projects'> & { item: SessionProjectSummary }) {
+function ProjectRow({ item, mark, current, compact, groupsState, lastBoard, onNavigate, children }: Omit<Props, 'projects' | 'groups'> & { item: SessionProjectSummary; mark: string }) {
   const id = useId();
   const selected = current?.id === item.id;
   const key = 'project:' + item.id;
@@ -42,7 +42,7 @@ function ProjectRow({ item, current, compact, groupsState, lastBoard, onNavigate
           if (!compact) setGroup(key, false);
         }}
         data-tooltip={item.name} data-tip-side="right" data-tip-when="cut">
-        <span className="workspace-avatar" aria-hidden="true">{item.name.slice(0, 2).toUpperCase()}</span>
+        <span className={`workspace-avatar${mark.length > 2 ? ' is-wide' : ''}`} aria-hidden="true">{mark}</span>
         <span className="nav-text">{item.name}</span>
       </Link>
       {!compact && <button type="button" className="project-toggle" data-current-project={selected || undefined} aria-expanded={open} aria-controls={id}
@@ -58,11 +58,10 @@ function ProjectRow({ item, current, compact, groupsState, lastBoard, onNavigate
 }
 
 export function ProjectSwitcher(props: Props) {
-  const { projects, current, onNavigate } = props;
+  const { projects, current } = props;
   const id = useId();
-  const groups = sidebarProjects(projects, current?.id);
-  const onAll = usePathname() === '/projects';
-  const more = projects.length - groups.reduce((total, group) => total + group.rows.length, 0);
+  const groups = useMemo(() => props.groups ?? sidebarProjects(projects, current?.id), [props.groups, projects, current?.id]);
+  const marks = useMemo(() => projectMarks(projects), [projects]);
 
   return (
     <>
@@ -70,14 +69,11 @@ export function ProjectSwitcher(props: Props) {
         <section aria-labelledby={id + group.key} key={group.key} className="rail-projects">
           <h3 id={id + group.key} className="nav-label">{group.title}</h3>
           <ul>{group.rows.map(item => (
-            <ProjectRow key={item.id} item={item} {...props} />
+            <ProjectRow key={item.id} item={item} mark={marks.get(item.id) ?? item.name.slice(0, 2).toUpperCase()} {...props} />
           ))}</ul>
         </section>
       ))}
       {!groups.length && <p className="project-hint">Open All projects to find or create a project.</p>}
-      <Link className="nav-item" href="/projects" aria-current={onAll ? 'page' : undefined} onClick={onNavigate} data-tooltip="All projects" data-tip-side="right" data-tip-when="cut">
-        <Icon name="folder" /><span className="nav-text">All projects{more > 0 && <small className="nav-more"> · {more} more</small>}</span>
-      </Link>
     </>
   );
 }

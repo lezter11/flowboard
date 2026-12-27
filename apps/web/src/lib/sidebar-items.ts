@@ -1,4 +1,4 @@
-import type { Board, LastLocation, SessionProjectSummary } from '@flowboard/contracts';
+import { MAX_PINNED_BOARDS, type Board, type LastLocation, type PinnedBoard, type SessionProjectSummary } from '@flowboard/contracts';
 import { can, normalizeRole } from './roles.ts';
 
 export type ManageItem = 'people' | 'import' | 'settings' | 'trash';
@@ -72,4 +72,65 @@ export function readLastBoard(actorId: string, projectId: string, last?: LastLoc
     if (saved) return saved;
   } catch { /* Storage can be disabled. */ }
   return last?.projectId === projectId ? last.boardId : null;
+}
+
+export function newBoardDialogTitle(projectName?: string | null): string {
+  const name = projectName?.trim();
+  return name ? `New board in ${name}` : 'New board';
+}
+
+export function allProjectsLabel(more: number): string {
+  return more > 0 ? `All projects, ${more} more` : 'All projects';
+}
+
+/** A newer session or project list may withdraw access before the next pin refresh. */
+export function visiblePins(
+  pins: readonly PinnedBoard[],
+  projects: readonly Pick<SessionProjectSummary, 'id' | 'isArchived'>[],
+  loadedProjectId: string | null,
+  boards: readonly Pick<Board, 'id' | 'isArchived'>[],
+): PinnedBoard[] {
+  return pins.filter(pin =>
+    projects.some(project => project.id === pin.projectId && !project.isArchived)
+    && (pin.projectId !== loadedProjectId || boards.some(board => board.id === pin.boardId && !board.isArchived)),
+  );
+}
+
+export function isBoardPinned(pins: readonly Pick<PinnedBoard, 'boardId'>[], boardId: string): boolean {
+  return pins.some((pin) => pin.boardId === boardId);
+}
+
+export interface PinActionState {
+  visible: boolean;
+  disabled: boolean;
+  label: 'Pin board' | 'Unpin board';
+  hint?: string;
+}
+
+export function pinActionState(opts: {
+  available: boolean;
+  pinned: boolean;
+  count: number;
+  isArchived?: boolean;
+  limit?: number;
+}): PinActionState {
+  const limit = opts.limit ?? MAX_PINNED_BOARDS;
+  if (!opts.available) {
+    return {
+      visible: true,
+      disabled: true,
+      label: opts.pinned ? 'Unpin board' : 'Pin board',
+      hint: 'Coming soon',
+    };
+  }
+  if (opts.pinned) {
+    return { visible: true, disabled: false, label: 'Unpin board' };
+  }
+  if (opts.isArchived) {
+    return { visible: true, disabled: true, label: 'Pin board', hint: 'Archived' };
+  }
+  if (opts.count >= limit) {
+    return { visible: true, disabled: true, label: 'Pin board', hint: `Limit of ${limit} reached` };
+  }
+  return { visible: true, disabled: false, label: 'Pin board' };
 }

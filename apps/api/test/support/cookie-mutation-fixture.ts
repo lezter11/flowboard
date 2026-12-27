@@ -46,6 +46,7 @@ export async function cookieMutationFixture(t:TestContext,op:OpenApiOperationDef
   if(op.path==='/projects/{projectId}/reopen')await base.pool.query("UPDATE projects SET archived=TRUE WHERE id='prj'");
   if(op.path.includes('/invitations/{invitationId}'))await base.pool.query("UPDATE project_invitations SET email='cookie.pending.b@flowboard.example' WHERE id='inv'");
   if(op.path==='/boards/{boardId}/grants/{userId}'&&op.method==='DELETE')await base.pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)VALUES('brd','prj','ws',$1,$2)`,[base.actors.target!.user.id,actors.ownerB!.user.id]);
+  if(op.path==='/me/pinned-boards/{boardId}'&&op.method==='DELETE')await base.pool.query(`INSERT INTO pinned_boards(user_id,board_id,project_id,workspace_id)VALUES($1,'brd','prj','ws')`,[actors.ownerB!.user.id]);
   if(op.path==='/cards/{cardId}/move-undo'){
     const r=await call('ownerB','/cards/card/move','POST',{toColumnId:'col2',previousCardId:null,nextCardId:null,expectedVersion:1,expectedBoardVersion:1});assert.equal(r.status,200,'Undo requires a real committed prior move');await r.arrayBuffer();setupProof.push('Real mounted prior move200 creates undo activity/version state.');
   }

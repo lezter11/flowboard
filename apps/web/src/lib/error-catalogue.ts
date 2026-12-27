@@ -129,6 +129,7 @@ function quota(f: Failure, c: Ctx) {
     case 'pending_invitations': return c.role === 'owner' || c.role === 'manager'
       ? { title: 'Too many pending invitations', body: `A project can have ${limit !== null ? limit : 'a limited number of'} pending invitations${of ? '' : ''}. Revoke one that is no longer needed, then invite again.`, action: 'people' as ActionKind }
       : { title: 'Too many pending invitations', body: `The project has reached its limit of ${limit !== null ? limit : 'pending invitations'}. Ask ${owner(c)}.` };
+    case 'pinned_boards': return { title: 'Pin limit reached', body: `You can pin up to ${limit !== null ? limit : 5} boards. Unpin one to pin another.` };
     default: return { title: 'That is over a limit', body: 'This would go over a limit on your account. Nothing was changed.' };
   }
 }
@@ -188,6 +189,7 @@ export const CATALOGUE: Record<string, Entry> = {
   MALFORMED_REQUEST: CLIENT_FAULT,
   BAD_REQUEST: CLIENT_FAULT,
   PAYLOAD_TOO_LARGE: payloadTooLarge,
+  PINNED_BOARDS_UNAVAILABLE: e('Pinned boards are coming soon', 'This Flowboard still needs a small update before boards can be pinned.'),
   // Session and roles
   UNAUTHORIZED: e('Your session ended', 'Sign in again to keep working. Your unsaved text stays on this page until you leave it.', 'signin'),
   FORBIDDEN: forbidden,

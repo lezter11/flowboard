@@ -9,8 +9,8 @@ import { HttpError } from '../http/errors.ts';
  * form a cycle with the existing board-then-card order.
  */
 
-export type QuotaScope = 'owned_projects' | 'boards_per_project' | 'members' | 'pending_invitations' | 'owned_projects_total' | 'boards_per_project_total';
-export type QuotaRemedy = 'archive_project' | 'archive_board' | 'remove_member' | 'revoke_invitation' | 'none';
+export type QuotaScope = 'owned_projects' | 'boards_per_project' | 'members' | 'pending_invitations' | 'owned_projects_total' | 'boards_per_project_total' | 'pinned_boards';
+export type QuotaRemedy = 'archive_project' | 'archive_board' | 'remove_member' | 'revoke_invitation' | 'unpin_board' | 'none';
 
 /** Serializes every create, reopen and ownership change that counts one user's owned projects. */
 export async function lockUserQuota(client: pg.ClientBase, userId: string): Promise<void> {
@@ -90,6 +90,7 @@ const MESSAGES: Record<QuotaScope, string> = {
   pending_invitations: 'This project has reached its limit of pending invitations. Revoke one to free a slot.',
   owned_projects_total: 'You have reached the total number of projects allowed, including archived projects.',
   boards_per_project_total: 'This project has reached the total number of boards allowed, including archived boards.',
+  pinned_boards: 'You can pin up to 5 boards. Unpin one to make room.',
 };
 
 /**

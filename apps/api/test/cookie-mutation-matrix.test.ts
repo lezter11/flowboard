@@ -9,9 +9,10 @@ const key=(op:(typeof OPENAPI_ROUTES)[number])=>op.method+' '+(op.basePath??'/ap
 const normalize=(path:string)=>path.replace(/:([A-Za-z][A-Za-z0-9]*)/g,'{$1}');
 const selected=(op:(typeof OPENAPI_ROUTES)[number])=>op.method!=='GET'&&op.path!=='/me/guides/{guideId}'&&op.auth!=='github-signature'&&(op.path.includes('{')||['/session/last-location','/tokens'].includes(op.path));
 const retired=(op:(typeof OPENAPI_ROUTES)[number])=>op.path.endsWith('/transfer-ownership');
-const boardScoped=(op:(typeof OPENAPI_ROUTES)[number])=>/^\/(boards|cards|comments|images|image-uploads|imports|card-imports)\//.test(op.path)||op.path==='/session/last-location';
+const boardScoped=(op:(typeof OPENAPI_ROUTES)[number])=>/^\/(boards|cards|comments|images|image-uploads|imports|card-imports)\//.test(op.path)||op.path==='/session/last-location'||(op.method==='PUT'&&op.path==='/me/pinned-boards/{boardId}');
 const consentDecision=(op:(typeof OPENAPI_ROUTES)[number])=>op.path==='/mcp/authorization-requests/{requestId}/decision';
 const ownConnection=(op:(typeof OPENAPI_ROUTES)[number])=>op.path==='/mcp/connections/{connectionId}';
+const ownUnpin=(op:(typeof OPENAPI_ROUTES)[number])=>op.method==='DELETE'&&op.path==='/me/pinned-boards/{boardId}';
 const output=process.env['FLOWBOARD_COOKIE_MATRIX_EVIDENCE_PATH'];
 const result:any={kind:'generated_cookie_mutation_isolation_not_approval',criteria:'criteria/cookie-mutation-matrix.json',inventory:[],cells:[],controls:[],classifications:[],notCovered:[],score:null,approval:null};
 
@@ -23,7 +24,7 @@ test('generated cookie resource mutation isolation with genuine authorized contr
   for(const op of OPENAPI_ROUTES.filter(selected))await t.test(key(op),async(t)=>{
     const f=await cookieMutationFixture(t,op);
     const mounted=[...new Set(f.app.routes.filter(r=>r.method!=='ALL').map(r=>r.method+' '+normalize(r.path)))].sort();assert.deepEqual(mounted,OPENAPI_ROUTES.map(key).sort(),'Generated inventory must equal actual mounted methods/paths');
-    result.inventory.push({operation:key(op),requestSchema:op.requestSchema??op.requestKind??null,classification:retired(op)?'retired410':consentDecision(op)?'browser-session-csrf-bound-consent':ownConnection(op)?'actor-owned-nondisclosing-disconnect':op.path.startsWith('/tokens/')||op.path.startsWith('/notifications/')?'actor-owned-target':'resource-scoped',setupProof:f.setupProof});
+    result.inventory.push({operation:key(op),requestSchema:op.requestSchema??op.requestKind??null,classification:retired(op)?'retired410':consentDecision(op)?'browser-session-csrf-bound-consent':ownConnection(op)?'actor-owned-nondisclosing-disconnect':ownUnpin(op)?'actor-owned-nondisclosing-unpin':op.path.startsWith('/tokens/')||op.path.startsWith('/notifications/')?'actor-owned-target':'resource-scoped',setupProof:f.setupProof});
     const fixture=await f.command();
     const deny=async(actor:string,expected:number,variant=actor)=>{
       const before=await f.fingerprint();
@@ -34,7 +35,7 @@ test('generated cookie resource mutation isolation with genuine authorized contr
       const cell={operation:key(op),variant,expected,actual:response.status,code:body?.error?.code??body?.error??null,hasData:!!body&&Object.hasOwn(body,'data'),effects,counterEffects,typedBody:fixture.typedBody,querySchema:fixture.querySchema};result.cells.push(cell);
       assert.equal(response.status,expected,`${key(op)} ${variant} status`);assert.equal(cell.hasData,false,'Denied command must not return data');assert.equal(text.includes('PRIVATE_MATRIX'),false,'Denied command must not disclose seeded private content');assert.deepEqual(effects,[],'Denied command must preserve every application table, sequence, storage mutation count');
     };
-    for(const actor of ['ownerA','managerA','memberA','viewerA'])await deny(actor,retired(op)?410:ownConnection(op)?204:consentDecision(op)||op.path==='/workspaces/{workspaceId}'?403:404);
+    for(const actor of ['ownerA','managerA','memberA','viewerA'])await deny(actor,retired(op)?410:ownConnection(op)||ownUnpin(op)?204:consentDecision(op)||op.path==='/workspaces/{workspaceId}'?403:404);
     if(!retired(op)&&boardScoped(op))for(const actor of ['managerB','memberB','viewerB'])await deny(actor,404,actor+'_without_board_grant');
     if(retired(op)){await deny('ownerB',410,'ownerB_retired');result.classifications.push({operation:key(op),reason:'Retired410 is deliberate for all signed-in roles; no success control exists or is claimed.'});return;}
     const actor=op.path==='/projects/{projectId}/boards'?'managerB':op.path==='/projects/{projectId}/leave'?'memberB':'ownerB';
@@ -42,12 +43,17 @@ test('generated cookie resource mutation isolation with genuine authorized contr
     const after=await f.fingerprint(),effects=Object.keys(before).filter(k=>before[k]!==after[k]);
     const expected=Object.keys(op.responses).map(Number).find(status=>status>=200&&status<300);const control={operation:key(op),actor,expected,actual:response.status,code:body?.error?.code??null,passed:response.status===expected,effects};result.controls.push(control);
     assert.equal(response.status,expected,`${key(op)} authorized genuine control must succeed (safe code ${control.code??'none'})`);
-    if(ownConnection(op)){
-      assert.equal(text,'','Disconnect204 has no JSON envelope');assert.equal(body,undefined);
-      assert.deepEqual(effects,['mcp_oauth_connections']);
-      assert.ok((await f.pool.query('SELECT revoked_at FROM mcp_oauth_connections WHERE id=$1',[f.oauth!.connectionId])).rows[0].revoked_at);
+    if(ownConnection(op)||ownUnpin(op)){
+      assert.equal(text,'',ownUnpin(op)?'Unpin204 has no JSON envelope':'Disconnect204 has no JSON envelope');assert.equal(body,undefined);
+      if(ownConnection(op)){
+        assert.deepEqual(effects,['mcp_oauth_connections']);
+        assert.ok((await f.pool.query('SELECT revoked_at FROM mcp_oauth_connections WHERE id=$1',[f.oauth!.connectionId])).rows[0].revoked_at);
+      }else{
+        assert.deepEqual(effects,['pinned_boards']);
+        assert.equal((await f.pool.query('SELECT 1 FROM pinned_boards WHERE user_id=$1 AND board_id=$2',[f.actors.ownerB!.user.id,'brd'])).rowCount,0);
+      }
       const replayBefore=await f.fingerprint(),again=await f.app.request(fixture.url,{...fixture.init,headers:{...(fixture.init.headers as Record<string,string>),...f.headers(actor)}});
-      assert.equal(again.status,204);assert.equal(await again.text(),'');assert.deepEqual(await f.fingerprint(),replayBefore,'Own disconnect is idempotent');
+      assert.equal(again.status,204);assert.equal(await again.text(),'');assert.deepEqual(await f.fingerprint(),replayBefore,ownUnpin(op)?'Own unpin is idempotent':'Own disconnect is idempotent');
     }else assert.equal(!!body&&Object.hasOwn(body,'data'),true,'Successful JSON control needs its real data envelope');
     if(consentDecision(op)){
       assert.equal(new URL(body.data.redirectUrl).origin,'https://claude.ai');

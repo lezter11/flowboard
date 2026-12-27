@@ -21,7 +21,10 @@ import { useActiveProject } from '@/lib/active-project';
 import { projectTone } from '@/lib/portfolio';
 import { isSingleKey } from '@/lib/shortcut-rules';
 import { useSingleKeys } from '@/lib/shortcuts';
-import { lastBoardKey, readLastBoard, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, type ManageItem } from '@/lib/sidebar-items';
+import { lastBoardKey, readLastBoard, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, allProjectsLabel, visiblePins, pinActionState, type ManageItem } from '@/lib/sidebar-items';
+import { hiddenProjectsCount, sidebarProjects } from '@/lib/project-switcher';
+import { usePinnedBoards } from '@/lib/pinned-boards';
+import { PinIcon } from './pin-icon';
 import { ProjectSwitcher } from './project-switcher';
 import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
@@ -38,13 +41,13 @@ const query = (path: string, params: Record<string, string | null | undefined>) 
 };
 
 /** One sidebar row. The highlight behind the current page is shared, so it slides from row to row. `tip` shows the name in icon-only mode or when it is cut off. */
-function NavLink({ tour, tourEnabled = true, href, label, mark, active, inView, count, countLabel, onNavigate }: {
-  tour?: string; tourEnabled?: boolean; href: string; label: string; mark: ReactNode; active?: boolean; inView?: boolean; count?: number | null; countLabel?: string; onNavigate: () => void;
+function NavLink({ tour, tourEnabled = true, href, label, ariaLabel, tooltip, mark, active, showPill = true, inView, count, countLabel, onNavigate }: {
+  tour?: string; tourEnabled?: boolean; href: string; label: string; ariaLabel?: string; tooltip?: string; mark: ReactNode; active?: boolean; showPill?: boolean; inView?: boolean; count?: number | null; countLabel?: string; onNavigate: () => void;
 }) {
   return (
-    <Link data-tour={tourEnabled ? tour : undefined} className="nav-item" data-in-view={inView || undefined} data-tooltip={label} data-tip-side="right" data-tip-when="cut" href={href} onClick={onNavigate}
-      aria-current={active ? 'page' : undefined} aria-label={count ? `${label}, ${count} ${countLabel}` : undefined}>
-      {active && <m.span className="nav-pill" layoutId="rail-pill" transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.7 }} aria-hidden="true" />}
+    <Link data-tour={tourEnabled ? tour : undefined} className="nav-item" data-in-view={inView || undefined} data-tooltip={tooltip ?? label} data-tip-side="right" data-tip-when="cut" href={href} onClick={onNavigate}
+      aria-current={active ? 'page' : undefined} aria-label={ariaLabel ?? (count ? `${label}, ${count} ${countLabel}` : undefined)}>
+      {active && showPill && <m.span className="nav-pill" layoutId="rail-pill" transition={{ type: 'spring', stiffness: 520, damping: 42, mass: 0.7 }} aria-hidden="true" />}
       {mark}
       <span className="nav-text">{label}</span>
       {count ? <span className="nav-count" aria-hidden="true">{count > 99 ? '99+' : count}</span> : null}
@@ -113,6 +116,12 @@ export function Rail() {
   const access = sidebarAccess(project, onBoard && inView.length < 2 && !!board?.board.isArchived);
 
   const merged = projectId ? inView.length > 1 || (typeof window !== 'undefined' && readMemory(projectId).length > 1) : false;
+  const pinned = usePinnedBoards(actor?.id ?? '');
+  const visiblePinnedBoards = visiblePins(pinned.pins, projects, boardsLoaded ? projectId : null, boards);
+  const projectGroups = useMemo(() => sidebarProjects(projects, project?.id), [projects, project?.id]);
+  const moreProjects = hiddenProjectsCount(projects.length, projectGroups);
+  const allLabel = allProjectsLabel(moreProjects);
+  const onAllProjects = pathname === '/projects';
   const last = session?.lastLocation;
   const cardBoard = (onBoard && boardId) || newCardBoard(boards, project?.defaultBoardId ?? null, last && last.projectId === projectId ? last.boardId : null);
   const canCreateCard = access.createCard && !!cardBoard;
@@ -151,7 +160,7 @@ export function Rail() {
   const arrows = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .project-toggle, .nav-add')).filter((el) => !el.closest('[inert], [hidden]') && el.getClientRects().length > 0);
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .project-toggle, .nav-add, .nav-pin')).filter((el) => !el.matches(':disabled') && !el.closest('[inert], [hidden]') && el.getClientRects().length > 0);
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     event.preventDefault();
@@ -217,13 +226,65 @@ export function Rail() {
           <NavLink tour="activity" href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
         </div>
 
-        <div className="rail-lists">
-          <section className="nav-group" aria-labelledby="railProject">
-            <div className="nav-section rail-list-heading">
-              <h2 className="nav-label" id="railProject">Projects</h2>
+        {pinned.ready && pinned.available && visiblePinnedBoards.length > 0 && (
+          <section className="nav-group rail-pinned" aria-labelledby="railPinned">
+            <div className="nav-section rail-pinned-heading">
+              <h2 className="nav-label" id="railPinned">Pinned</h2>
+            </div>
+            <ul className="rail-pinned-list" aria-label="Pinned boards">
+              {visiblePinnedBoards.map((item) => (
+                <li key={item.boardId} className="rail-board-item">
+                  <NavLink
+                    href={query('/board', { id: item.boardId, boards: item.boardId })}
+                    label={item.boardName}
+                    ariaLabel={`${item.boardName} in ${item.projectName}`}
+                    tooltip={`${item.boardName} (${item.projectName})`}
+                    active={onBoard && !merged && item.boardId === boardId}
+                    showPill={false}
+                    onNavigate={close}
+                    mark={<span className={`nav-dot tone-${projectTone(item.boardId)}`} aria-hidden="true"><b>{Array.from(item.boardName.trim())[0]?.toUpperCase()}</b></span>}
+                  />
+                  {!compact && (
+                    <button
+                      type="button"
+                      className="nav-pin is-pinned"
+                      aria-label={`Unpin ${item.boardName} in ${item.projectName}`}
+                      data-tooltip="Unpin board"
+                      data-tip-side="right"
+                      disabled={pinned.busy}
+                      onClick={() => pinned.unpin(item.boardId, item.boardName)}
+                    >
+                      <PinIcon filled className="icon-sm" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="nav-group rail-projects-shell" aria-labelledby="railProject">
+          <div className="nav-section rail-list-heading rail-projects-heading">
+            <h2 className="nav-label" id="railProject">Projects</h2>
+            <div className="rail-heading-actions">
+              <Link
+                className="nav-add rail-all-projects"
+                href="/projects"
+                aria-current={onAllProjects ? 'page' : undefined}
+                aria-label={allLabel}
+                data-tooltip={moreProjects > 0 ? `All projects · ${moreProjects} more` : 'All projects'}
+                data-tip-side="right"
+                onClick={close}
+              >
+                <Icon name="folder" />
+                <span className="rail-all-label">All</span>
+                {moreProjects > 0 && <span className="rail-all-more" aria-hidden="true">+{moreProjects}</span>}
+              </Link>
               {!!projects.length && <Link className="nav-add" href="/projects?new=1" aria-label="New project" data-tooltip="New project" data-tip-side="right" onClick={close}><Icon name="plus" /></Link>}
             </div>
-            <ProjectSwitcher projects={projects} current={project} onNavigate={close} compact={compact}
+          </div>
+          <div className="rail-lists">
+            <ProjectSwitcher projects={projects} groups={projectGroups} current={project} onNavigate={close} compact={compact}
               groupsState={groupsState} lastBoard={id => onBoard && id === projectId && board && !board.board.isArchived
                 ? boardId : readLastBoard(actor?.id ?? '', id, last)}>
               {(row, list) => {
@@ -239,19 +300,45 @@ export function Rail() {
                     </div>
                     <ul className="nav-branch" aria-label={`${row.name}: overview and boards`}>
                       <li><NavLink tour="overview" tourEnabled={selected} href={query('/project', { id: row.id })} mark={<Icon name="grid" />} label="Overview" active={selected && pathname === '/project'} onNavigate={close} /></li>
-                      {shown.map((item) => (
-                        <li key={item.id}>
-                          <NavLink tour="boards" tourEnabled={selected && item === shown[0]} href={query('/board', { id: item.id, boards: selected && merged ? item.id : null })} label={item.name} active={selected && onBoard && item.id === boardId} inView={selected && item.id !== boardId && inView.includes(item.id)} onNavigate={close}
-                            mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
-                        </li>
-                      ))}
+                      {shown.map((item) => {
+                        const isItemPinned = pinned.isPinned(item.id);
+                        const pinState = pinActionState({
+                          available: pinned.available,
+                          pinned: isItemPinned,
+                          count: pinned.pins.length,
+                          isArchived: item.isArchived,
+                        });
+                        return (
+                          <li key={item.id} className="rail-board-item">
+                            <NavLink tour="boards" tourEnabled={selected && item === shown[0]} href={query('/board', { id: item.id, boards: selected && merged ? item.id : null })} label={item.name} active={selected && onBoard && item.id === boardId} inView={selected && item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                              mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{Array.from(item.name.trim())[0]?.toUpperCase()}</b></span>} />
+                            {!compact && pinned.ready && pinState.visible && (
+                              <button
+                                type="button"
+                                className={`nav-pin${isItemPinned ? ' is-pinned' : ''}`}
+                                aria-label={isItemPinned ? `Unpin ${item.name}` : `Pin ${item.name}`}
+                                aria-description={pinState.hint}
+                                data-tooltip={pinState.hint ? `${pinState.label} · ${pinState.hint}` : pinState.label}
+                                data-tip-side="right"
+                                disabled={pinState.disabled || pinned.busy}
+                                onClick={() => {
+                                  if (isItemPinned) pinned.unpin(item.id, item.name);
+                                  else pinned.pin({ boardId: item.id, boardName: item.name });
+                                }}
+                              >
+                                <PinIcon filled={isItemPinned} className="icon-sm" />
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
                 );
               }}
             </ProjectSwitcher>
-          </section>
-        </div>
+          </div>
+        </section>
 
         {access.manage.length > 0 && (
           <section className={`nav-group nav-manage${manageOpen ? '' : ' is-closed'}`} aria-label="Manage">
@@ -283,7 +370,7 @@ export function Rail() {
           </UserMenu>
         </div>
       )}
-      {newBoard !== 'closed' && dialogProject && sidebarAccess(dialogProject).createBoard && <NewBoardDialog key={dialogProject.id} projectId={dialogProject.id} role={normalizeRole(dialogProject.role)} open={newBoard === 'open'} onClose={() => setNewBoard('mounted')} />}
+      {newBoard !== 'closed' && dialogProject && sidebarAccess(dialogProject).createBoard && <NewBoardDialog key={dialogProject.id} projectId={dialogProject.id} projectName={dialogProject.name} role={normalizeRole(dialogProject.role)} open={newBoard === 'open'} onClose={() => setNewBoard('mounted')} />}
     </aside>
   );
 }

@@ -67,6 +67,8 @@ import {
   type ConnectGithubInput,
   type GithubIntegration,
   type GithubSecretResponse,
+  type PinBoardResponse,
+  type PinnedBoardsResponse,
 } from '@flowboard/contracts';
 
 import { practiceAction } from './practice-state.ts';
@@ -195,6 +197,15 @@ export const api = {
   guides() { return request<{data: import("@flowboard/contracts").GuidesResponse}>("/api/v1/me/guides"); },
   saveGuide(id: import("@flowboard/contracts").GuideId, outcome: import("./guide-state").Outcome) {
     return request<{data: {available: boolean}}>("/api/v1/me/guides/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ outcome }) });
+  },
+  listPinnedBoards(signal: AbortSignal): Promise<PinnedBoardsResponse> {
+    return request<PinnedBoardsResponse>('/api/v1/me/pinned-boards', { signal });
+  },
+  pinBoard(boardId: string): Promise<PinBoardResponse> {
+    return request<PinBoardResponse>(`/api/v1/me/pinned-boards/${encodeURIComponent(boardId)}`, { method: 'PUT' });
+  },
+  async unpinBoard(boardId: string): Promise<void> {
+    await request<void>(`/api/v1/me/pinned-boards/${encodeURIComponent(boardId)}`, { method: 'DELETE' });
   },
   async startGoogleAccountLink(): Promise<GoogleLinkStartResponse> {
     return request<GoogleLinkStartResponse>('/api/v1/auth/google/link', { method: 'POST' });
