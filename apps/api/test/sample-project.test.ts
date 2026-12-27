@@ -172,3 +172,61 @@ test('Invite acceptance receipts vanish only for the removed sample', async t =>
   assert.equal(removed.status,200,await removed.clone().text());
   assert.deepEqual(await receipts(),[{project:'prj'}]);
 });
+
+test('Sample deletion: request contract, kept mark, tokens, races and one per workspace', async t => {
+  const f = await lifecycleFixture(t);
+  const make = async () => {
+    const response = await f.request('POST','/projects','owner',{name:'Sample',isSample:true});
+    return { status: response.status, data: response.status === 201 ? (await response.json() as any).data : null };
+  };
+  // Two creations at once make exactly one sample.
+  const both = await Promise.all([make(), make()]);
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 409]);
+  const sample = both.find(r => r.data)!.data;
+  await assert.rejects(f.pool.query('UPDATE projects SET is_sample=false WHERE id=$1',[sample.id]), /permanent/);
+  const versionNow = async () => (await f.pool.query('SELECT version FROM projects WHERE id=$1',[sample.id])).rows[0].version as number;
+
+  // Editing, archiving and reopening keep the sample mark in the answer.
+  for (const [method, path, body] of [['PATCH','',{description:'Practice'}], ['POST','/archive',{}], ['POST','/reopen',{}]] as const) {
+    const response = await f.request(method, '/projects/'+sample.id+path, 'owner', { ...body, expectedVersion: await versionNow() });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json() as any).data.isSample, true, method+path);
+  }
+
+  const noKey = await f.app.request('http://localhost/api/v1/projects/'+sample.id, {
+    method: 'DELETE', headers: { cookie: `flowboard_session=${f.actors.owner!.session.id}`, origin: 'http://localhost', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Sample' }),
+  });
+  assert.equal(noKey.status, 400);
+  assert.equal((await noKey.json() as any).error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+  const token = await createPersonalAccessToken(f.pool, { userId: f.actors.owner!.user.id, name: 'Sample only', scopes: ['projects:read'], projectId: sample.id });
+  const board = await f.request('POST','/projects/'+sample.id+'/boards','owner',{name:'Practice board'});
+  assert.equal(board.status, 201, await board.clone().text());
+  const boardId = (await board.json() as any).data.id;
+  await f.pool.query('UPDATE projects SET default_board_id=$2 WHERE id=$1',[sample.id, boardId]);
+  await f.pool.query('UPDATE users SET last_project_id=$2,last_board_id=$3 WHERE id=$1',[f.actors.owner!.user.id, sample.id, boardId]);
+
+  // An archived sample deletes too, while an edit to it and to another project run at the same moment.
+  const before = await versionNow();
+  const archived = await f.request('POST','/projects/'+sample.id+'/archive','owner',{expectedVersion:before});
+  assert.equal(archived.status, 200, await archived.clone().text());
+  const unrelated = (await f.pool.query("SELECT version FROM projects WHERE id='prj'")).rows[0].version;
+  const [removed, edit, other] = await Promise.all([
+    f.request('DELETE','/projects/'+sample.id,'owner',{name:'Sample'}),
+    f.request('PATCH','/projects/'+sample.id,'owner',{description:'late',expectedVersion:before+1}),
+    f.request('PATCH','/projects/prj','owner',{description:'Unrelated',expectedVersion:unrelated}),
+  ]);
+  assert.equal(removed.status, 200, await removed.clone().text());
+  assert.ok(edit.status < 500, 'a late edit never fails with a server error: '+edit.status);
+  assert.equal(other.status, 200, await other.clone().text());
+
+  // The token for the deleted sample is gone; it did not become a token for everything.
+  assert.equal((await f.pool.query('SELECT 1 FROM personal_access_tokens WHERE name=$1',['Sample only'])).rowCount, 0);
+  const usingToken = await f.app.request('http://localhost/api/v1/projects', { headers: { authorization: 'Bearer '+token.token } });
+  assert.equal(usingToken.status, 401);
+  const user = (await f.pool.query('SELECT last_project_id,last_board_id FROM users WHERE id=$1',[f.actors.owner!.user.id])).rows[0];
+  assert.deepEqual(user, { last_project_id: null, last_board_id: null });
+  // A new sample can be made after the old one is gone.
+  assert.equal((await make()).status, 201);
+});

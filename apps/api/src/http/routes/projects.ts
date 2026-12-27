@@ -647,6 +647,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
       workspace_id: string;
       name: string;
       description: string | null;
+      is_sample: boolean | null;
       archived: boolean;
       version: number;
       created_at: Date;
@@ -655,7 +656,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
       `UPDATE projects
        SET archived = TRUE, version = version + 1, updated_at = NOW()
        WHERE id = $1 AND version = $2
-       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at`,
+       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
       [projectId, body.expectedVersion],
     );
 
@@ -666,6 +667,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
       workspaceId: row.workspace_id,
       name: row.name,
       description: row.description,
+      ...(row.is_sample ? { isSample: true } : {}),
       isArchived: true,
       version: row.version,
       createdAt: new Date(row.created_at).toISOString(),
@@ -783,6 +785,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
       workspace_id: string;
       name: string;
       description: string | null;
+      is_sample: boolean | null;
       archived: boolean;
       version: number;
       created_at: Date;
@@ -791,7 +794,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
       `UPDATE projects
        SET archived = FALSE, version = version + 1, updated_at = NOW()
        WHERE id = $1 AND version = $2
-       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at`,
+       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
       [projectId, body.expectedVersion],
     );
 
@@ -802,6 +805,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
       workspaceId: row.workspace_id,
       name: row.name,
       description: row.description,
+      ...(row.is_sample ? { isSample: true } : {}),
       isArchived: false,
       version: row.version,
       createdAt: new Date(row.created_at).toISOString(),
@@ -844,7 +848,9 @@ projectsRoutes.delete('/api/v1/projects/:projectId', authMiddleware, async (c) =
   if (!actor || c.get('authType') !== 'session') {
     throw HttpError.forbidden('Use a signed-in account.', 'FORBIDDEN');
   }
-  const key = parseOrThrow(idempotencyKeySchema, c.req.header('idempotency-key'));
+  const parsedKey = idempotencyKeySchema.safeParse(c.req.header('idempotency-key'));
+  if (!parsedKey.success) throw HttpError.badRequest('Missing or invalid Idempotency-Key header.', 'IDEMPOTENCY_KEY_REQUIRED');
+  const key = parsedKey.data;
   const body = parseOrThrow(deleteSampleProjectInputSchema, await c.req.json());
   const id = c.req.param('projectId');
   const path = `DELETE /api/v1/projects/${id}`;
@@ -852,14 +858,15 @@ projectsRoutes.delete('/api/v1/projects/:projectId', authMiddleware, async (c) =
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Quota locks before row locks, in the same order as every other path.
     await lockUserQuota(client, actor.id);
+    await lockProjectQuota(client, id);
     await assertStillSignedIn(client, actor.id, c.get('sessionId'));
     const replay = await checkOrReplayReceipt(client, actor.id, 'actor', actor.id, key, path, body);
     if (replay) {
       await client.query('ROLLBACK');
       return c.json({ data: { id }, replayed: true }, 200);
     }
-    await lockProjectQuota(client, id);
     await removeSample(client, actor.id, id, body.name);
     await saveReceipt(client, actor.id, 'actor', actor.id, key, path, body, 200, { data: { success: true } });
     await client.query('COMMIT');

@@ -22,12 +22,16 @@ const children = [
 ] as const;
 
 export async function removeSample(client: pg.ClientBase, owner: string, id: string, name: string) {
-  const result = await client.query(
-    `SELECT p.name FROM projects p JOIN workspaces w ON w.id=p.workspace_id
-     WHERE p.id=$1 AND w.owner_id=$2 AND to_jsonb(p)->>'is_sample'='true' FOR UPDATE OF p, w`,
+  // Same order as other project writes: the workspace shared (other projects in it keep working), then this project exclusively.
+  const mine = await client.query(
+    'SELECT 1 FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE p.id=$1 AND w.owner_id=$2 FOR SHARE OF w',
     [id, owner],
   );
-  if (!result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
+  const result = await client.query(
+    `SELECT p.name FROM projects p WHERE p.id=$1 AND to_jsonb(p)->>'is_sample'='true' FOR UPDATE OF p`,
+    [id],
+  );
+  if (!mine.rowCount || !result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
   if (result.rows[0].name !== name) throw HttpError.conflict('SAMPLE_NAME_MISMATCH', 'Check the project name.');
 
   await client.query('SELECT id FROM cards WHERE project_id=$1 ORDER BY id FOR UPDATE', [id]);

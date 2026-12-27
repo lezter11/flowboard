@@ -364,7 +364,7 @@ export async function updateProjectSettings(
            version = version + 1,
            updated_at = NOW()
        WHERE id = $9 AND version = $10
-       RETURNING id, workspace_id, name, description, brief, archived, version, created_at, updated_at`,
+       RETURNING id, workspace_id, name, description, brief, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
       [
         input.name !== undefined,
         input.name ?? null,
@@ -445,6 +445,7 @@ export async function updateProjectSettings(
       id: updatedRow.id,
       workspaceId: updatedRow.workspace_id,
       name: updatedRow.name,
+      ...(updatedRow.is_sample ? { isSample: true } : {}),
       description: updatedRow.description,
       defaultBoardId,
       brief: updatedRow.brief,
