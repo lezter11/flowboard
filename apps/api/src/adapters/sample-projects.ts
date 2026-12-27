@@ -4,12 +4,12 @@ import { stagingKeyOf } from './images.ts';
 
 export async function checkSampleRoom(client: pg.ClientBase, owner: string) {
   const schema = await client.query("SELECT 1 FROM pg_attribute WHERE attrelid='projects'::regclass AND attname='is_sample' AND NOT attisdropped");
-  if (!schema.rowCount) throw HttpError.conflict('Practice projects are coming soon.', 'CONFLICT');
+  if (!schema.rowCount) throw HttpError.conflict('SAMPLE_UNAVAILABLE', 'Practice projects are coming soon.');
   const existing = await client.query(
     'SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=$1 AND p.is_sample LIMIT 1',
     [owner],
   );
-  if (existing.rowCount) throw HttpError.conflict('You already have a sample project.', 'CONFLICT');
+  if (existing.rowCount) throw HttpError.conflict('SAMPLE_EXISTS', 'You already have a sample project.');
 }
 
 // Static names in dependency order. Project FKs reject concurrent inserts after
@@ -28,7 +28,7 @@ export async function removeSample(client: pg.ClientBase, owner: string, id: str
     [id, owner],
   );
   if (!result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
-  if (result.rows[0].name !== name) throw HttpError.conflict('Check the project name.', 'CONFLICT');
+  if (result.rows[0].name !== name) throw HttpError.conflict('SAMPLE_NAME_MISMATCH', 'Check the project name.');
 
   await client.query('SELECT id FROM cards WHERE project_id=$1 ORDER BY id FOR UPDATE', [id]);
   await client.query(
@@ -56,5 +56,5 @@ export async function removeSample(client: pg.ClientBase, owner: string, id: str
     await client.query(`DELETE FROM ${table} WHERE project_id=$1`, [id]);
   }
   const deleted = await client.query('DELETE FROM projects WHERE id=$1 AND is_sample', [id]);
-  if (deleted.rowCount !== 1) throw HttpError.conflict('Project changed. Try again.', 'CONFLICT');
+  if (deleted.rowCount !== 1) throw HttpError.conflict('SAMPLE_CHANGED', 'Project changed. Try again.');
 }

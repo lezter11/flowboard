@@ -11,15 +11,15 @@ type Practice = ReturnType<typeof usePractice>;
 const lessons = {
   project: ['Create a sample project', 'Give your practice space a name. Only you can delete it at the end.'],
   board: ['Create a board', 'Choose New board in your sample project. Name it and choose a template with at least two columns.'],
-  columns: ['Make the board yours', 'Choose Board options → Edit columns. Rename a column or add one, then close the editor.'],
-  card: ['Add a card', 'Choose Add card. Try “Plan a picnic”. Assign it to yourself, choose High priority and set a due date before saving.'],
+  columns: ['Make the board yours', 'Columns are the stages of your work. Choose Board options → Edit columns, add or rename one, then close the editor.'],
+  card: ['Add a card', 'Choose New card. Type “Plan a picnic”, pick High priority, choose yourself under Assignees, then press Add card.'],
   assignee: ['Assign your card', 'Open the card. Choose yourself under Assignees and save changes.'],
   priority: ['Set a priority', 'Open the card, choose High under Priority and save changes.'],
   due: ['Set a due date', 'Open the card, choose a due date and save changes. You’ll see it on the calendar.'],
   move: ['Move your card', 'Choose Move card and pick another column, or drag the card across the board.'],
   invite: ['Choose a teammate’s role', 'Open People → Invite people and choose a role. Sending an invitation sends a real email. You can skip this step.'],
   connections: ['Try an AI app', 'In Settings → Connections, copy the Flowboard URL. An AI app can find and create cards in a project you approve. Connecting is optional.'],
-  import: ['Import three sample cards', 'Download the file, then open Import. Select your sample board and a default column. Upload the file, review it and confirm.'],
+  import: ['Import three sample cards', 'Download the file, then open Import. Pick the file, press Check file, look at the preview and confirm. Nothing is added before you confirm.'],
   inbox: ['Check your Inbox', 'Open Inbox to catch up on mentions, assignments and due dates.'],
   tasks: ['Find your work', 'Open My tasks to see cards assigned to you across boards.'],
   activity: ['See what changed', 'Open Activity to see who changed what in the project.'],
@@ -30,7 +30,7 @@ const lessons = {
 
 const targets: Record<string, string> = {
   board: '[data-tour="create-board"]', columns: '[aria-label="Board options"]',
-  card: '#addCardBtn', assignee: '[data-tour="card"]', priority: '[data-tour="card"]',
+  card: '[data-tour="new-card"]', assignee: '[data-tour="card"]', priority: '[data-tour="card"]',
   due: '[data-tour="card"]', move: '[data-tour="move"]', invite: '[data-tour="people"]',
   connections: '#connectorUrl', import: '[data-tour="import"]', inbox: '[data-tour="inbox"]',
   tasks: 'a[href^="/my-tasks"]', activity: '[data-tour="activity"]', search: '[data-tour="search"]',
@@ -143,10 +143,10 @@ export function PracticePanel({ run }: { run: Practice }) {
         step === 'finish' && !sampleName ? 'You’ve reached the end of the walkthrough.' : body}</p>}
     </div>
     {!collapsed && step === 'invite' && <ul>
-      <li>Owner grants board access separately.</li>
-      <li>Manager runs boards and invites members.</li>
-      <li>Member edits cards on shared boards.</li>
-      <li>Viewer can read cards and comments.</li>
+      <li><b>Owner:</b> full control, including people and settings.</li>
+      <li><b>Manager:</b> runs the project and invites people.</li>
+      <li><b>Member:</b> works on cards on boards shared with them.</li>
+      <li><b>Viewer:</b> reads cards and comments only.</li>
     </ul>}
     {!collapsed && step === 'import' && <a href="/Practice.xlsx" download>Download Practice.xlsx</a>}
     {error && <p role="alert">{error}</p>}

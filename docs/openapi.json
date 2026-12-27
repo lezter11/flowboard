@@ -31280,6 +31280,11 @@
           "RESTORE_DESTINATION_REQUIRED",
           "RESTORE_WINDOW_EXPIRED",
           "ROW_LIMIT_EXCEEDED",
+          "SAMPLE_CHANGED",
+          "SAMPLE_DELETED",
+          "SAMPLE_EXISTS",
+          "SAMPLE_NAME_MISMATCH",
+          "SAMPLE_UNAVAILABLE",
           "SERVICE_UNAVAILABLE",
           "SIZE_MISMATCH",
           "STALE_ACCESS_REVISION",
@@ -33077,6 +33082,26 @@
     "ROW_LIMIT_EXCEEDED": {
       "status": 422,
       "hasDetails": true
+    },
+    "SAMPLE_CHANGED": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "SAMPLE_DELETED": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "SAMPLE_EXISTS": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "SAMPLE_NAME_MISMATCH": {
+      "status": 409,
+      "hasDetails": false
+    },
+    "SAMPLE_UNAVAILABLE": {
+      "status": 409,
+      "hasDetails": false
     },
     "SERVICE_UNAVAILABLE": {
       "status": 503,

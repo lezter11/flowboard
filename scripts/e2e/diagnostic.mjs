@@ -44,10 +44,6 @@ try {
   }
   const executablePath=process.env.FLOWBOARD_CHROME_EXECUTABLE ?? (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined);
   browser = await chromium.launch({ headless: true, ...(executablePath?{executablePath}:{}) });
-  if (process.argv.includes('--practice')) {
-    await practiceFlow({ browser, api, expect, output });
-    observations.results.push({ name: 'Walkthrough recovery, sample isolation and cleanup', status: 'pass' });
-  } else {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Asia/Kolkata' });
   const blockedOrigins = new Set();
   await context.route('**/*', async (route) => {
@@ -404,8 +400,9 @@ try {
   if (process.env.FLOWBOARD_BROWSER_BOARD_FLOWS === 'true') await githubFlow({ browser, api, expect, output, observations });
   await tourFlow({ browser, api, expect, observations });
   await everydayFlow({ browser, api, expect, observations });
+  await practiceFlow({ browser, api, expect, output });
+  observations.results.push({ name: 'Sample-project walkthrough: create, skip through, delete the sample only', status: 'pass' });
   observations.blockedExternalOrigins = [...blockedOrigins];
-  }
   observations.browser = await browser.version();
   observations.runStatus = 'passed';
   console.log(JSON.stringify(observations));

@@ -233,7 +233,7 @@ projectsRoutes.post('/api/v1/projects', authMiddleware, async (c) => {
     const replay = await checkOrReplayReceipt(client, actor.id, 'actor', actor.id, idempotencyKey, methodPath, body);
     if (replay) {
       if (body.isSample && (replay.responseBody as {data?: {success?: boolean}}).data?.success === false) {
-        throw HttpError.conflict('This sample was already deleted.', 'CONFLICT');
+        throw HttpError.conflict('SAMPLE_DELETED', 'This sample was already deleted.');
       }
       await client.query('ROLLBACK');
       return c.json({ ...(replay.responseBody as object), replayed: true }, replay.statusCode as any);

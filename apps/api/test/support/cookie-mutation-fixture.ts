@@ -40,6 +40,8 @@ export async function cookieMutationFixture(t:TestContext,op:OpenApiOperationDef
   setupProof.push('All four tenant-A roles successfully read their own granted board.');
   assert.equal(Number((await base.pool.query('SELECT COUNT(*) FROM project_memberships WHERE project_id=$1 AND user_id=ANY($2::text[])',['prj',['ownerA','managerA','memberA','viewerA'].map(a=>actors[a]!.user.id)])).rows[0].count),0);
   assert.equal(Number((await base.pool.query('SELECT COUNT(*)FROM board_grants WHERE board_id=$1 AND user_id=ANY($2::text[])',['brd',['managerB','memberB','viewerB'].map(a=>actors[a]!.user.id)])).rows[0].count),0);
+  // Only a sample project can be deleted. The flag is fixed once a project exists, so the trigger is off just for this setup.
+  if(op.path==='/projects/{projectId}'&&op.method==='DELETE')await base.pool.query("ALTER TABLE projects DISABLE TRIGGER protect_sample_flag; UPDATE projects SET is_sample=TRUE WHERE id='prj'; ALTER TABLE projects ENABLE TRIGGER protect_sample_flag");
   if(op.path==='/boards/{boardId}/reopen')await base.pool.query("UPDATE boards SET archived=TRUE WHERE id='brd'");
   if(op.path==='/projects/{projectId}/reopen')await base.pool.query("UPDATE projects SET archived=TRUE WHERE id='prj'");
   if(op.path.includes('/invitations/{invitationId}'))await base.pool.query("UPDATE project_invitations SET email='cookie.pending.b@flowboard.example' WHERE id='inv'");
