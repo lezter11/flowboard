@@ -147,7 +147,7 @@ html[data-theme="dark"] .nav-dot::before { background: var(--tone); }
 .rail-all-projects[aria-current="page"] { background: var(--surface); color: var(--accent); font-weight: 600; }
 html[data-theme="dark"] .rail-all-projects[aria-current="page"] { background: var(--surface-3); }
 .rail-all-more { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.rail-pinned { flex: none; max-height: 30dvh; overflow-y: auto; scrollbar-width: thin; }
+.rail-pinned { flex: none; }
 .rail-pinned .nav-dot { flex-shrink: 0; }
 .rail-pinned-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .rail-pinned [aria-current="page"] { background: var(--surface); color: var(--ink); font-weight: 600; }
@@ -178,12 +178,7 @@ html[data-theme="dark"] .rail-pinned [aria-current="page"] { background: var(--s
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  flex: 1 1 auto;
-  min-height: min(144px, 30vh);
   align-content: start;
-  overflow-y: auto;
-  scroll-padding-top: 48px;
-  scrollbar-width: thin;
   padding: 0 4px 4px;
 }
 .rail-projects .nav-label { padding: 6px 10px 3px; text-transform: none; letter-spacing: normal; }
@@ -250,8 +245,23 @@ html[data-theme="dark"] .rail-projects [aria-current="true"] { background: var(-
   overflow-wrap: anywhere;
   line-height: 1.25;
 }
-.rail.glass .rail-lists { min-height: min(240px, 36vh); scroll-padding-top: 58px; }
+.rail.glass .rail-nav { scroll-padding-top: 90px; }
 .rail.glass .nav-pin { opacity: 1; width: 44px; min-height: 44px; }
 @media (max-width: 980px), (pointer: coarse) {
   .project-toggle { width: 44px; min-height: 44px; }
+}
+
+/* One scroll for the whole middle of the sidebar: the Projects heading and the open project stick to its top. */
+.rail { --rail-head: 30px; }
+.rail-nav { scroll-padding-top: 72px; }
+.rail-nav > * { flex: none; }
+.rail-projects-shell { flex: none; }
+.rail-projects-heading { position: sticky; top: 0; z-index: 3; min-height: var(--rail-head); background: var(--rail); }
+.project-row { top: var(--rail-head); }
+@media (max-width: 980px), (pointer: coarse) {
+  .rail { --rail-head: 44px; }
+}
+@media (min-width: 981px) {
+  html[data-rail="mini"] .rail-projects-heading { position: static; }
+  html[data-rail="mini"] .project-row { top: 0; }
 }

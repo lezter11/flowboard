@@ -61,11 +61,13 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
     await expect(shared.getByRole('button', { name: 'New board' })).toHaveCount(0);
     await expect(shared.locator('[data-tour]')).toHaveCount(0);
     for (const target of ['overview', 'boards', 'create-board']) {
-      await expect(projects.locator('[data-tour="' + target + '"]')).toHaveCount(1);
+      await expect(projects.locator('[data-tour="' + target + '"]')).toHaveCount(0);
     }
-    await expect(board(fixture.board.name)).toBeVisible();
+    // Opening one project closes the others.
+    await expect(board(fixture.board.name)).toHaveCount(0);
+    await expect(projects.locator('.project-toggle[aria-expanded="true"]')).toHaveCount(1);
     await expect(page).toHaveURL(before);
-    if (output) await page.screenshot({ path: output + '/two-open.png' });
+    if (output) await page.screenshot({ path: output + '/one-open.png' });
     await page.reload({ waitUntil: 'networkidle' });
     await expect(projects.getByRole('button', { name: 'Hide boards in Alpha 7' })).toHaveAttribute('aria-expanded', 'true');
     await projects.getByRole('button', { name: 'Hide boards in Alpha 7' }).click();
@@ -78,7 +80,11 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
     await projects.getByRole('button', { name: 'Hide boards in Alpha 0' }).click();
     await page.unroute(failedList);
     // Reaching that arrow scrolled the list; the checks below start from the top.
-    await rail.locator('.rail-lists').evaluate(el => el.scrollTop = 0);
+    await projects.getByRole('button', { name: 'Show boards in ' + fixture.project.name }).click();
+    for (const target of ['overview', 'boards', 'create-board']) {
+      await expect(projects.locator('[data-tour="' + target + '"]')).toHaveCount(1);
+    }
+    await rail.locator('.rail-nav').evaluate(el => el.scrollTop = 0);
     const collapse = rail.getByRole('button', { name: 'Collapse sidebar to icons' });
     for (const width of [1440, 1024, 390, 320, 421]) {
       await page.setViewportSize({ width, height: width > 768 ? 800 : 740 });
@@ -100,7 +106,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       }
       await expect(board(fixture.board.name)).toBeVisible();
       await expect(board(fixture.board.name)).toBeInViewport({ ratio: 1 });
-      const lists = rail.locator('.rail-lists');
+      const lists = rail.locator('.rail-nav');
       assert.ok(await lists.evaluate(el => el.scrollHeight > el.clientHeight));
       await board('Extra board 19').scrollIntoViewIfNeeded();
       await expect(board('Extra board 19')).toBeInViewport();
@@ -108,9 +114,12 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       // Sticky project name row and heading All projects link stay reachable while scrolling boards.
       const stickyBox = await projects.locator('.project-row').first().boundingBox();
       const listsBox = await lists.boundingBox();
-      assert.ok(stickyBox && listsBox && Math.abs(stickyBox.y - listsBox.y) <= 2, 'project row stays sticky at ' + width);
+      const headBox = await projects.locator('.rail-projects-heading').boundingBox();
+      assert.ok(stickyBox && listsBox && headBox && Math.abs(headBox.y - listsBox.y) <= 2 && Math.abs(stickyBox.y - headBox.y - headBox.height) <= 2, 'heading and project row stay sticky at ' + width);
+      assert.equal(await rail.locator('.rail-lists').evaluate(el => getComputedStyle(el).overflowY), 'visible');
       await expect(projects.getByRole('link', { name: 'All projects' })).toBeInViewport();
       await expect(projects.getByRole('link', { name: 'New project' })).toBeInViewport();
+      await rail.getByRole('button', { name: 'Manage', exact: true }).scrollIntoViewIfNeeded();
       await expect(rail.getByRole('button', { name: 'Manage', exact: true })).toBeInViewport();
       await expect(rail.locator('.rail-user')).toBeInViewport();
       await lists.evaluate(el => el.scrollTop = 0);

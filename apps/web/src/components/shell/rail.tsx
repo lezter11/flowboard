@@ -87,8 +87,8 @@ export function Rail() {
     previousProject.current = { id: projectId, opening };
     const entering = previous ? previous.id !== projectId : false;
     const key = 'project:' + projectId;
-    if (groups[key] && (entering || (opening && !previous?.opening))) setGroup(key, false);
-  }, [projectId, groups, setGroup, opening]);
+    if (entering || (opening && !previous?.opening)) projects.forEach(item => setGroup('project:' + item.id, 'project:' + item.id !== key));
+  }, [projectId, projects, setGroup, opening]);
   const [dialogId, setDialogId] = useState<string>();
   const dialogProject = projects.find(item => item.id === dialogId);
   useEffect(() => {
