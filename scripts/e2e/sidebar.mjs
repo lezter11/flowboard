@@ -15,12 +15,13 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await expect(options).toBeVisible();
   {
     const session = '**/api/v1/session';
+    const projectIds = Array.from({ length: 8 }, () => crypto.randomUUID());
     await page.route(session, async route => {
       const response = await route.fetch();
       const body = await response.json();
       const [project] = body.data.accessibleProjects;
       for (let i = 0; i < 8; i++) {
-        body.data.accessibleProjects.push({ ...project, id: crypto.randomUUID(), name: 'Alpha ' + i,
+        body.data.accessibleProjects.push({ ...project, id: projectIds[i], name: 'Alpha ' + i,
           isOwned: i !== 7, role: i === 7 ? 'viewer' : 'owner' });
       }
       await route.fulfill({ response, json: body });
@@ -38,6 +39,17 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
     await expect(projects.locator('.rail-projects > ul > li')).toHaveCount(6);
     await expect(projects.getByRole('region', { name: 'Shared with you' }).getByRole('link', { name: 'Alpha 7' })).toBeVisible();
     await expect(projects.getByRole('region', { name: 'Yours' }).getByRole('link', { name: fixture.project.name })).toHaveAttribute('aria-current', 'true');
+    const before = page.url();
+    await projects.getByRole('button', { name: 'Show boards in Alpha 7' }).click();
+    await expect(projects.getByRole('region', { name: 'Alpha 7 boards' })).toBeVisible();
+    await expect(board(fixture.board.name)).toBeVisible();
+    await expect(page).toHaveURL(before);
+    if (output) await page.screenshot({ path: output + '/two-open.png' });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(projects.getByRole('button', { name: 'Hide boards in Alpha 7' })).toHaveAttribute('aria-expanded', 'true');
+    await projects.getByRole('button', { name: 'Hide boards in Alpha 7' }).click();
+    // Reaching that arrow scrolled the list; the checks below start from the top.
+    await rail.locator('.rail-lists').evaluate(el => el.scrollTop = 0);
     const collapse = rail.getByRole('button', { name: 'Collapse sidebar to icons' });
     for (const width of [1440, 1024, 390, 320, 421]) {
       await page.setViewportSize({ width, height: width > 768 ? 800 : 740 });
@@ -75,6 +87,7 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       if (width === 1440) {
         await collapse.click();
         await expect(collapse).toHaveAttribute('aria-pressed', 'true');
+        await expect(projects.locator('.project-toggle')).toHaveCount(0);
         await expect(board(fixture.board.name)).toBeVisible();
         await expect(rail.getByRole('link', { name: 'Trash', exact: true })).toBeVisible();
         await expect(projects.getByRole('link', { name: 'New project' })).toBeVisible();
@@ -96,6 +109,14 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await board(fixture.hiddenBoard.name).click();
   await expect(title).toHaveText(fixture.hiddenBoard.name);
   await expect(board(fixture.hiddenBoard.name)).toHaveAttribute('aria-current', 'page');
+
+  await projects.getByRole('link', { name: 'Overview', exact: true }).click();
+  await expect(page).toHaveURL(/\/project\?id=/);
+  await rail.getByRole('button', { name: 'Hide boards in ' + fixture.project.name }).click();
+  await expect(board(fixture.hiddenBoard.name)).toHaveCount(0);
+  await board(fixture.project.name).click();
+  await expect(board(fixture.hiddenBoard.name)).toBeVisible();
+  await expect(title).toHaveText(fixture.hiddenBoard.name);
 
   await page.keyboard.press('n');
   await expect(quickAdd).toBeFocused();
@@ -150,6 +171,10 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await page.goto(`${base}/inbox`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Show navigation', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Main navigation' })).toBeVisible();
+  await rail.getByRole('button', { name: 'Hide boards in ' + fixture.project.name }).click();
+  await expect(page.getByRole('dialog', { name: 'Main navigation' })).toBeVisible();
+  await rail.getByRole('button', { name: 'Show boards in ' + fixture.project.name }).click();
+  await expect(board(fixture.board.name)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Main navigation' })).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

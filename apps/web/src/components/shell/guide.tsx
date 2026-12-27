@@ -136,6 +136,9 @@ export function Guide({ actor }: { actor: string }) {
   }, [closeNav, overlay, toast, run]);
 
   useEffect(() => {
+    if (run.step === 'board') {
+      document.querySelector<HTMLButtonElement>('#rail [data-current-project][aria-expanded="false"]')?.click();
+    }
     const id = active ?? offer;
     if (!id || guideHidden(path) || run.step) return;
     let navigating = false;
@@ -159,6 +162,12 @@ export function Guide({ actor }: { actor: string }) {
         return;
       }
       if (index < 0 || (steps.length && !paused)) return;
+      // Resolve the walkthrough against visible links, even after a saved collapse.
+      const toggle = document.querySelector<HTMLButtonElement>('#rail [data-current-project][aria-expanded="false"]');
+      if (toggle && tours[id].some(step => ['overview', 'boards', 'create-board'].includes(step.target))) {
+        toggle.click();
+        return;
+      }
       const state = preparationState(paused, resume, searching);
       if (state === 'search') searching++;
       if (state === 'expired') {
@@ -225,7 +234,7 @@ export function Guide({ actor }: { actor: string }) {
     prepare();
     const check = window.setInterval(prepare, 300);
     return () => clearInterval(check);
-  }, [paused, current, resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router, toast]);
+  }, [run.step, paused, current, resume, active, offer, actor, path, index, steps, boards, boardId, boardsLoaded, projectId, projects, router, toast]);
 
   // The project list can refresh after its form has closed and the tour is back on a later step.
   // Look again as soon as the first project or board exists, so its steps are not lost.

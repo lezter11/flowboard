@@ -51,3 +51,14 @@ export function progressSummary(cards: { active: number; byCategory: { done: num
   const done = cards.byCategory.done;
   return { done, total: cards.active, overdue: cards.overdue, percent: Math.round((done / cards.active) * 100) };
 }
+
+export function projectExpanded(closed: boolean | undefined, current: boolean, compact: boolean) {
+  return compact ? current : !(closed ?? !current);
+}
+
+export function projectDestination(projectId: string, boards: readonly Listed[], last: string | null, preferred: string | null) {
+  const id = newCardBoard(boards, last, preferred);
+  return id ? '/board?id=' + encodeURIComponent(id) : '/project?id=' + encodeURIComponent(projectId);
+}
+
+export const lastBoardKey = (actorId: string, projectId: string) => `flowboard.last-board.${actorId}.${projectId}`;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forgetProject, readRememberedProject, REMEMBERED_PROJECT_KEY, rememberProject, sidebarProject } from '../src/lib/remembered-project.ts';
-import { newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP } from '../src/lib/sidebar-items.ts';
+import { projectDestination, projectExpanded, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP } from '../src/lib/sidebar-items.ts';
 import { isSingleKey, singleKeysOn } from '../src/lib/shortcut-rules.ts';
 
 const memory = () => { const map = new Map<string, string>(); return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); }, removeItem: (k: string) => { map.delete(k); } }; };
@@ -96,4 +96,21 @@ test('one-letter shortcuts stay out of typing, dialogs, menus and key combinatio
   for (const place of ['input', 'textarea', 'select', '[contenteditable]', '[role="dialog"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]']) assert.equal(isSingleKey(press({}, place), 'n', true), false, place);
   for (const more of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { defaultPrevented: true }, { key: 'm' }]) assert.equal(isSingleKey(press(more), 'n', true), false, JSON.stringify(more));
   assert.deepEqual([singleKeysOn(null), singleKeysOn('on'), singleKeysOn('off')], [true, true, false]);
+});
+
+test('project rows default to current, respect saved choices and keep mini focused', () => {
+  assert.equal(projectExpanded(undefined, true, false), true);
+  assert.equal(projectExpanded(undefined, false, false), false);
+  assert.equal(projectExpanded(true, true, false), false);
+  assert.equal(projectExpanded(false, false, false), true);
+  assert.equal(projectExpanded(false, false, true), false);
+  assert.equal(projectExpanded(true, true, true), true);
+});
+
+test('project links prefer the last accessible open board, default, first, then overview', () => {
+  const rows = ['first', 'default', 'last', 'old'].map(id => ({ id, isArchived: id === 'old' }));
+  assert.equal(projectDestination('p', rows, 'last', 'default'), '/board?id=last');
+  assert.equal(projectDestination('p', rows, 'old', 'default'), '/board?id=default');
+  assert.equal(projectDestination('p', rows, 'missing', null), '/board?id=first');
+  assert.equal(projectDestination('p q', [], null, null), '/project?id=p%20q');
 });

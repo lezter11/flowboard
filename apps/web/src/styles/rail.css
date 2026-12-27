@@ -156,3 +156,12 @@ html[data-theme="dark"] .rail-projects [aria-current="true"] { background: var(-
 .rail-projects [aria-current="true"] .workspace-avatar { outline: 2px solid currentColor; outline-offset: 1px; }
 .rail-lists .nav-section .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-lists .nav-add { flex: none; }
+
+.project-row { display: flex; align-items: stretch; }
+.project-row .nav-item { flex: 1; min-width: 0; }
+.project-toggle { display: grid; place-items: center; width: 38px; flex: none; border-radius: 9px; cursor: pointer; color: var(--muted); }
+.project-toggle:hover { background: var(--surface); color: var(--ink); }
+.project-toggle[aria-expanded="false"] .nav-chevron { transform: rotate(-90deg); }
+@media (pointer: coarse) {
+  .project-toggle { width: 44px; min-height: 44px; }
+}
