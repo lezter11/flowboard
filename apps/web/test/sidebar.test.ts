@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forgetProject, readRememberedProject, REMEMBERED_PROJECT_KEY, rememberProject, sidebarProject } from '../src/lib/remembered-project.ts';
-import { projectDestination, projectExpanded, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP } from '../src/lib/sidebar-items.ts';
+import { projectDestination, projectExpanded, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, BOARD_LIST_CAP, lastBoardKey, readLastBoard } from '../src/lib/sidebar-items.ts';
 import { isSingleKey, singleKeysOn } from '../src/lib/shortcut-rules.ts';
 
 const memory = () => { const map = new Map<string, string>(); return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); }, removeItem: (k: string) => { map.delete(k); } }; };
@@ -113,4 +113,15 @@ test('project links prefer the last accessible open board, default, first, then 
   assert.equal(projectDestination('p', rows, 'old', 'default'), '/board?id=default');
   assert.equal(projectDestination('p', rows, 'missing', null), '/board?id=first');
   assert.equal(projectDestination('p q', [], null, null), '/project?id=p%20q');
+  assert.equal(projectDestination('p q', null, 'unverified', 'default'), '/project?id=p%20q&openBoard=1');
+});
+
+test('project links use device history for this person and project only, even when opened in a new tab', () => {
+  const store = memory();
+  const last = { projectId: 'p', boardId: 'server' };
+  store.setItem(lastBoardKey('ann', 'p'), 'device');
+  assert.equal(readLastBoard('ann', 'p', last, store), 'device');
+  assert.equal(readLastBoard('ben', 'p', last, store), 'server');
+  assert.equal(readLastBoard('ann', 'q', last, store), null);
+  assert.equal(readLastBoard('ann', 'p', last, { getItem() { throw Error('blocked'); } }), 'server');
 });

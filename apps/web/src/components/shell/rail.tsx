@@ -21,7 +21,7 @@ import { useActiveProject } from '@/lib/active-project';
 import { projectTone } from '@/lib/portfolio';
 import { isSingleKey } from '@/lib/shortcut-rules';
 import { useSingleKeys } from '@/lib/shortcuts';
-import { lastBoardKey, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, type ManageItem } from '@/lib/sidebar-items';
+import { lastBoardKey, readLastBoard, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, type ManageItem } from '@/lib/sidebar-items';
 import { ProjectSwitcher } from './project-switcher';
 import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
@@ -75,6 +75,17 @@ export function Rail() {
   const [mini, toggleMini] = useRailMini();
   const groupsState = useRailGroups();
   const [groups, setGroup] = groupsState;
+  // Keep a saved collapse on reload, but reveal a project entered via search, All projects or Back.
+  const opening = pathname === '/project' && params.get('openBoard') === '1';
+  const previousProject = useRef<{ id: string; opening: boolean } | null>(null);
+  useEffect(() => {
+    if (!projectId) return;
+    const previous = previousProject.current;
+    previousProject.current = { id: projectId, opening };
+    const entering = previous ? previous.id !== projectId : false;
+    const key = 'project:' + projectId;
+    if (groups[key] && (entering || (opening && !previous?.opening))) setGroup(key, false);
+  }, [projectId, groups, setGroup, opening]);
   const [dialogId, setDialogId] = useState<string>();
   const dialogProject = projects.find(item => item.id === dialogId);
   useEffect(() => {
@@ -140,7 +151,7 @@ export function Rail() {
   const arrows = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .project-toggle, .nav-add')).filter((el) => !el.closest('[inert], [hidden]'));
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a.nav-item, button.nav-item, .nav-group-head, .project-toggle, .nav-add')).filter((el) => !el.closest('[inert], [hidden]') && el.getClientRects().length > 0);
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     event.preventDefault();
@@ -212,8 +223,9 @@ export function Rail() {
               <h2 className="nav-label" id="railProject">Projects</h2>
               {!!projects.length && <Link className="nav-add" href="/projects?new=1" aria-label="New project" data-tooltip="New project" data-tip-side="right" onClick={close}><Icon name="plus" /></Link>}
             </div>
-            <ProjectSwitcher projects={projects} current={project} onNavigate={close} compact={compact} actorId={actor?.id ?? ''}
-              groupsState={groupsState} lastBoard={id => last?.projectId === id ? last.boardId ?? null : null}>
+            <ProjectSwitcher projects={projects} current={project} onNavigate={close} compact={compact}
+              groupsState={groupsState} lastBoard={id => onBoard && id === projectId && board && !board.board.isArchived
+                ? boardId : readLastBoard(actor?.id ?? '', id, last)}>
               {(row, list) => {
                 const selected = row.id === projectId;
                 const { shown } = sidebarBoards(list, selected ? inView : [], true);
@@ -229,7 +241,7 @@ export function Rail() {
                       <li><NavLink tour="overview" tourEnabled={selected} href={query('/project', { id: row.id })} mark={<Icon name="grid" />} label="Overview" active={selected && pathname === '/project'} onNavigate={close} /></li>
                       {shown.map((item) => (
                         <li key={item.id}>
-                          <NavLink tour="boards" tourEnabled={selected} href={query('/board', { id: item.id, boards: selected && merged ? item.id : null })} label={item.name} active={selected && onBoard && item.id === boardId} inView={selected && item.id !== boardId && inView.includes(item.id)} onNavigate={close}
+                          <NavLink tour="boards" tourEnabled={selected && item === shown[0]} href={query('/board', { id: item.id, boards: selected && merged ? item.id : null })} label={item.name} active={selected && onBoard && item.id === boardId} inView={selected && item.id !== boardId && inView.includes(item.id)} onNavigate={close}
                             mark={<span className={`nav-dot tone-${projectTone(item.id)}`} aria-hidden="true"><b>{item.name.trim().slice(0, 1).toUpperCase()}</b></span>} />
                         </li>
                       ))}

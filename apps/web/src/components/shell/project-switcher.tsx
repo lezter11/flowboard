@@ -1,14 +1,11 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Board } from '@flowboard/contracts';
-import { useRouter } from '@/lib/guarded-router';
-import { api } from '@/lib/api';
-import { readPortfolioBoards } from '@/lib/portfolio-state';
-import { lastBoardKey, projectDestination, projectExpanded } from '@/lib/sidebar-items';
+import type { Board, SessionProjectSummary } from '@flowboard/contracts';
+import { usePollKeys } from '@/components/polling';
+import { useProjectBoards } from '@/lib/portfolio';
+import { projectDestination, projectExpanded } from '@/lib/sidebar-items';
 import type { useRailGroups } from '@/lib/rail-state';
 import { useId, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { SessionProjectSummary } from '@flowboard/contracts';
 import { Icon } from '@/components/ui/icon';
 import { sidebarProjects } from '@/lib/project-switcher';
 
@@ -17,44 +14,32 @@ type Props = {
   current: SessionProjectSummary | null;
   onNavigate: () => void;
   compact: boolean;
-  actorId: string;
   groupsState: ReturnType<typeof useRailGroups>;
   lastBoard: (id: string) => string | null;
   children: (project: SessionProjectSummary, boards: Board[]) => ReactNode;
 };
 
-function ProjectRow({ item, current, compact, groupsState, actorId, lastBoard, onNavigate, children }: Omit<Props, 'projects'> & { item: SessionProjectSummary }) {
+function ProjectRow({ item, current, compact, groupsState, lastBoard, onNavigate, children }: Omit<Props, 'projects'> & { item: SessionProjectSummary }) {
   const id = useId();
-  const client = useQueryClient();
-  const router = useRouter();
   const selected = current?.id === item.id;
   const key = 'project:' + item.id;
   const [groups, setGroup] = groupsState;
   const open = projectExpanded(groups[key], selected, compact);
-  const options = {
-    queryKey: ['boards', item.id],
-    queryFn: () => readPortfolioBoards(client, item.id, () => api.listProjectBoards(item.id)),
-    retry: false,
-  };
-  const list = useQuery({ ...options, enabled: open && !selected });
-  const destination = (boards: Board[]) => {
-    let last = lastBoard(item.id);
-    try { last = localStorage.getItem(lastBoardKey(actorId, item.id)) || last; } catch {}
-    return projectDestination(item.id, boards, last, item.defaultBoardId ?? null);
-  };
-  const fallback = '/project?id=' + encodeURIComponent(item.id);
+  const list = useProjectBoards(open || selected ? item.id : null);
+  usePollKeys([['boards', item.id]], open && !selected);
+  const boards = list.isSuccess ? list.data : [];
+  const unavailable = list.isError || list.isPaused;
+  const known = compact || unavailable ? [] : list.isPending || list.isStale ? null : boards;
+  const hint = unavailable ? 'Couldn’t load boards.' : list.isPending ? 'Loading boards…'
+    : !boards.some(board => !board.isArchived) ? 'No open boards available to you.' : '';
 
   return <li>
     <div className="project-row">
       <Link className="nav-item" aria-current={selected ? 'true' : undefined}
-        href={compact || list.isError ? fallback : destination(list.data ?? [])} prefetch={false}
-        onNavigate={event => {
+        href={projectDestination(item.id, known, lastBoard(item.id), item.defaultBoardId ?? null)} prefetch={false}
+        onNavigate={() => {
           onNavigate();
-          if (compact) return;
-          setGroup(key, false);
-          if (list.data && !list.isError && !list.isStale) return;
-          event.preventDefault();
-          void client.fetchQuery(options).then(boards => router.push(destination(boards)), () => router.push(fallback));
+          if (!compact) setGroup(key, false);
         }}
         data-tooltip={item.name} data-tip-side="right" data-tip-when="cut">
         <span className="workspace-avatar" aria-hidden="true">{item.name.slice(0, 2).toUpperCase()}</span>
@@ -66,9 +51,8 @@ function ProjectRow({ item, current, compact, groupsState, actorId, lastBoard, o
       </button>}
     </div>
     <div id={id} hidden={!open}>
-      {open && children(item, list.isError ? [] : list.data ?? [])}
-      {open && list.isPending && <small className="project-hint">Loading boards…</small>}
-      {open && list.isError && <small className="project-hint">Couldn’t load boards.</small>}
+      {open && children(item, boards)}
+      <div role="status">{open && hint && <p className="project-hint"><span className="sr-only">{item.name}. </span>{hint}</p>}</div>
     </div>
   </li>;
 }

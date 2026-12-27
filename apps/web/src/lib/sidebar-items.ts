@@ -1,4 +1,4 @@
-import type { Board, SessionProjectSummary } from '@flowboard/contracts';
+import type { Board, LastLocation, SessionProjectSummary } from '@flowboard/contracts';
 import { can, normalizeRole } from './roles.ts';
 
 export type ManageItem = 'people' | 'import' | 'settings' | 'trash';
@@ -56,9 +56,20 @@ export function projectExpanded(closed: boolean | undefined, current: boolean, c
   return compact ? current : !(closed ?? !current);
 }
 
-export function projectDestination(projectId: string, boards: readonly Listed[], last: string | null, preferred: string | null) {
+export function projectDestination(projectId: string, boards: readonly Listed[] | null, last: string | null, preferred: string | null) {
+  // Unknown is different from empty. Let the destination tab check access and choose the board.
+  const overview = '/project?id=' + encodeURIComponent(projectId);
+  if (!boards) return overview + '&openBoard=1';
   const id = newCardBoard(boards, last, preferred);
-  return id ? '/board?id=' + encodeURIComponent(id) : '/project?id=' + encodeURIComponent(projectId);
+  return id ? '/board?id=' + encodeURIComponent(id) : overview;
 }
 
 export const lastBoardKey = (actorId: string, projectId: string) => `flowboard.last-board.${actorId}.${projectId}`;
+
+export function readLastBoard(actorId: string, projectId: string, last?: LastLocation | null, storage?: Pick<Storage, 'getItem'>) {
+  try {
+    const saved = (storage ?? localStorage).getItem(lastBoardKey(actorId, projectId));
+    if (saved) return saved;
+  } catch { /* Storage can be disabled. */ }
+  return last?.projectId === projectId ? last.boardId : null;
+}

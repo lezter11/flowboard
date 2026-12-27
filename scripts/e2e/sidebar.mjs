@@ -40,14 +40,41 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
     await expect(projects.getByRole('region', { name: 'Shared with you' }).getByRole('link', { name: 'Alpha 7' })).toBeVisible();
     await expect(projects.getByRole('region', { name: 'Yours' }).getByRole('link', { name: fixture.project.name })).toHaveAttribute('aria-current', 'true');
     const before = page.url();
-    await projects.getByRole('button', { name: 'Show boards in Alpha 7' }).click();
-    await expect(projects.getByRole('region', { name: 'Alpha 7 boards' })).toBeVisible();
+    const sharedList = '**/api/v1/projects/' + projectIds[7] + '/boards';
+    const release = Promise.withResolvers();
+    await page.route(sharedList, async route => {
+      await release.promise;
+      await route.fulfill({ json: { data: [] } });
+    });
+    await expect(board('Alpha 7')).toHaveAttribute('href', '/project?id=' + projectIds[7] + '&openBoard=1');
+    await board('Alpha 7').press('ArrowDown');
+    const toggle = projects.getByRole('button', { name: 'Show boards in Alpha 7' });
+    await expect(toggle).toBeFocused();
+    await toggle.press('Space');
+    await expect(projects.getByRole('status')).toContainText(['Loading boards…']);
+    release.resolve();
+    await expect(projects.getByRole('status')).toContainText(['No open boards available to you.']);
+    const shared = projects.getByRole('region', { name: 'Alpha 7 boards' });
+    await expect(shared.getByRole('link', { name: 'Overview' })).toBeVisible();
+    await expect(shared.getByRole('button', { name: 'New board' })).toHaveCount(0);
+    await expect(shared.locator('[data-tour]')).toHaveCount(0);
+    for (const target of ['overview', 'boards', 'create-board']) {
+      await expect(projects.locator('[data-tour="' + target + '"]')).toHaveCount(1);
+    }
     await expect(board(fixture.board.name)).toBeVisible();
     await expect(page).toHaveURL(before);
     if (output) await page.screenshot({ path: output + '/two-open.png' });
     await page.reload({ waitUntil: 'networkidle' });
     await expect(projects.getByRole('button', { name: 'Hide boards in Alpha 7' })).toHaveAttribute('aria-expanded', 'true');
     await projects.getByRole('button', { name: 'Hide boards in Alpha 7' }).click();
+    await page.unroute(sharedList);
+    const failedList = '**/api/v1/projects/' + projectIds[0] + '/boards';
+    await page.route(failedList, route => route.fulfill({ status: 503, json: {} }));
+    await projects.getByRole('button', { name: 'Show boards in Alpha 0' }).click();
+    await expect(projects.getByRole('status')).toContainText(['Couldn’t load boards.']);
+    await expect(board('Alpha 0')).toHaveAttribute('href', '/project?id=' + projectIds[0]);
+    await projects.getByRole('button', { name: 'Hide boards in Alpha 0' }).click();
+    await page.unroute(failedList);
     // Reaching that arrow scrolled the list; the checks below start from the top.
     await rail.locator('.rail-lists').evaluate(el => el.scrollTop = 0);
     const collapse = rail.getByRole('button', { name: 'Collapse sidebar to icons' });
@@ -93,6 +120,9 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
         await expect(projects.getByRole('link', { name: 'New project' })).toBeVisible();
         assert.ok(await lists.evaluate(el => el.scrollWidth <= el.clientWidth));
         if (output) await page.screenshot({ path: output + '/mini.png' });
+        await projects.getByRole('link', { name: 'All projects' }).press('ArrowDown');
+        await expect(board('People')).toBeFocused();
+        await lists.evaluate(el => el.scrollTop = 0);
         await collapse.click();
       }
     }
@@ -118,6 +148,9 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await expect(board(fixture.hiddenBoard.name)).toBeVisible();
   await expect(title).toHaveText(fixture.hiddenBoard.name);
 
+  // Follow an uncached link directly, without running the source row’s click handler.
+  await page.goto(base + '/project?id=' + fixture.project.id + '&openBoard=1', { waitUntil: 'networkidle' });
+  await expect(title).toHaveText(fixture.hiddenBoard.name);
   await page.keyboard.press('n');
   await expect(quickAdd).toBeFocused();
   await page.keyboard.type('nn');

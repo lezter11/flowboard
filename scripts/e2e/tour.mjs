@@ -198,11 +198,19 @@ export async function tourFlow({ browser, api, expect, observations }) {
     await expect(account).toBeFocused();
     const welcome = async () => (await pool.query("SELECT outcome FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id])).rows[0]?.outcome;
     await expect.poll(welcome).toBe('skipped');
+    // A saved collapse must not hide the board step, even if folded again during the tour.
+    const currentToggle = page.locator('#rail [data-current-project]');
+    await currentToggle.click();
+    await expect(currentToggle).toHaveAttribute('aria-expanded', 'false');
     // Forget that receipt, so the checks below prove what the second run saves by itself.
     await pool.query("DELETE FROM user_guides WHERE user_id=$1 AND guide_id='welcome'", [people.owner.user.id]);
     await account.click();
     await page.getByRole('menuitem', { name: 'Take the tour' }).click();
     await expect(guide).toContainText('Your boards');
+    await expect(currentToggle).toHaveAttribute('aria-expanded', 'true');
+    await currentToggle.press('Space');
+    await expect(currentToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#rail [data-guided][data-tour="boards"]')).toHaveCount(1);
     async function exercise(target, surface) {
       const control = page.locator('[data-guided][data-tour="' + target + '"]');
       for (let i = 0; i < 8 && !await control.isVisible(); i++) await press('Next');
