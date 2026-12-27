@@ -860,6 +860,9 @@ projectsRoutes.delete('/api/v1/projects/:projectId', authMiddleware, async (c) =
     await client.query('BEGIN');
     // Quota locks before row locks, in the same order as every other path.
     await lockUserQuota(client, actor.id);
+    // Someone else's project takes no lock at all. A project already gone falls through to the replay check.
+    const other = await client.query('SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE p.id=$1 AND w.owner_id<>$2', [id, actor.id]);
+    if (other.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
     await lockProjectQuota(client, id);
     await assertStillSignedIn(client, actor.id, c.get('sessionId'));
     const replay = await checkOrReplayReceipt(client, actor.id, 'actor', actor.id, key, path, body);

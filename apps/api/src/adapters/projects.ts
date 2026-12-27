@@ -351,7 +351,7 @@ export async function updateProjectSettings(
       description: string | null;
       brief: string | null;
       is_sample?: boolean;
-    archived: boolean;
+      archived: boolean;
       version: number;
       created_at: Date;
       updated_at: Date;

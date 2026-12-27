@@ -254,7 +254,7 @@ export type ProjectAccessSummaryResponse = z.infer<typeof projectAccessSummaryRe
 // required (scope: actor). Returns 201 { data: Project }, or 200 with replayed: true on a replay.
 export const createOwnProjectInputSchema = createProjectInputSchema.extend({ isSample: z.boolean().optional() }).strict();
 export const deleteSampleProjectResponseSchema = z.object({ data: z.object({ id: z.string().min(1) }), replayed: z.boolean() });
-export const deleteSampleProjectInputSchema = z.object({ name: z.string().min(1).max(100) }).strict();
+export const deleteSampleProjectInputSchema = z.object({ name: z.string().trim().min(1).max(100) }).strict();
 export type CreateOwnProjectInput = z.infer<typeof createOwnProjectInputSchema>;
 export const createOwnProjectResponseSchema = z.object({
   data: projectSchema,

@@ -3,27 +3,24 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
-import { MemoryStorageDriver } from '../src/adapters/storage.ts';
+import { MemoryStorageDriver, runWithStorageDriver } from '../src/adapters/storage.ts';
 import { createApp } from '../src/http/app.ts';
+import { acquireWriteGrantLock, acquireWritableProjectContextLock } from '../src/adapters/rbac.ts';
+import { processPendingStorageDeletions } from '../src/services/trash-purge.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
-import { createPool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { createPersonalAccessToken } from '../src/adapters/tokens.ts';
 import { dispatchHostedMcpRequest } from '../src/http/hosted-mcp-context.ts';
 import { createSession } from '../src/adapters/session.ts';
-import { localDatabaseUrl } from '../src/runtime/local-config.ts';
 import { countOwnedActiveProjects, countOwnedTotalProjects } from '../src/adapters/quotas.ts';
 
-test('Walkthrough owner-only sample removal', async () => {
-  const pool = createPool(localDatabaseUrl(process.env['DATABASE_URL']), 4);
-  setGlobalPool(pool);
+test('Walkthrough owner-only sample removal', async t => {
+  const { pool } = await lifecycleFixture(t);
   const storage = new MemoryStorageDriver();
   const app = createApp(async () => {}, { pool, storage });
   const suffix = crypto.randomBytes(8).toString('hex');
   const users = ['owner', 'manager', 'member', 'viewer'].map((role) => ({ role, id: `b18_${role}_${suffix}` }));
   const cookies = new Map<string, string>();
 
-  try {
-    await runMigrations(pool);
     for (const user of users) {
       await pool.query('INSERT INTO users (id,email,display_name,created_at,updated_at) VALUES ($1,$2,$3,NOW(),NOW())', [user.id, `${user.id}@example.test`, user.role]);
       const session = await createSession(user.id, 24, pool);
@@ -91,10 +88,29 @@ test('Walkthrough owner-only sample removal', async () => {
     await pool.query(`INSERT INTO card_image_uploads(workspace_id,project_id,card_id,uploader_id,id,filename,byte_length,content_type,staging_storage_key,sha256,state,expires_at,created_at,updated_at)
       VALUES ($1,$2,$3,$4,$5,'pending.png',1,'image/png',$6,repeat('b',64),'content_received',NOW()+interval '1 day',NOW(),NOW())`,
       [...scope,'upload_'+suffix,stagingKey]);
+    // Everything else a project can collect, including rows that only hang off another row.
+    await pool.query(`INSERT INTO project_links(id,workspace_id,project_id,title,url,position,created_at,updated_at)
+      VALUES ($1,$2,$3,'Spec','https://example.test/spec',0,NOW(),NOW())`,['link_'+suffix,sample.workspaceId,sample.id]);
+    await pool.query(`INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at)
+      VALUES ($1,$2,$3,'friend@example.test','viewer',repeat('c',64),$4,'pending',NOW()+interval '1 day',NOW(),NOW())`,['inv_'+suffix,sample.id,sample.workspaceId,owner]);
+    await pool.query(`INSERT INTO activity_log(id,workspace_id,project_id,card_id,actor_id,action,created_at)
+      VALUES ($1,$2,$3,$4,$5,'card.created',NOW())`,['act_'+suffix,sample.workspaceId,sample.id,'sample_'+suffix,owner]);
+    await pool.query(`INSERT INTO card_import_duplicates(workspace_id,project_id,board_id,external_id,card_id,row_hash,created_at)
+      VALUES ($1,$2,$3,'row-1',$4,'hash',NOW())`,[sample.workspaceId,sample.id,boardId,'sample_'+suffix]);
+    await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES ($1,$2,$3,$4,$5)`,
+      [boardId,sample.id,sample.workspaceId,users[2]!.id,owner]);
+    await pool.query(`INSERT INTO github_pull_requests(id,workspace_id,project_id,repository_id,repository,number,url,title,state,github_updated_at)
+      VALUES ($1,$2,$3,1,'acme/website',1,'https://github.com/acme/website/pull/1','Practice','open',NOW())`,['pr_'+suffix,sample.workspaceId,sample.id]);
+    await pool.query(`INSERT INTO card_pull_requests(card_id,pull_request_id,project_id,workspace_id) VALUES ($1,$2,$3,$4)`,
+      ['sample_'+suffix,'pr_'+suffix,sample.id,sample.workspaceId]);
     await pool.query(`INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes)
       VALUES ($1,$2,$3,'local-test','Local','http://localhost',ARRAY['projects:read'])`,['mcp_'+suffix,owner,sample.id]);
     await pool.query(`INSERT INTO project_github_connections(id,workspace_id,project_id,secret_salt,secret_key_id,secret_set_by,created_by)
       VALUES ($1,$2,$3,repeat('a',64),repeat('b',16),$4,$4)`,['ghc_'+crypto.randomUUID(),sample.workspaceId,sample.id,owner]);
+    await pool.query(`INSERT INTO github_webhook_deliveries(connection_id,delivery_id,body_sha256)
+      SELECT id,$2,repeat('d',64) FROM project_github_connections WHERE project_id=$1`,[sample.id,crypto.randomUUID()]);
+    await pool.query(`INSERT INTO mcp_oauth_access_tokens(id,token_hash,connection_id,resource,scopes)
+      VALUES ($1,repeat('e',64),$2,'http://localhost',ARRAY['projects:read'])`,['mat_'+suffix,'mcp_'+suffix]);
     await pool.query(`INSERT INTO notifications(id,workspace_id,project_id,card_id,user_id,type,title,body,link,created_at)
       VALUES ($1,$2,$3,$4,$5,'mention','Practice','Practice','/practice',NOW())`,
       ['ntf_'+suffix,sample.workspaceId,sample.id,'sample_'+suffix,users[1]!.id]);
@@ -125,10 +141,13 @@ test('Walkthrough owner-only sample removal', async () => {
       assert.match(row.table_name,/^[a-z_]+$/);
       assert.equal((await pool.query(`SELECT 1 FROM ${row.table_name} WHERE project_id=$1`,[sample.id])).rowCount,0,row.table_name);
     }
+    for (const table of ['github_webhook_deliveries','card_pull_requests','mcp_oauth_access_tokens','card_import_rows','comment_mentions']) {
+      assert.equal((await pool.query(`SELECT 1 FROM ${table}`)).rowCount,0,table);
+    }
+    const inbox = await app.request('/api/v1/notifications',{headers:{cookie:cookies.get('manager')!}});
+    assert.equal(inbox.status,200);
+    assert.equal((await inbox.text()).includes('Practice'),false);
     assert.deepEqual((await pool.query('SELECT id FROM projects WHERE id=ANY($1)',[[sample.id,normal.id]])).rows,[{id:normal.id}]);
-  } finally {
-    await pool.end();
-  }
 });
 
 test('Before 0036 ordinary projects still work and sample requests fail closed', async t => {
@@ -229,4 +248,66 @@ test('Sample deletion: request contract, kept mark, tokens, races and one per wo
   assert.deepEqual(user, { last_project_id: null, last_board_id: null });
   // A new sample can be made after the old one is gone.
   assert.equal((await make()).status, 201);
+});
+
+/** A sample with one board, one card, one waiting upload and a member who may write to it. */
+async function sampleWithMember(t: import('node:test').TestContext, storage: MemoryStorageDriver) {
+  const f = await lifecycleFixture(t);
+  const app = createApp(async () => {}, { pool: f.pool, storage });
+  const call = (method: string, path: string, body?: object) => app.request('http://localhost/api/v1'+path, {
+    method, headers: { cookie: `flowboard_session=${f.actors.owner!.session.id}`, origin: 'http://localhost', 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const made = await call('POST','/projects',{name:'Sample',isSample:true});
+  assert.equal(made.status, 201, await made.clone().text());
+  const sample = (await made.json() as any).data;
+  const board = await call('POST','/projects/'+sample.id+'/boards',{name:'Practice board'});
+  assert.equal(board.status, 201, await board.clone().text());
+  const boardId = (await board.json() as any).data.id;
+  const member = f.actors.outsider!.user.id;
+  await f.pool.query(`INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at) VALUES('pm_sample',$1,$2,$3,'member','active',NOW(),NOW())`,[sample.id,sample.workspaceId,member]);
+  await f.pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES($1,$2,$3,$4,$5)`,[boardId,sample.id,sample.workspaceId,member,f.actors.owner!.user.id]);
+  const column = (await f.pool.query('SELECT id FROM columns WHERE board_id=$1 LIMIT 1',[boardId])).rows[0].id;
+  await f.pool.query(`INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at) VALUES('sample_card',$1,$2,$3,$4,'Practice','none',100,'active',NOW(),NOW())`,[sample.workspaceId,sample.id,boardId,column]);
+  await f.pool.query(`INSERT INTO card_image_uploads(id,workspace_id,project_id,card_id,uploader_id,filename,byte_length,content_type,staging_storage_key,sha256,state,expires_at,created_at,updated_at)
+    VALUES('sample_upload',$1,$2,'sample_card',$3,'a.png',1,'image/png','sample/staging',repeat('a',64),'content_received',NOW()+interval '1 day',NOW(),NOW())`,[sample.workspaceId,sample.id,member]);
+  return { f, call, sample, boardId, member };
+}
+
+for (const projectLockToo of [false, true]) {
+  test(`A member write already under way does not deadlock the delete (project lock ${projectLockToo ? 'taken' : 'not taken'})`, async t => {
+    const { f, call, sample, boardId, member } = await sampleWithMember(t, new MemoryStorageDriver());
+    const write = await f.pool.connect();
+    try {
+      // The same steps the image routes take, paused halfway.
+      await write.query('BEGIN');
+      await acquireWriteGrantLock(write, sample.id, member, 'member', boardId);
+      if (projectLockToo) await acquireWritableProjectContextLock(write, sample.id, boardId);
+      const removal = call('DELETE','/projects/'+sample.id,{name:'Sample'});
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await write.query('SELECT 1 FROM card_image_uploads WHERE id=$1 FOR UPDATE',['sample_upload']);
+      await write.query('COMMIT');
+      const removed = await removal;
+      assert.equal(removed.status, 200, await removed.clone().text());
+    } finally {
+      await write.query('ROLLBACK').catch(() => {});
+      write.release();
+    }
+  });
+}
+
+test('Stored files are still removed after object storage was unavailable', async t => {
+  const storage = new MemoryStorageDriver();
+  const { f, call, sample } = await sampleWithMember(t, storage);
+  await storage.put('sample/staging', new Uint8Array([1]), 'image/png');
+  const remove = storage.delete.bind(storage);
+  storage.delete = async () => { throw new Error('storage unavailable'); };
+  const removed = await call('DELETE','/projects/'+sample.id,{name:'  Sample  '});
+  assert.equal(removed.status, 200, await removed.clone().text());
+  assert.equal((await f.pool.query("SELECT 1 FROM pending_storage_deletions WHERE storage_key='sample/staging'")).rowCount, 1);
+  storage.delete = remove;
+  await f.pool.query("UPDATE pending_storage_deletions SET next_retry_at=NOW() - interval '1 minute', lease_until=NULL, lease_token=NULL");
+  await runWithStorageDriver(storage, () => processPendingStorageDeletions(f.pool));
+  assert.equal(await storage.get('sample/staging'), null);
+  assert.equal((await f.pool.query('SELECT 1 FROM pending_storage_deletions')).rowCount, 0);
 });

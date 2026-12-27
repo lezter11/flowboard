@@ -22,16 +22,20 @@ const children = [
 ] as const;
 
 export async function removeSample(client: pg.ClientBase, owner: string, id: string, name: string) {
-  // Same order as other project writes: the workspace shared (other projects in it keep working), then this project exclusively.
+  // Same lock order as every member's write: workspace (shared, so other projects keep working), memberships, board grants,
+  // then the project. Taking the project first deadlocks against a write that already holds its membership row.
   const mine = await client.query(
     'SELECT 1 FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE p.id=$1 AND w.owner_id=$2 FOR SHARE OF w',
     [id, owner],
   );
+  if (!mine.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
+  await client.query('SELECT 1 FROM project_memberships WHERE project_id=$1 ORDER BY user_id FOR UPDATE', [id]);
+  await client.query('SELECT 1 FROM board_grants WHERE project_id=$1 ORDER BY board_id, user_id FOR UPDATE', [id]);
   const result = await client.query(
     `SELECT p.name FROM projects p WHERE p.id=$1 AND to_jsonb(p)->>'is_sample'='true' FOR UPDATE OF p`,
     [id],
   );
-  if (!mine.rowCount || !result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
+  if (!result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
   if (result.rows[0].name !== name) throw HttpError.conflict('SAMPLE_NAME_MISMATCH', 'Check the project name.');
 
   await client.query('SELECT id FROM cards WHERE project_id=$1 ORDER BY id FOR UPDATE', [id]);
