@@ -35,7 +35,7 @@ export async function lockProjectQuota(client: pg.ClientBase, projectId: string)
 export async function countOwnedActiveProjects(client: pg.Pool | pg.ClientBase, userId: string): Promise<number> {
   const res = await client.query<{ n: number }>(
     `SELECT COUNT(*)::int AS n FROM projects p JOIN workspaces w ON w.id = p.workspace_id
-     WHERE w.owner_id = $1 AND p.archived = FALSE`,
+     WHERE w.owner_id = $1 AND p.archived = FALSE AND (to_jsonb(p)->>'is_sample') IS DISTINCT FROM 'true'`,
     [userId],
   );
   return res.rows[0]?.n ?? 0;
@@ -51,7 +51,7 @@ export async function countActiveBoards(client: pg.ClientBase, projectId: string
 }
 
 export async function countOwnedTotalProjects(client: pg.ClientBase, userId: string): Promise<number> {
-  const res = await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=$1', [userId]);
+  const res = await client.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=$1 AND (to_jsonb(p)->>'is_sample') IS DISTINCT FROM 'true'`, [userId]);
   return res.rows[0]?.n ?? 0;
 }
 

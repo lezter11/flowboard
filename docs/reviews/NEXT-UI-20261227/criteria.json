@@ -1,0 +1,19 @@
+{
+  "criteriaVersion": "backend-review-v1",
+  "featureIds": [
+    "PRJ-01"
+  ],
+  "mandatoryCriteria": [
+    "Session Owner only with exact name and immutable creation marker",
+    "Deny ordinary, outsider, manager, member, viewer, PAT and hosted MCP",
+    "Replay safely and serialize edits; sample outside active and total quotas",
+    "Purge all project data and queue image removal transactionally; check all tables",
+    "Keep ordinary behavior available on pre-0036 schema"
+  ],
+  "requiredTests": {
+    "sample": "cd apps/api && NODE_ENV=test node --test --test-concurrency=1 test/sample-project.test.ts test/b18-own-projects.test.ts test/hosted-mcp-mounted.test.ts test/guides.test.ts test/job-health.test.ts test/google-identity-binding.test.ts test/github-connection.test.ts",
+    "contracts": "npm run test --workspace @flowboard/contracts",
+    "embedding": "npm run migrations:embed:check"
+  },
+  "scopeAndExclusions": "High risk. PRJ-01 walkthrough extension only. Mounted Hono session POST /api/v1/projects and DELETE /api/v1/projects/:projectId. One immutable sample per owner outside ordinary quotas, exact name and owner required, replay safe, deny normal, other roles and machine credentials. Serialize edits, purge project data and queue storage cleanup transactionally. Verify with local PostgreSQL node --test test/sample-project.test.ts, contract tests and migration embedding. No general deletion or deployment.\n"
+}

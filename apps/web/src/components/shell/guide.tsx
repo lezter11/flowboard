@@ -12,6 +12,8 @@ import { tours, type TourStep } from '@/lib/tours';
 import { useToast } from '../ui/toasts';
 import { continuation, guideHidden, preparationState, waitingForBoard, hasUsableBoard, restoreGuideFocus, retireStep, setupTarget } from '@/lib/guide-state';
 import { useShell } from './shell-context';
+import { PracticePanel } from './practice';
+import { usePractice } from '@/lib/use-practice';
 import './guide.css';
 
 function typing() {
@@ -46,6 +48,7 @@ export function Guide({ actor }: { actor: string }) {
   const { closeNav, overlay, menuRef } = useShell();
   const toast = useToast();
   const path = usePathname();
+  const run = usePractice(actor);
   const router = useRouter();
   const { projects, projectId, boards, boardsLoaded, boardId } = useActiveProject();
   const [offer, setOffer] = useState<GuideId | null>(null);
@@ -89,7 +92,7 @@ export function Guide({ actor }: { actor: string }) {
   useEffect(() => {
     let cancelled = false;
     void api.guides().then(({ data }) => {
-      if (cancelled || busy.current) return;
+      if (cancelled || busy.current || run.step) return;
       if (data.available) {
         for (const id of Object.keys(tours) as GuideId[]) {
           const outcome = remembered(actor, id);
@@ -104,7 +107,8 @@ export function Guide({ actor }: { actor: string }) {
   useEffect(() => {
     function replay(event: Event) {
       const id = (event as CustomEvent<GuideId>).detail;
-      if (!Object.hasOwn(tours, id)) return;
+      const practice = event.type === 'start-practice';
+      if (!practice && !Object.hasOwn(tours, id)) return;
       if (hasUnsaved()) {
         toast('Save or discard your draft before starting the tour.');
         return;
@@ -117,16 +121,23 @@ export function Guide({ actor }: { actor: string }) {
       setSteps([]);
       setOffer(null);
       setPaused(false);
+      if (practice) {
+        setActive(null);
+        if (!run.step) run.start();
+        return;
+      }
+      if (run.step) run.end();
       setActive(id);
       setIndex(0);
     }
+    window.addEventListener('start-practice', replay);
     window.addEventListener('take-tour', replay);
-    return () => window.removeEventListener('take-tour', replay);
-  }, [closeNav, overlay, toast]);
+    return () => { window.removeEventListener('take-tour', replay); window.removeEventListener('start-practice', replay); };
+  }, [closeNav, overlay, toast, run]);
 
   useEffect(() => {
     const id = active ?? offer;
-    if (!id || guideHidden(path)) return;
+    if (!id || guideHidden(path) || run.step) return;
     let navigating = false;
     let empty = 0;
     let searching = 0;
@@ -139,9 +150,9 @@ export function Guide({ actor }: { actor: string }) {
       if (!active) {
         if (path === '/board' && !document.querySelector('[data-tour-edit]')) return;
         // Someone in several projects has not chosen one yet. Wait, or they would only see the steps that need no board.
-        if (!projectId && projects.some(item => !item.isArchived)) return;
+        if (id !== 'welcome' && !projectId && projects.some(item => !item.isArchived)) return;
         if (remembered(actor, id)) return;
-        if (!resolveSteps(tours[id]).length && !(projectId && hasUsableBoard(boardsLoaded, boards))) return;
+        if (id !== 'welcome' && !resolveSteps(tours[id]).length && !(projectId && hasUsableBoard(boardsLoaded, boards))) return;
         origin.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
           ? document.activeElement : document.getElementById('main');
         setActive(id);
@@ -358,6 +369,7 @@ export function Guide({ actor }: { actor: string }) {
     };
   }, [active, current, index, steps, paused, path, boardId]);
 
+  if (run.step && !guideHidden(path)) return <PracticePanel key={run.step} run={run} />;
   if (guideHidden(path) || paused || !active || (index >= 0 && !current)) return null;
   const action = guideAction(index, steps.length);
   return <aside data-guide="" role="region" ref={panel} tabIndex={-1}
@@ -366,12 +378,18 @@ export function Guide({ actor }: { actor: string }) {
     <div aria-live="polite" aria-atomic="true">
       {current && <small>{index + 1} of {steps.length}</small>}
       <strong id="guide-title">{current?.title ?? 'Want a quick look around?'}</strong>
-      <p id="guide-copy">{current?.body ?? 'About a minute.'}</p>
+      <p id="guide-copy">{current?.body ?? (active === 'welcome' ? 'Try the walkthrough to practise in a sample project. Choose Start for a quick tour.' : 'About a minute.')}</p>
     </div>
     <div className="guide-actions">
       <button onClick={() => finish(current ? 'skipped' : 'dismissed')}>{current ? 'Skip tour' : 'Not now'}</button>
       {current && <button disabled={!index} onClick={() => { stepped.current = true; setIndex(index - 1); }}>Back</button>}
-      <button className="guide-primary" onClick={() => { if (action === 'Finish') finish('completed'); else { stepped.current = true; setIndex(index + 1); } }}>
+      {!current && active === 'welcome' && <button className="guide-primary" onClick={() => {
+        busy.current = true;
+        setActive(null);
+        setOffer(null);
+        run.start();
+      }}>Try the walkthrough</button>}
+      <button className={!current && active === 'welcome' ? '' : 'guide-primary'} onClick={() => { if (action === 'Finish') finish('completed'); else { stepped.current = true; setIndex(index + 1); } }}>
         {action}
       </button>
     </div>

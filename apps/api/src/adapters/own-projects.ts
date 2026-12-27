@@ -51,18 +51,20 @@ export async function insertProjectRow(
   workspaceId: string,
   name: string,
   description: string | null,
+  sample = false,
 ): Promise<Project> {
   const projectId = 'prj_' + crypto.randomUUID();
   const nowIso = new Date().toISOString();
   const res = await client.query<ProjectRow>(
-    `INSERT INTO projects (id, workspace_id, name, description, archived, version, created_at, updated_at, key_prefix)
-     VALUES ($1, $2, $3, $4, FALSE, 1, $5, $5, $6)
+    `INSERT INTO projects (id, workspace_id, name, description, archived, version, created_at, updated_at, key_prefix${sample ? ", is_sample" : ""})
+     VALUES ($1, $2, $3, $4, FALSE, 1, $5, $5, $6${sample ? ", TRUE" : ""})
      RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at`,
     [projectId, workspaceId, name, description, nowIso, projectKeyPrefix(name)],
   );
   const row = res.rows[0];
   if (!row) throw new HttpError(500, 'INTERNAL_ERROR', 'Failed to insert project row.');
   return {
+    ...(sample ? { isSample: true } : {}),
     id: row.id,
     workspaceId: row.workspace_id,
     name: row.name,

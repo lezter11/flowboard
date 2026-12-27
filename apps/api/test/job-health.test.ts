@@ -21,7 +21,7 @@ test('a stopped or failing job is noticed, before and after migration 0035', asy
   ], (results) => recordJobRuns(f.pool, results));
   await run(true);
   assert.deepEqual(await health(), [200, 'unknown'], 'calm before the table exists');
-  assert.deepEqual((await runMigrations(f.pool)).applied.map((item) => item.version), ['0035']);
+  assert.deepEqual((await runMigrations(f.pool)).applied.map((item) => item.version), ['0035', '0036']);
   assert.deepEqual(await health(), [503, 'late'], 'nothing has run yet');
   await assert.rejects(run(false), /mail down/);
   assert.deepEqual(await health(), [503, 'late'], 'a job that never worked is not hidden by one that does');

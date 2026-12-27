@@ -30,6 +30,7 @@ export const sessionProjectSummarySchema = z.object({
   // Optional, additive: set only when the caller can read that board, else null.
   defaultBoardId: z.string().min(1).nullable().optional(),
   role: roleSchema,
+  isSample: z.boolean().optional(),
   isArchived: z.boolean(),
   version: z.number().int().nonnegative(),
   createdAt: utcIsoTimestampSchema,

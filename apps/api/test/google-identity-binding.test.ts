@@ -131,6 +131,7 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
       { version: '0033', name: '0033_github_pull_requests.sql' },
       { version: '0034', name: '0034_user_guides.sql' },
       { version: '0035', name: '0035_job_runs.sql' },
+      { version: '0036', name: '0036_sample_projects.sql' },
     ]);
     assert.deepEqual((await runMigrations(pool)).applied, []);
     const row = (await pool.query('SELECT google_issuer, google_subject, google_email_conflict FROM users WHERE id = $1', [legacy.user.id])).rows[0];

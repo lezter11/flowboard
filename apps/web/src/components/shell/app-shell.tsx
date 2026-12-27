@@ -6,6 +6,7 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from '@/lib/session';
+import { PracticeProjectDialog } from '@/components/project/new-project-dialog';
 import { Rail } from './rail';
 import { Topbar } from './topbar';
 import { ShellProvider, useShell } from './shell-context';
@@ -89,6 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Frame>{children}</Frame>
         <HoverTip />
         <SearchPalette />
+        <PracticeProjectDialog />
       </ToastProvider>
     </ShellProvider>
   );

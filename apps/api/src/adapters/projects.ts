@@ -107,7 +107,7 @@ export async function getWorkspaceProjects(
   let params: unknown[];
 
   if (isOwner) {
-    query = `SELECT p.id, p.workspace_id, p.name, p.description, p.archived, p.version, p.created_at, p.updated_at,
+    query = `SELECT p.id, p.workspace_id, p.name, p.description, (to_jsonb(p)->>'is_sample')::boolean AS is_sample, p.archived, p.version, p.created_at, p.updated_at,
                     dbd.id AS default_board_id
              FROM projects p
              JOIN workspaces w ON w.id = p.workspace_id
@@ -118,7 +118,7 @@ export async function getWorkspaceProjects(
              LIMIT $5`;
     params = [workspaceId, actor.id, cursorPayload?.name ?? null, cursorPayload?.id ?? null, limit + 1];
   } else {
-    query = `SELECT p.id, p.workspace_id, p.name, p.description, p.archived, p.version, p.created_at, p.updated_at,
+    query = `SELECT p.id, p.workspace_id, p.name, p.description, (to_jsonb(p)->>'is_sample')::boolean AS is_sample, p.archived, p.version, p.created_at, p.updated_at,
                     dbd.id AS default_board_id
              FROM projects p
              JOIN workspaces w ON w.id = p.workspace_id
@@ -136,6 +136,7 @@ export async function getWorkspaceProjects(
     workspace_id: string;
     name: string;
     description: string | null;
+    is_sample?: boolean;
     archived: boolean;
     version: number;
     created_at: Date;
@@ -152,6 +153,7 @@ export async function getWorkspaceProjects(
     name: row.name,
     description: row.description,
     defaultBoardId: row.default_board_id,
+    ...(row.is_sample ? { isSample: true } : {}),
     isArchived: Boolean(row.archived),
     version: row.version,
     createdAt: new Date(row.created_at).toISOString(),
@@ -198,7 +200,7 @@ export async function getAllAccessibleProjects(
       p.workspace_id,
       p.name,
       p.description,
-      p.archived,
+      (to_jsonb(p)->>'is_sample')::boolean AS is_sample, p.archived,
       p.version,
       p.created_at,
       p.updated_at,
@@ -224,6 +226,7 @@ export async function getAllAccessibleProjects(
     workspace_id: string;
     name: string;
     description: string | null;
+    is_sample?: boolean;
     archived: boolean;
     version: number;
     created_at: Date;
@@ -241,6 +244,7 @@ export async function getAllAccessibleProjects(
     name: row.name,
     description: row.description,
     defaultBoardId: row.default_board_id,
+    ...(row.is_sample ? { isSample: true } : {}),
     isArchived: Boolean(row.archived),
     version: row.version,
     createdAt: new Date(row.created_at).toISOString(),
@@ -346,7 +350,8 @@ export async function updateProjectSettings(
       name: string;
       description: string | null;
       brief: string | null;
-      archived: boolean;
+      is_sample?: boolean;
+    archived: boolean;
       version: number;
       created_at: Date;
       updated_at: Date;

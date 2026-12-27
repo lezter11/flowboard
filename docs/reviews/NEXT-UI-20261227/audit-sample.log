@@ -1,0 +1,104 @@
+▶ B-18: owned project and shared board permissions
+  ✔ member and viewer cannot create shared boards; manager can (22.119125ms)
+  ✔ each shared role can create a project of their own without a workspace (16.748958ms)
+  ✔ a supplied workspaceId is rejected (1.309875ms)
+  ✔ project limit rejects the fourth create but allows replay at the cap (55.633708ms)
+  ✔ board limit applies across creators and hides the count from a manager (76.582542ms)
+  ✔ archive frees a board slot and an archived board cannot reopen at the cap (37.550917ms)
+  ✔ two project creates waiting at the same quota lock cannot exceed the cap (41.519ms)
+  ✔ two board creates waiting at the project quota lock cannot exceed the cap (36.267375ms)
+  ✔ project archive frees a slot and reopening at the cap is rejected (29.169542ms)
+  ✔ existing over-limit projects are preserved and further creation is refused (7.544375ms)
+✔ B-18: owned project and shared board permissions (413.61ms)
+✔ only the Owner and a Project Manager can see or change the connection (344.587292ms)
+✔ connect once, replace the secret by version, disconnect twice, connect again (283.6405ms)
+✔ a card's pull requests need the same access as the card, and never a token (261.235916ms)
+✔ a Worker without the needed configuration says "not available" instead of failing (248.4175ms)
+✔ deployed before migration 0033: calm answers, no database errors, then it works without a new deploy (359.397084ms)
+✔ retention removes old receipts, old connections and unseen pull requests, and keeps the rest (283.291708ms)
+✔ the database itself refuses cross-project rows and half-made connections (266.447625ms)
+✔ deliveries have their own limit per connection, after the signature check (230.177291ms)
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_SUBJECT_INVALID","stage":"profile-validation","category":"http"}
+▶ mounted Google identity, legacy continuity and invitations with real PostgreSQL
+  ✔ 0030 upgrades legacy rows and sessions without inferring subjects (44.619208ms)
+  ✔ missing and malformed subjects cannot create accounts (5.056583ms)
+{"event":"google_callback_failed","code":"CSRF_MISMATCH","stage":"browser-session","category":"http"}
+{"event":"google_callback_failed","code":"CSRF_MISMATCH","stage":"browser-session","category":"http"}
+{"event":"google_token_exchange_failed","status":400}
+{"event":"google_callback_failed","code":"TOKEN_EXCHANGE_FAILED","stage":"token-exchange","category":"http"}
+{"event":"google_callback_failed","code":"CSRF_MISMATCH","stage":"browser-session","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_token_exchange_failed","status":400}
+{"event":"google_callback_failed","code":"TOKEN_EXCHANGE_FAILED","stage":"token-exchange","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+  ✔ legacy address claims need explicit same-origin intent and exact session continuity (48.395209ms)
+  ✔ confirming Google revokes email-only API tokens and every stage of a Claude grant (144.582417ms)
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+  ✔ the first Google sign-in links an earlier account for good (28.074416ms)
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+{"event":"google_callback_failed","code":"GOOGLE_RECOVERY_REQUIRED","stage":"database-transaction","category":"http"}
+  ✔ parallel first callbacks create one account and workspace; email and subject are distinct keys (23.216416ms)
+  ✔ subject survives a domain change and address collision without transferring project or invite rights (50.325875ms)
+✔ mounted Google identity, legacy continuity and invitations with real PostgreSQL (573.981917ms)
+✔ guide receipts across migration 0034, browser identities and concurrent retries (326.232583ms)
+✔ guide reads and writes require a live browser session (263.994792ms)
+✔ mounted discovery and exact protocol CORS do not use cookie credentials or forged origins (177.34725ms)
+✔ full mounted OAuth flow and max-one-connection dispatcher enforce scopes, roles and selected project (112.667458ms)
+✔ trusted MCP card detail dispatch preserves its machine projection on a one-connection pool (40.382708ms)
+✔ create replay survives access refresh, preserves provenance and fails after disconnect (44.855417ms)
+✔ an issued OAuth grant cannot outlive current board access, project membership or writable lifecycle (31.987708ms)
+✔ private request identity is absent on clones and external identity headers cannot bypass policy (17.74875ms)
+{"level":"error","event":"request_failed","requestId":"51b8c900-a8b4-4804-a716-7ea12696376b","status":504,"method":"POST","route":"/api/v1/mcp","errorClass":"answered","at":[]}
+✔ mounted MCP owns streamed128KiB cap and a slow-body deadline before ordinary middleware buffering (44.419875ms)
+{"level":"error","event":"request_failed","requestId":"3683d28d-82e2-44c3-a219-8f2dad44aaa6","status":504,"method":"POST","route":"/api/v1/mcp","errorClass":"answered","at":[]}
+✔ deadline during queued verification still cancels the already-aborted body and settles lifetime (46.601792ms)
+✔ oversize MCP refusal and actual work lifetime settle despite an uncooperative source cancellation (16.986709ms)
+✔ mounted connection-based protocol/create limits fail closed without consuming another connection allowance (34.483166ms)
+✔ actual mounted create and disconnect serialize in both lock orders on separate PostgreSQL connections (90.924958ms)
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mFailed to write to log file Error: EPERM: operation not permitted, open '/Users/shubham/Library/Preferences/.wrangler/logs/wrangler-2026-12-27_00-18-12_208.log'[0m
+
+      at async open (node:internal/fs/promises:640:25)
+      at async writeFile (node:internal/fs/promises:1257:14)
+      at async /Users/shubham/.codex/worktrees/overnight/next/node_modules/wrangler/wrangler-dist/cli.js:70588:7
+      at async Mutex.runWith (/Users/shubham/.codex/worktrees/overnight/next/node_modules/miniflare/dist/src/index.js:80902:16)
+      at async appendToDebugLogFile (/Users/shubham/.codex/worktrees/overnight/next/node_modules/wrangler/wrangler-dist/cli.js:70585:3) {
+    errno: -1,
+    code: 'EPERM',
+    syscall: 'open',
+    path: '/Users/shubham/Library/Preferences/.wrangler/logs/wrangler-2026-12-27_00-18-12_208.log'
+  }
+
+
+[31m✘ [41;31m[[41;97mERROR[41;31m][0m [1mWould have written: [0m
+
+  --- 2026-12-27T00:18:12.971Z debug
+  🪵  Writing logs to "/Users/shubham/Library/Preferences/.wrangler/logs/wrangler-2026-12-27_00-18-12_208.log"
+  ---
+  
+
+
+✔ actual production Worker uses Node-issued OAuth and a single request connection for create/replay (511.701209ms)
+ℹ Actual production Worker + single request-scoped pg pool + isolated PostgreSQL schema; no hosted deployment claim.
+🪵  Logs were written to "/Users/shubham/Library/Preferences/.wrangler/logs/wrangler-2026-12-27_00-18-12_208.log"
+✔ a stopped or failing job is noticed, before and after migration 0035 (269.688666ms)
+✔ a deploy needs a finished, passing check of exactly this commit (0.174375ms)
+✔ the site-down check is calm on the old website and loud when something is down (337.517916ms)
+✔ Walkthrough owner-only sample removal (154.301917ms)
+ℹ tests 45
+ℹ suites 0
+ℹ pass 45
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8387.917583

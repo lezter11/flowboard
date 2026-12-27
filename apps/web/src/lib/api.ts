@@ -69,6 +69,7 @@ import {
   type GithubSecretResponse,
 } from '@flowboard/contracts';
 
+import { practiceAction } from './practice-state.ts';
 import { isNetworkFailure, NETWORK_MESSAGE, timeLimited, TIMEOUT_MESSAGE } from './error-codes.ts';
 
 type CardUpdateResponse = Omit<MutationResponse, 'data'> & {
@@ -243,6 +244,11 @@ export const api = {
   async leaveProject(projectId: string, idempotencyKey: string): Promise<void> {
     await request<unknown>(`/api/v1/projects/${encodeURIComponent(projectId)}/leave`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: '{}' });
   },
+  async deleteSample(projectId: string, name: string, key: string): Promise<void> {
+    await request<unknown>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ name }),
+    });
+  },
   async archiveProject(projectId: string, expectedVersion: number, idempotencyKey?: string): Promise<void> {
     await request<unknown>(`/api/v1/projects/${encodeURIComponent(projectId)}/archive`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify({ expectedVersion }) });
   },
@@ -294,11 +300,13 @@ export const api = {
   },
 
   async createBoard(projectId: string, input: CreateBoardInput, idempotencyKey?: string): Promise<BoardResponse> {
-    return request<BoardResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/boards`, {
+    const result = await request<BoardResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/boards`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() },
       body: JSON.stringify(input),
     });
+    practiceAction({ type: 'board', projectId, boardId: result.data.id });
+    return result;
   },
 
   async getProjectOverview(projectId: string): Promise<ProjectOverviewResponse> {
@@ -314,16 +322,24 @@ export const api = {
   },
 
   async createColumn(boardId: string, input: CreateColumnInput, idempotencyKey?: string): Promise<unknown> {
-    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    const result = await request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    practiceAction({ type: 'columns', boardId });
+    return result;
   },
   async updateColumn(boardId: string, columnId: string, input: UpdateColumnInput, idempotencyKey?: string): Promise<unknown> {
-    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}`, { method: 'PATCH', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    const result = await request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}`, { method: 'PATCH', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    practiceAction({ type: 'columns', boardId });
+    return result;
   },
   async reorderColumns(boardId: string, input: ReorderColumnsInput, idempotencyKey?: string): Promise<unknown> {
-    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/reorder`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    const result = await request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/reorder`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    practiceAction({ type: 'columns', boardId });
+    return result;
   },
   async deleteColumn(boardId: string, columnId: string, input: DeleteColumnInput, idempotencyKey?: string): Promise<unknown> {
-    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    const result = await request(`/api/v1/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    practiceAction({ type: 'columns', boardId });
+    return result;
   },
 
   async updateBoard(boardId: string, input: UpdateBoardInput, idempotencyKey?: string): Promise<BoardResponse> {
@@ -339,7 +355,9 @@ export const api = {
   },
 
   async createInvitation(projectId: string, input: CreateInvitationInput, idempotencyKey?: string): Promise<InvitationResponse> {
-    return request<InvitationResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/invitations`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    const result = await request<InvitationResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/invitations`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey || generateIdempotencyKey() }, body: JSON.stringify(input) });
+    practiceAction({ type: 'invite', projectId });
+    return result;
   },
   async listInvitations(projectId: string, options: { cursor?: string; limit?: number; status?: InvitationStatus; signal?: AbortSignal } = {}): Promise<InvitationListResponse> {
     const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
@@ -481,13 +499,15 @@ export const api = {
 
   // Cards
   async createCard(boardId: string, input: CreateCardInput, idempotencyKey?: string): Promise<MutationResponse> {
-    return request<MutationResponse>(`/api/v1/boards/${encodeURIComponent(boardId)}/cards`, {
+    const result = await request<MutationResponse>(`/api/v1/boards/${encodeURIComponent(boardId)}/cards`, {
       method: 'POST',
       headers: {
         'Idempotency-Key': idempotencyKey || generateIdempotencyKey(),
       },
       body: JSON.stringify(input),
     });
+    practiceAction({ type: 'card', boardId, cardId: result.data.id, fields: input });
+    return result;
   },
 
   async getCard(cardId: string, signal?:AbortSignal): Promise<CardResponse> {
@@ -495,26 +515,30 @@ export const api = {
   },
 
   async updateCard(cardId: string, input: UpdateCardInput, idempotencyKey?: string): Promise<CardUpdateResponse> {
-    return request<CardUpdateResponse>(`/api/v1/cards/${encodeURIComponent(cardId)}`, {
+    const result = await request<CardUpdateResponse>(`/api/v1/cards/${encodeURIComponent(cardId)}`, {
       method: 'PATCH',
       headers: {
         'Idempotency-Key': idempotencyKey || generateIdempotencyKey(),
       },
       body: JSON.stringify(input),
     });
+    practiceAction({ type: 'update', cardId, fields: input });
+    return result;
   },
 
   async undoCardMove(cardId:string,input:{expectedVersion:number;expectedBoardVersion:number},idempotencyKey:string):Promise<MutationResponse> {
     return request(`/api/v1/cards/${encodeURIComponent(cardId)}/move-undo`,{method:'POST',headers:{'Idempotency-Key':idempotencyKey},body:JSON.stringify(input)});
   },
   async moveCard(cardId: string, input: MoveCardInput, idempotencyKey?: string): Promise<MutationResponse> {
-    return request<MutationResponse>(`/api/v1/cards/${encodeURIComponent(cardId)}/move`, {
+    const result = await request<MutationResponse>(`/api/v1/cards/${encodeURIComponent(cardId)}/move`, {
       method: 'POST',
       headers: {
         'Idempotency-Key': idempotencyKey || generateIdempotencyKey(),
       },
       body: JSON.stringify(input),
     });
+    practiceAction({ type: 'move', cardId, columnId: input.toColumnId });
+    return result;
   },
 
   async softDeleteCard(cardId: string, input: SoftDeleteCardInput, idempotencyKey?: string): Promise<MutationResponse> {

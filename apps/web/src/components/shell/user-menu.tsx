@@ -25,6 +25,7 @@ export function UserMenu({ className, label, settingsProject, children }: { clas
       items={[
         { kind: 'link', label: 'Settings', icon: 'settings', href: settings('account') },
         { kind: 'link', label: 'Connections', icon: 'lock', href: settings('connections') },
+        { kind: 'button', label: 'Start walkthrough', icon: 'grid', onSelect: () => window.dispatchEvent(new Event('start-practice')) },
         { kind: 'button', label: 'Take the tour', icon: 'grid', onSelect: () => takeTour('welcome') },
         { kind: 'separator' },
         { kind: 'button', label: busy ? 'Signing out…' : 'Sign out', icon: 'arrow-right', disabled: busy, stay: true, onSelect: () => { setBusy(true); void signOut(); } },

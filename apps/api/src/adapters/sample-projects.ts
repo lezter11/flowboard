@@ -1,0 +1,60 @@
+import type pg from 'pg';
+import { HttpError } from '../http/errors.ts';
+import { stagingKeyOf } from './images.ts';
+
+export async function checkSampleRoom(client: pg.ClientBase, owner: string) {
+  const schema = await client.query("SELECT 1 FROM pg_attribute WHERE attrelid='projects'::regclass AND attname='is_sample' AND NOT attisdropped");
+  if (!schema.rowCount) throw HttpError.conflict('Practice projects are coming soon.', 'CONFLICT');
+  const existing = await client.query(
+    'SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=$1 AND p.is_sample LIMIT 1',
+    [owner],
+  );
+  if (existing.rowCount) throw HttpError.conflict('You already have a sample project.', 'CONFLICT');
+}
+
+// Static names in dependency order. Project FKs reject concurrent inserts after
+// the project lock. Lock cards too before collecting their storage keys.
+const children = [
+  'outbox', 'notifications', 'activity_log', 'card_import_duplicates', 'card_imports',
+  'card_image_uploads', 'card_images', 'card_assignees', 'comments', 'cards',
+  'github_pull_requests', 'project_github_connections', 'columns', 'board_grants',
+  'boards', 'project_links', 'project_invitations', 'project_memberships',
+] as const;
+
+export async function removeSample(client: pg.ClientBase, owner: string, id: string, name: string) {
+  const result = await client.query(
+    `SELECT p.name FROM projects p JOIN workspaces w ON w.id=p.workspace_id
+     WHERE p.id=$1 AND w.owner_id=$2 AND to_jsonb(p)->>'is_sample'='true' FOR UPDATE OF p, w`,
+    [id, owner],
+  );
+  if (!result.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
+  if (result.rows[0].name !== name) throw HttpError.conflict('Check the project name.', 'CONFLICT');
+
+  await client.query('SELECT id FROM cards WHERE project_id=$1 ORDER BY id FOR UPDATE', [id]);
+  await client.query(
+    `INSERT INTO pending_storage_deletions (storage_key)
+     SELECT storage_key FROM card_images WHERE project_id=$1 ON CONFLICT DO NOTHING`, [id],
+  );
+  const uploads = await client.query<{id:string; filename:string; staging_storage_key:string|null}>(
+    'SELECT id, filename, staging_storage_key FROM card_image_uploads WHERE project_id=$1 FOR UPDATE', [id],
+  );
+  if (uploads.rows.length) {
+    await client.query(
+      'INSERT INTO pending_storage_deletions (storage_key) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING',
+      [uploads.rows.map(upload => stagingKeyOf(upload))],
+    );
+  }
+  // Keep creation retry protection, discarding the reference to the deleted resource.
+  await client.query(`UPDATE idempotency_receipts SET response_body='{"data":{"success":false}}'
+    WHERE actor_id=$1 AND scope_type='actor' AND response_body->'data'->>'id'=$2`, [owner,id]);
+  // Invitation acceptance uses the invitee's actor scope. Match the exact
+  // project in the minimal outcome, never the workspace shared by siblings.
+  await client.query(`DELETE FROM idempotency_receipts WHERE scope_type='actor'
+    AND response_body->'data'->>'projectId'=$1`, [id]);
+  await client.query("DELETE FROM idempotency_receipts WHERE scope_type='project' AND scope_id=$1", [id]);
+  for (const table of children) {
+    await client.query(`DELETE FROM ${table} WHERE project_id=$1`, [id]);
+  }
+  const deleted = await client.query('DELETE FROM projects WHERE id=$1 AND is_sample', [id]);
+  if (deleted.rowCount !== 1) throw HttpError.conflict('Project changed. Try again.', 'CONFLICT');
+}

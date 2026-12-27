@@ -126,6 +126,7 @@ export async function getAccessibleProjects(
     workspace_id: string;
     name: string;
     description: string | null;
+    is_sample: boolean | null;
     archived: boolean;
     version: number;
     created_at: Date;
@@ -138,6 +139,7 @@ export async function getAccessibleProjects(
        p.workspace_id,
        p.name,
        p.description,
+       (to_jsonb(p)->>'is_sample')::boolean AS is_sample,
        p.archived,
        p.version,
        p.created_at,
@@ -165,6 +167,7 @@ export async function getAccessibleProjects(
     description: row.description ?? null,
     defaultBoardId: row.default_board_id,
     role: row.role,
+    ...(row.is_sample ? { isSample: true } : {}),
     isArchived: Boolean(row.archived),
     version: row.version,
     createdAt: new Date(row.created_at).toISOString(),

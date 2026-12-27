@@ -1,3 +1,7 @@
+import { checkSampleRoom, removeSample } from '../../adapters/sample-projects.ts';
+import { processPendingStorageDeletions } from '../../services/trash-purge.ts';
+import { lockProjectQuota } from '../../adapters/quotas.ts';
+import { deleteSampleProjectInputSchema } from '@flowboard/contracts';
 import { assertStillSignedIn, lockUserQuota } from '../../adapters/quotas.ts';
 import { ensurePersonalWorkspace } from '../../adapters/personal-workspace.ts';
 import { assertOwnedProjectRoom, assertOwnedProjectTotalRoom, consumeProjectCreateWindows, insertProjectRow } from '../../adapters/own-projects.ts';
@@ -228,14 +232,21 @@ projectsRoutes.post('/api/v1/projects', authMiddleware, async (c) => {
     const methodPath = '/api/v1/projects';
     const replay = await checkOrReplayReceipt(client, actor.id, 'actor', actor.id, idempotencyKey, methodPath, body);
     if (replay) {
+      if (body.isSample && (replay.responseBody as {data?: {success?: boolean}}).data?.success === false) {
+        throw HttpError.conflict('This sample was already deleted.', 'CONFLICT');
+      }
       await client.query('ROLLBACK');
       return c.json({ ...(replay.responseBody as object), replayed: true }, replay.statusCode as any);
     }
 
     await consumeProjectCreateWindows(client, actor.id);
-    await assertOwnedProjectRoom(client, actor.id, limits);
-    await assertOwnedProjectTotalRoom(client, actor.id, limits);
-    const project = await insertProjectRow(client, workspaceId, body.name, body.description ?? null);
+    if (body.isSample) {
+      await checkSampleRoom(client, actor.id);
+    } else {
+      await assertOwnedProjectRoom(client, actor.id, limits);
+      await assertOwnedProjectTotalRoom(client, actor.id, limits);
+    }
+    const project = await insertProjectRow(client, workspaceId, body.name, body.description ?? null, body.isSample);
 
     const responsePayload = { data: project };
     const saved = await saveReceipt(client, actor.id, 'actor', actor.id, idempotencyKey, methodPath, body, 201, responsePayload);
@@ -303,6 +314,7 @@ projectsRoutes.get('/api/v1/projects/:projectId', authMiddleware, async (c) => {
     workspace_id: string;
     name: string;
     description: string | null;
+    is_sample?: boolean;
     archived: boolean;
     version: number;
     created_at: Date;
@@ -312,7 +324,7 @@ projectsRoutes.get('/api/v1/projects/:projectId', authMiddleware, async (c) => {
     default_board_id: string | null;
     brief: string | null;
   }>(
-    `SELECT p.id, p.workspace_id, p.name, p.description, p.brief, p.archived, p.version, p.created_at, p.updated_at,
+    `SELECT p.id, p.workspace_id, p.name, p.description, p.brief, (to_jsonb(p)->>'is_sample')::boolean AS is_sample, p.archived, p.version, p.created_at, p.updated_at,
             w.owner_id AS workspace_owner_id,
             pm.role AS member_role,
             dbd.id AS default_board_id
@@ -339,6 +351,7 @@ projectsRoutes.get('/api/v1/projects/:projectId', authMiddleware, async (c) => {
     defaultBoardId: row.default_board_id,
     brief: row.brief,
     links,
+    ...(row.is_sample ? { isSample: true } : {}),
     isArchived: Boolean(row.archived),
     version: row.version,
     createdAt: new Date(row.created_at).toISOString(),
@@ -759,7 +772,9 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
     if (current.rows[0].version !== body.expectedVersion) {
       throw HttpError.conflict('Stale project version.', 'STALE_VERSION');
     }
-    if (current.rows[0].archived) {
+    if (current.rows[0].archived && !(await client.query(
+      "SELECT 1 FROM projects p WHERE p.id=$1 AND to_jsonb(p)->>'is_sample'='true'", [projectId],
+    )).rowCount) {
       await assertOwnedProjectRoom(client, actor.id, limitsOf(c));
     }
 
@@ -820,4 +835,41 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
   } finally {
     client.release();
   }
+});
+
+// Only interactive sessions may remove a practice project. A replay stores
+// success alone, with the path and confirmation bound to the request hashes.
+projectsRoutes.delete('/api/v1/projects/:projectId', authMiddleware, async (c) => {
+  const actor = c.get('actor');
+  if (!actor || c.get('authType') !== 'session') {
+    throw HttpError.forbidden('Use a signed-in account.', 'FORBIDDEN');
+  }
+  const key = parseOrThrow(idempotencyKeySchema, c.req.header('idempotency-key'));
+  const body = parseOrThrow(deleteSampleProjectInputSchema, await c.req.json());
+  const id = c.req.param('projectId');
+  const path = `DELETE /api/v1/projects/${id}`;
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await lockUserQuota(client, actor.id);
+    await assertStillSignedIn(client, actor.id, c.get('sessionId'));
+    const replay = await checkOrReplayReceipt(client, actor.id, 'actor', actor.id, key, path, body);
+    if (replay) {
+      await client.query('ROLLBACK');
+      return c.json({ data: { id }, replayed: true }, 200);
+    }
+    await lockProjectQuota(client, id);
+    await removeSample(client, actor.id, id, body.name);
+    await saveReceipt(client, actor.id, 'actor', actor.id, key, path, body, 200, { data: { success: true } });
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  // The scheduled purge retries any unavailable object store after commit.
+  await processPendingStorageDeletions(pool).catch(() => {});
+  return c.json({ data: { id }, replayed: false }, 200);
 });

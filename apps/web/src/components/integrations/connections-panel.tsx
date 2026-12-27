@@ -1,5 +1,7 @@
 'use client';
 
+import { practiceAction } from '@/lib/practice-state';
+
 import { LoadingRows } from '@/components/ui/loading-rows';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,7 +45,7 @@ export function ConnectionsPanel({ actorId }: { actorId: string }) {
   };
   const copyUrl = async () => {
     if (!connector.data || connector.isError) return;
-    try { await navigator.clipboard.writeText(connector.data); setCopied(true); setCopyFailed(false); }
+    try { await navigator.clipboard.writeText(connector.data); practiceAction({ type: 'connections' }); setCopied(true); setCopyFailed(false); }
     catch { setCopied(false); setCopyFailed(true); }
   };
   // A refused refresh must hide old grants, even when React Query retains stale data.

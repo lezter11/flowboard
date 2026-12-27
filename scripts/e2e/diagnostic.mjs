@@ -14,6 +14,7 @@ import { touchDragFlow } from './touch-drag.mjs';
 import { viewsFlow } from './views.mjs';
 import { githubFlow } from './github.mjs';
 import { everydayFlow } from './everyday.mjs';
+import { practiceFlow } from './practice.mjs';
 import { tourFlow } from './tour.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -43,6 +44,10 @@ try {
   }
   const executablePath=process.env.FLOWBOARD_CHROME_EXECUTABLE ?? (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined);
   browser = await chromium.launch({ headless: true, ...(executablePath?{executablePath}:{}) });
+  if (process.argv.includes('--practice')) {
+    await practiceFlow({ browser, api, expect, output });
+    observations.results.push({ name: 'Walkthrough recovery, sample isolation and cleanup', status: 'pass' });
+  } else {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Asia/Kolkata' });
   const blockedOrigins = new Set();
   await context.route('**/*', async (route) => {
@@ -400,6 +405,7 @@ try {
   await tourFlow({ browser, api, expect, observations });
   await everydayFlow({ browser, api, expect, observations });
   observations.blockedExternalOrigins = [...blockedOrigins];
+  }
   observations.browser = await browser.version();
   observations.runStatus = 'passed';
   console.log(JSON.stringify(observations));

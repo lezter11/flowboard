@@ -48,3 +48,11 @@
 
 /* The Move step asks for a drag, so the card must not cover the column people drop on. */
 body:has(.card.is-dragging, [data-touch-dragging]) [data-guide] { opacity: 0; pointer-events: none; }
+
+[data-practice] { max-height: min(60dvh, calc(100dvh - 24px)); overflow-wrap: anywhere; }
+[data-practice] ul { margin: 0 0 12px; padding-inline-start: 18px; }
+[data-practice] a { color: inherit; text-decoration: underline; display: block; padding: 10px 0; }
+[data-practice] .guide-actions { justify-content: space-between; }
+[data-practice] .guide-actions button { padding-inline: 6px; min-height: 44px; }
+[data-practice] .guide-actions + .guide-actions { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+[data-practice] input { width: 100%; margin-block: 8px; }

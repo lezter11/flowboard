@@ -1,5 +1,7 @@
 'use client';
 
+import { practiceAction } from '@/lib/practice-state';
+
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
@@ -104,6 +106,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const currentBoards = current ? boardsOf.get(current.id) ?? [] : [];
   const keyBoards = useMemo(() => [...currentBoards].sort((a, b) => Number(b.id === boardId) - Number(a.id === boardId)), [currentBoards.map((board) => board.id).join('|'), boardId]); // eslint-disable-line react-hooks/exhaustive-deps
   const search = useCardSearch(text, scope, keyBoards, attempt);
+  const searched = query.length >= MIN_CARD_QUERY && search.settled && search.projects.some(entry => entry.status === 'done');
+  useEffect(() => {
+    if (searched) practiceAction({ type: 'search' });
+  }, [searched, query]);
+
 
   const go = useCallback((href: string) => { onClose(); router.push(href); }, [onClose, router]);
   const openCard = (card: CardSummary) => {

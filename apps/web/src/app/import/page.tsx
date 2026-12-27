@@ -1,5 +1,7 @@
 'use client';
 
+import { practiceAction } from '@/lib/practice-state';
+
 import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -53,6 +55,9 @@ function ImportScreen(){
   useEffect(()=>{if(status){setProjectId(status.projectId);setBoardId(status.boardId);}},[status?.id,status?.projectId,status?.boardId]);
   const batchSession=useMemo(()=>importSessions.forBatch(actorId,batchId),[actorId,batchId]);
   const draft=useSyncExternalStore(batchSession.subscribe,batchSession.get,batchSession.get);
+  useEffect(() => {
+    if (status?.state === 'committed' && status.counts.created > 0) practiceAction({ type: 'import', boardId: status.boardId });
+  }, [status]);
   const rowsKey=useMemo(()=>['import-rows',batchId,actorId,status?.version,status?.state,status?.previewDigest] as const,[batchId,actorId,status?.version,status?.state,status?.previewDigest]);
   const rowFeed=useCursorFeed<ImportRow & {id:string}>(rowsKey,async(cursor,signal)=>importRowsPage((await api.getImportStatus(batchId,{cursor,signal})).data,status!),!!status&&!importProcessing(status.state));
   const rows=rowFeed.items;const people=useProjectPeople(status?.projectId,rows.some((row)=>row.assigneeIds.length>0));const unknown=unknownImportStatuses(rows);

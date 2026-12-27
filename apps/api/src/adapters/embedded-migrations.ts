@@ -176,4 +176,9 @@ export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = [
     name: "0035_job_runs.sql",
     sql: "-- When each scheduled job last finished, so a stopped or failing job is noticed. One row per job; no personal data.\nCREATE TABLE job_runs (\n  name TEXT PRIMARY KEY CHECK (name ~ '^[a-z][a-z-]{1,40}$'),\n  succeeded_at TIMESTAMPTZ,\n  failed_at TIMESTAMPTZ\n);\n",
   },
+  {
+    version: "0036",
+    name: "0036_sample_projects.sql",
+    sql: "ALTER TABLE projects ADD COLUMN is_sample BOOLEAN NOT NULL DEFAULT FALSE;\nCREATE FUNCTION protect_sample_flag() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  IF NEW.is_sample IS DISTINCT FROM OLD.is_sample THEN\n    RAISE EXCEPTION 'Sample status is permanent';\n  END IF;\n  RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER protect_sample_flag BEFORE UPDATE ON projects\nFOR EACH ROW EXECUTE FUNCTION protect_sample_flag();\n\n\n-- Actor-scoped invitation receipts can belong to any invitee. Restrict\n-- erasure to matching outcomes without scanning unrelated tenants' retries.\nCREATE INDEX sample_actor_receipt_project ON idempotency_receipts\n  ((response_body->'data'->>'projectId')) WHERE scope_type='actor';\n",
+  },
 ];

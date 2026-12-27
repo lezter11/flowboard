@@ -121,6 +121,7 @@ export const projectSchema = z.object({
   // Optional, additive. Returned by the single-project read and the PATCH response only.
   brief: z.string().max(PROJECT_BRIEF_MAX).nullable().optional(),
   links: z.array(projectLinkSchema).max(PROJECT_LINKS_MAX).optional(),
+  isSample: z.boolean().optional(),
   isArchived: z.boolean(),
   version: z.number().int().nonnegative(),
   createdAt: utcIsoTimestampSchema,
@@ -251,7 +252,9 @@ export type ProjectAccessSummaryResponse = z.infer<typeof projectAccessSummaryRe
 // POST /api/v1/projects (B-17): create a project in the caller's own personal workspace. The caller
 // never names a workspace: a workspaceId in the body is refused with 422 (strict). Idempotency-Key is
 // required (scope: actor). Returns 201 { data: Project }, or 200 with replayed: true on a replay.
-export const createOwnProjectInputSchema = createProjectInputSchema.strict();
+export const createOwnProjectInputSchema = createProjectInputSchema.extend({ isSample: z.boolean().optional() }).strict();
+export const deleteSampleProjectResponseSchema = z.object({ data: z.object({ id: z.string().min(1) }), replayed: z.boolean() });
+export const deleteSampleProjectInputSchema = z.object({ name: z.string().min(1).max(100) }).strict();
 export type CreateOwnProjectInput = z.infer<typeof createOwnProjectInputSchema>;
 export const createOwnProjectResponseSchema = z.object({
   data: projectSchema,

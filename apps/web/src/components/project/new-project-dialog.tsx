@@ -6,6 +6,7 @@ import { useRouter } from '@/lib/guarded-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/lib/session';
 import { useMemoryValue, useMemoryCommand, useMemoryDirty } from '@/lib/use-memory-draft';
+import { practiceAction } from '@/lib/practice-state';
 import { api, ApiError } from '@/lib/api';
 import { describeError } from '@/lib/errors';
 import { quotaAdvice, retryAfterSeconds, waitText, type QuotaAdvice } from '@/lib/quota-messages';
@@ -24,15 +25,15 @@ const DESCRIPTION_MAX = 2000;
  * at the limit it opens an explanation with the way out instead of the form. One Idempotency-Key per attempt: a retry after
  * a lost answer replays the same project; editing the form starts a new attempt. A refusal keeps what was typed.
  */
-export function NewProjectDialog({ open, onClose, usage }: { open: boolean; onClose: () => void; usage: ProjectUsage | null }) {
+export function NewProjectDialog({ open, onClose, usage, sample = false }: { sample?: boolean; open: boolean; onClose: () => void; usage: ProjectUsage | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const {state}=useSession();const actorId=state.status==='ready'?state.session.actor.id:'';
-  const scope=['create-project',actorId];
-  const [name,setName]=useMemoryValue([...scope,'name'],'');const [description,setDescription]=useMemoryValue([...scope,'description'],'');
-  const command=useMemoryCommand<{name:string;description?:string}>([...scope,'command']);
-  const clearDirty=useMemoryDirty([...scope,'dirty'],!!name||!!description||command.unresolved());
+  const scope=[sample ? 'practice-project' : 'create-project',actorId];
+  const [name,setName]=useMemoryValue([...scope,'name'],sample ? 'My sample project' : '');const [description,setDescription]=useMemoryValue([...scope,'description'],'');
+  const command=useMemoryCommand<{name:string;description?:string;isSample?:boolean}>([...scope,'command']);
+  const clearDirty=useMemoryDirty([...scope,'dirty'],(!!name && (!sample || name !== 'My sample project'))||!!description||command.unresolved());
   const [error, setError] = useState('');
   const [failure, setFailure] = useState<unknown>(null);
   const [advice, setAdvice] = useState<QuotaAdvice | null>(null);
@@ -55,10 +56,11 @@ export function NewProjectDialog({ open, onClose, usage }: { open: boolean; onCl
     setBusy(true);
     setError(''); setFailure(null);
     try {
-      const created = await command.run({name:trimmed,...(description.trim()?{description:description.trim()}:{})},(original,key)=>api.createOwnProject(original,key));
+      const created = await command.run({name:trimmed,...(sample?{isSample:true}:{}),...(description.trim()?{description:description.trim()}:{})},(original,key)=>api.createOwnProject(original,key));
+      if (sample && created.data.isSample) practiceAction({ type: 'project', projectId: created.data.id });
       await queryClient.invalidateQueries({ queryKey: ['session'] });
       toast(`Project “${trimmed}” created`, { icon: 'check' });
-      setName('');setDescription('');clearDirty();onClose();
+      setName(sample ? 'My sample project' : '');setDescription('');clearDirty();onClose();
       router.push(`/project?id=${encodeURIComponent(created.data.id)}`);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -77,7 +79,7 @@ export function NewProjectDialog({ open, onClose, usage }: { open: boolean; onCl
   return (
     <DialogLayer open={open} onClose={onClose} labelledBy="newProjectTitle" describedBy="newProjectHint" className="wide">
       <div className="dialog-head">
-        <div className="dialog-head-copy"><h2 id="newProjectTitle">{showPanel && !advice ? 'You are at your project limit' : 'Create a project'}</h2><p id="newProjectHint">{usage && !atCap ? `${usageText(usage)} used. ` : ''}Creating a project does not create a board or invite people. Add boards from the project page.</p></div>
+        <div className="dialog-head-copy"><h2 id="newProjectTitle">{showPanel && !advice ? 'You are at your project limit' : sample ? 'Create a sample project' : 'Create a project'}</h2><p id="newProjectHint">{usage && !atCap ? `${usageText(usage)} used. ` : ''}{sample ? 'This is a real project for practice. You can delete it and all its work at the end.' : 'Creating a project does not create a board or invite people. Add boards from the project page.'}</p></div>
         <button className="dialog-close" type="button" onClick={onClose} aria-label="Close create project dialog"><Icon name="x" /></button>
       </div>
       {showPanel && !advice ? (
@@ -102,11 +104,25 @@ export function NewProjectDialog({ open, onClose, usage }: { open: boolean; onCl
           </div>
           <footer className="dialog-foot">
             <span className="spacer" />
-            <button className="btn" type="button" onClick={onClose}>Close and keep draft</button><button className="btn" type="button" disabled={busy||command.unresolved()} onClick={()=>{setName('');setDescription('');clearDirty();onClose();}}>Discard draft</button>
+            <button className="btn" type="button" onClick={onClose}>Close and keep draft</button><button className="btn" type="button" disabled={busy||command.unresolved()} onClick={()=>{setName(sample ? 'My sample project' : '');setDescription('');clearDirty();onClose();}}>Discard draft</button>
             <button className="btn primary" type="submit" disabled={busy||!actorId}>{busy ? 'Creating…' : command.unresolved()?'Try again':'Create project'}</button>
           </footer>
         </form>
       )}
     </DialogLayer>
   );
+}
+
+
+export function PracticeProjectDialog() {
+  const [open, setOpen] = useState(false);
+  const { state } = useSession();
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener('flowboard:create-sample', show);
+    return () => window.removeEventListener('flowboard:create-sample', show);
+  }, []);
+  return open && state.status === 'ready'
+    ? <NewProjectDialog sample open onClose={() => setOpen(false)} usage={null} />
+    : null;
 }

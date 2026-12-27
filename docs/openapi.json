@@ -8149,6 +8149,110 @@
       }
     },
     "/api/v1/projects/{projectId}": {
+      "delete": {
+        "operationId": "delete_api_v1_projects_projectId",
+        "summary": "Permanently delete an owned walkthrough sample after exact project name confirmation",
+        "description": "Permanently delete an owned walkthrough sample after exact project name confirmation",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            },
+            "description": "Stable identity of one command. Reuse across retry; current authority is rechecked. Replay contains only minimal safe outcome markers."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Permanently delete an owned walkthrough sample after exact project name confirmation",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DeleteSampleProjectResponseWithReplayFlag"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MinimalReplayResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteSampleProjectInput"
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "owner",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/projects.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations.",
+        "x-replay-schema": "MinimalReplayResponse",
+        "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
+      },
       "get": {
         "operationId": "get_api_v1_projects_projectId",
         "summary": "Read currently accessible project metadata",
@@ -19244,6 +19348,9 @@
           "description": {
             "type": "string",
             "maxLength": 2000
+          },
+          "isSample": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -19339,6 +19446,9 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "isSample": {
+                "type": "boolean"
               },
               "isArchived": {
                 "type": "boolean"
@@ -19548,6 +19658,77 @@
           "expectedVersion"
         ],
         "x-zod-source": "packages/contracts/src/index.ts:deleteImageInputSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "DeleteSampleProjectInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:deleteSampleProjectInputSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "DeleteSampleProjectResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "replayed"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:deleteSampleProjectResponseSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "DeleteSampleProjectResponseWithReplayFlag": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:deleteSampleProjectResponseSchema; apps/api/src/http/routes/*:optional replayed envelope flag",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "DevLoginInput": {
@@ -20306,6 +20487,9 @@
                         "member",
                         "viewer"
                       ]
+                    },
+                    "isSample": {
+                      "type": "boolean"
                     },
                     "isArchived": {
                       "type": "boolean"
@@ -27831,6 +28015,9 @@
               "additionalProperties": false
             }
           },
+          "isSample": {
+            "type": "boolean"
+          },
           "isArchived": {
             "type": "boolean"
           },
@@ -28619,6 +28806,9 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "isSample": {
+                  "type": "boolean"
                 },
                 "isArchived": {
                   "type": "boolean"
@@ -29773,6 +29963,9 @@
                   "additionalProperties": false
                 }
               },
+              "isSample": {
+                "type": "boolean"
+              },
               "isArchived": {
                 "type": "boolean"
               },
@@ -29894,6 +30087,9 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "isSample": {
+                "type": "boolean"
               },
               "isArchived": {
                 "type": "boolean"
@@ -30568,6 +30764,9 @@
                     "viewer"
                   ]
                 },
+                "isSample": {
+                  "type": "boolean"
+                },
                 "isArchived": {
                   "type": "boolean"
                 },
@@ -30879,6 +31078,9 @@
               "member",
               "viewer"
             ]
+          },
+          "isSample": {
+            "type": "boolean"
           },
           "isArchived": {
             "type": "boolean"

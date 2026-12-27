@@ -1,0 +1,1 @@
+Independent fresh reviewer /root/review2, separate from /root/backend. Read-only source review of 56e5b4bc6b7b9a5f622b1dffa5dda7011f446f14cf58e2fcbf8b9471da36a43b and local synthetic tests. No implementation edits.

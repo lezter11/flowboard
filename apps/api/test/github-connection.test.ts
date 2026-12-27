@@ -157,7 +157,7 @@ test('deployed before migration 0033: calm answers, no database errors, then it 
 
   // The same running app, after the migration.
   const { applied } = await runMigrations(f.pool);
-  assert.deepEqual(applied.map((m) => m.version), ['0033', '0034', '0035']);
+  assert.deepEqual(applied.map((m) => m.version), ['0033', '0034', '0035', '0036']);
   const c = await f.connect();
   assert.equal(await f.result(await f.deliver(c, prPayload({ title: await f.key('card') }))), 'processed');
   assert.equal((await f.pulls('card')).length, 1);
