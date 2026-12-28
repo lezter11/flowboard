@@ -1,3 +1,4 @@
+import { chooseValue } from './select-menu.mjs';
 export async function practiceFlow({ browser, api, expect, output }) {
   const base = 'http://127.0.0.1:44932';
   for (const theme of ['light', 'dark']) {
@@ -56,13 +57,15 @@ export async function practiceFlow({ browser, api, expect, output }) {
       await page.locator('#rail [data-tour="new-card"]').click();
       const title = page.getByRole('textbox', { name: /^New card title in / });
       await title.fill('Plan a picnic');
-      await page.getByLabel(/^Priority/).selectOption('high');
-      await page.getByLabel('Assignees', { exact: true }).selectOption({ index: 1 });
+      await chooseValue(page.getByLabel(/^Priority/), 'high');
+      await chooseValue(page.getByLabel('Assignees', { exact: true }), { index: 1 });
       await page.getByRole('button', { name: 'Add card', exact: true }).click();
       await at('due');
       await page.getByRole('button', { name: 'Plan a picnic', exact: true }).click();
       const drawer = page.getByRole('dialog');
-      await drawer.getByLabel('Due date', { exact: true }).fill('2027-01-15');
+      await drawer.getByRole('button', { name: 'Due date', exact: true }).click();
+      await drawer.getByLabel('Type a date', { exact: true }).fill('2027-01-15');
+      await drawer.getByRole('button', { name: 'Apply', exact: true }).click();
       await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(panel).toHaveAttribute('data-practice', 'move');
       await drawer.getByRole('button', { name: 'Close card details' }).click();

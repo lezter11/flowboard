@@ -55,9 +55,11 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   await dayDialog.getByRole('button', { name: /^Regression card 24/ }).click();
   const drawer = page.getByRole('dialog', { name: /^Card details/ });
   await expect(drawer.getByRole('textbox', { name: 'Card title', exact: true })).toHaveValue('Regression card 24');
-  await expect(drawer.getByLabel('Due date', { exact: true })).toHaveValue(`${current}-15`);
+  await expect(drawer.getByRole('button', { name: 'Due date', exact: true })).toHaveText(new Date(`${current}-15T12:00:00`).toLocaleDateString('en-GB', { dateStyle: 'medium' }));
   // Changing the date in the drawer moves the card on the calendar.
-  await drawer.getByLabel('Due date', { exact: true }).fill(`${current}-16`);
+  await drawer.getByRole('button', { name: 'Due date', exact: true }).click();
+  await drawer.getByLabel('Type a date', { exact: true }).fill(`${current}-16`);
+  await drawer.getByRole('button', { name: 'Apply', exact: true }).click();
   await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(drawer.getByRole('button', { name: /^(Save changes|Saving…|Try again)$/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Close card details', exact: true }).click();
@@ -113,8 +115,14 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   page.on('request', (request) => { if (request.method() === 'PATCH') patches.push(request.postDataJSON()); });
   const tile = page.locator(`[data-card-id="${id}"]`);
   await tile.getByRole('button', { name: 'Regression card 05', exact: true }).click();
-  await drawer.getByRole('button', { name: 'Add a checklist', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Checklist', exact: true }).click();
+  await expect(drawer.getByRole('heading', { name: 'Checklist', exact: true })).toBeVisible();
+  await expect(drawer.getByRole('textbox', { name: 'Description', exact: true })).toHaveCount(0);
   const entry = drawer.getByRole('textbox', { name: 'New checklist item', exact: true });
+  await expect(entry).toBeFocused();
+  await entry.press('Escape');
+  await expect(drawer.getByRole('button', { name: 'Checklist', exact: true })).toBeFocused();
+  await drawer.getByRole('button', { name: 'Checklist', exact: true }).click();
   await expect(entry).toBeFocused();
   for (const text of ['Buy paint', 'Call the printer', 'Mistake']) { await entry.fill(text); await entry.press('Enter'); await expect(entry).toHaveValue(''); }
   await entry.press('Escape');
@@ -123,6 +131,15 @@ export async function viewsFlow({ browser, api, expect, output, observations }) 
   await drawer.getByRole('button', { name: 'Edit item: Buy paint', exact: true }).click();
   await drawer.getByRole('textbox', { name: 'Edit item: Buy paint', exact: true }).fill('Buy blue paint');
   await page.keyboard.press('Enter');
+  await drawer.getByRole('button', { name: 'Description', exact: true }).click();
+  const prose = drawer.getByRole('textbox', { name: 'Description', exact: true });
+  await expect(prose).toBeFocused();
+  await expect(prose).toHaveValue('');
+  await prose.fill('Context for the team');
+  await expect(drawer.getByRole('checkbox', { name: 'Buy blue paint', exact: true })).toBeVisible();
+  await prose.fill('');
+  await prose.press('Escape');
+  await expect(drawer.getByRole('button', { name: 'Description', exact: true })).toBeFocused();
   assert.equal(patches.length, 0, 'changing items waits for Save changes');
   await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect.poll(async () => (await saved()).description).toBe('- [ ] Buy blue paint\n- [ ] Call the printer');

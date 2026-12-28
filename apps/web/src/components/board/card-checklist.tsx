@@ -1,7 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { addItem, checklistCount, checklistItems, descriptionParts, findItem, itemText, MAX_DESCRIPTION, removeItem, setItemDone, setItemText, type ChecklistItem } from '@/lib/checklist';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { addItem, checklistCount, checklistItems, findItem, itemText, MAX_DESCRIPTION, removeItem, setItemDone, setItemText, type ChecklistItem } from '@/lib/checklist';
 import { textWithLinks } from '@/lib/card-fields';
 import { isComposingInput } from '@/lib/comment-state';
 import { Icon } from '@/components/ui/icon';
@@ -28,27 +28,32 @@ function LineInput({ label, initial, placeholder, again, onKeep, onClose }: {
   };
   return <input ref={box} className="control check-input" type="text" aria-label={label} placeholder={placeholder} value={value} maxLength={2000} autoComplete="off" enterKeyHint="done"
     onChange={(event) => setValue(event.target.value)} onKeyDown={onKeyDown}
-    onBlur={() => { if (closed.current) return; if (!itemText(value) || onKeep(value)) close(false); }} />;
+    aria-describedby={again ? 'checkAddHint' : undefined}
+    onBlur={event => { if (again && event.relatedTarget?.id === 'cancelChecklist') return;
+      if (closed.current) return; if (!itemText(value) || onKeep(value)) close(false); }} />;
 }
 
 /**
- * A description with checklist lines in it: the text as before, the items as real checkboxes. Ticking goes to `onTick` (saved at once
+ * Only checklist lines are shown here. The surrounding prose stays in the same draft. Ticking goes to `onTick` (saved at once
  * when that is safe); changed, added and removed items are ordinary unsaved edits through `onChange`.
  */
-export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick, onChange, onText }: {
+export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick, onChange }: {
   value: string; mayEdit: boolean; /** A save is running: nothing changes until it is done, but the boxes stay where they are. */ locked: boolean;
   adding: boolean; onAdding: (open: boolean) => void;
-  onTick: (value: string) => void; onChange: (value: string) => void; onText: (event: MouseEvent<HTMLElement>) => void;
+  onTick: (value: string) => void; onChange: (value: string) => void;
 }) {
   const items = checklistItems(value);
-  const parts = descriptionParts(value);
   const { done, total } = checklistCount(items);
   const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
   const [error, setError] = useState('');
   const [said, setSaid] = useState('');
   const root = useRef<HTMLDivElement>(null);
-  const focusLater = (selector: string) => requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>(selector) ?? document.getElementById('descriptionHeading'))?.focus({ preventScroll: true }));
-  const lastItems = parts.map((part) => part.kind).lastIndexOf('items');
+  const focusLater = (selector: string) => requestAnimationFrame(() => {
+    const target = root.current?.querySelector<HTMLElement>(selector)
+      ?? document.getElementById('addChecklist')
+      ?? document.getElementById('checklistHeading');
+    target?.focus();
+  });
 
   const keep = (next: string) => {
     if (locked) return false;
@@ -73,7 +78,7 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
   const adder = !mayEdit ? null : adding
     ? <LineInput label="New checklist item" initial="" placeholder="What needs doing?" again onKeep={(text) => { const ok = keep(addItem(value, text)); if (ok) setSaid(`Added ${itemText(text)}`); return ok; }}
       onClose={(byKeyboard) => { onAdding(false); setError(''); if (byKeyboard) focusLater('[data-check-add]'); }} />
-    : total > 0 && <button className="check-add" data-check-add type="button" aria-disabled={locked || undefined} onClick={() => { if (!locked) onAdding(true); }}><Icon name="plus" />Add item</button>;
+    : total > 0 && <button className="btn ghost sm check-add" data-check-add type="button" aria-disabled={locked || undefined} onClick={() => { if (!locked) onAdding(true); }}><Icon name="plus" />Add item</button>;
 
   return (
     <div className="card-checklist" ref={root}>
@@ -81,33 +86,27 @@ export function CardChecklist({ value, mayEdit, locked, adding, onAdding, onTick
         <span>{done} of {total} done</span>
         <i aria-hidden="true"><b style={{ width: `${(done / total) * 100}%` }} /></i>
       </div>}
-      {parts.map((part, at) => part.kind === 'text' ? (
-        <div key={at} className={`detail-read${mayEdit && !locked ? ' is-editable' : ''}`} onClick={onText}>{linked(part.text)}</div>
-      ) : (
-        <Fragment key={at}>
-          <ul className="check-list" aria-label="Checklist">
-            {part.items.map((item) => (
-              <li key={item.index} data-check={item.index} data-done={item.done || undefined} style={{ marginInlineStart: `${item.level * 20}px` }}>
-                {editing?.index === item.index ? (
-                  <LineInput label={`Edit item: ${editing.text}`} initial={editing.text} onKeep={keepEdit}
-                    onClose={(byKeyboard) => { setEditing(null); setError(''); if (byKeyboard) focusLater(`[data-check="${item.index}"] [data-check-edit]`); }} />
-                ) : <>
-                  <label>
-                    <input type="checkbox" checked={item.done} disabled={!mayEdit} aria-disabled={locked || undefined} onChange={(event) => { if (!locked) onTick(setItemDone(value, item.index, event.target.checked)); }} />
-                    <span>{linked(item.text)}</span>
-                  </label>
-                  {mayEdit && <span className="check-actions">
-                    <button className="icon-btn" data-check-edit type="button" aria-label={`Edit item: ${item.text}`} title="Edit item" aria-disabled={locked || undefined} onClick={() => { if (!locked) setEditing({ index: item.index, text: item.text }); }}><Icon name="edit" /></button>
-                    <button className="icon-btn" type="button" aria-label={`Remove item: ${item.text}`} title="Remove item" aria-disabled={locked || undefined} onClick={() => remove(item)}><Icon name="x" /></button>
-                  </span>}
-                </>}
-              </li>
-            ))}
-          </ul>
-          {at === lastItems && adder}
-        </Fragment>
-      ))}
-      {total === 0 && adder}
+      {total > 0 && <ul className="check-list" aria-label="Checklist">
+        {items.map((item) => (
+          <li key={item.index} data-check={item.index} data-done={item.done || undefined} style={{ marginInlineStart: `min(${item.level * 20}px, 20%)` }}>
+            {editing?.index === item.index ? (
+              <LineInput label={`Edit item: ${editing.text}`} initial={editing.text} onKeep={keepEdit}
+                onClose={(byKeyboard) => { setEditing(null); setError(''); if (byKeyboard) focusLater(`[data-check="${item.index}"] [data-check-edit]`); }} />
+            ) : <>
+              <label>
+                <input type="checkbox" checked={item.done} disabled={!mayEdit} aria-disabled={locked || undefined} onChange={(event) => { if (!locked) onTick(setItemDone(value, item.index, event.target.checked)); }} />
+                <span>{linked(item.text)}</span>
+              </label>
+              {mayEdit && <span className="check-actions">
+                <button className="icon-btn" data-check-edit type="button" aria-label={`Edit item: ${item.text}`} title="Edit item" aria-disabled={locked || undefined} onClick={() => { if (!locked) setEditing({ index: item.index, text: item.text }); }}><Icon name="edit" /></button>
+                <button className="icon-btn" type="button" aria-label={`Remove item: ${item.text}`} title="Remove item" aria-disabled={locked || undefined} onClick={() => remove(item)}><Icon name="x" /></button>
+              </span>}
+            </>}
+          </li>
+        ))}
+      </ul>}
+      {adder}
+      {adding && <p className="hint" id="checkAddHint">Press Enter to add</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <span className="sr-only" role="status">{said}</span>
     </div>

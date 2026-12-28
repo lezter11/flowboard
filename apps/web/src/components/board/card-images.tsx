@@ -13,6 +13,7 @@ import { createUploadStore, type UploadItem } from '@/lib/image-uploads';
 import { can, type Role } from '@/lib/roles';
 import { useSession } from '@/lib/session';
 import { DialogLayer } from '@/components/ui/dialog-layer';
+import { AddToCard } from './card-additions';
 import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toasts';
 
@@ -78,7 +79,7 @@ function Tile({ image, canRemove, onOpen, onRemove }: { image: FinalizedImage; c
   const label = labelOf(image.filename);
   return (
     <li ref={ref} className="image-tile">
-      <button type="button" className="image-open" onClick={onOpen} aria-label={`Open image ${label}`}>
+      <button type="button" className="btn ghost image-open" onClick={onOpen} aria-label={`Open image ${label}`}>
         {url && <img src={url} alt={label} decoding="async" />}
         {!url && <span className="image-placeholder" aria-hidden="true">{error ? <Icon name="alert" /> : loading ? '' : <Icon name="image" />}</span>}
         <span className="image-shade" />
@@ -86,7 +87,7 @@ function Tile({ image, canRemove, onOpen, onRemove }: { image: FinalizedImage; c
         <span className="image-label">{label}</span>
       </button>
       {error && <span className="image-error" role="status">Could not load</span>}
-      {canRemove && <button className="image-remove" type="button" onClick={onRemove} aria-label={`Remove image ${label}`}><Icon name="x" /></button>}
+      {canRemove && <button className="icon-btn image-remove" type="button" onClick={onRemove} aria-label={`Remove image ${label}`}><Icon name="x" /></button>}
     </li>
   );
 }
@@ -101,13 +102,13 @@ function Lightbox({ images, index, onIndex, onClose }: { images: FinalizedImage[
       <div className="lightbox-body" onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } }}>
         <div className="lightbox-head">
           <div><h2 id="lightboxTitle">{label}</h2><p>{index + 1} of {images.length} · {sizeOf(image.byteLength)}{image.width && image.height ? ` · ${image.width}×${image.height}` : ''}</p></div>
-          <button className="dialog-close" type="button" data-autofocus onClick={onClose} aria-label="Close image viewer"><Icon name="x" /></button>
+          <button className="icon-btn dialog-close" type="button" data-autofocus onClick={onClose} aria-label="Close image viewer"><Icon name="x" /></button>
         </div>
         <div className="lightbox-stage">
-          {images.length > 1 && <button className="lightbox-nav prev" type="button" onClick={() => go(-1)} aria-label="Previous image"><Icon name="arrow-left" /></button>}
+          {images.length > 1 && <button className="icon-btn lightbox-nav prev" type="button" onClick={() => go(-1)} aria-label="Previous image"><Icon name="arrow-left" /></button>}
           {url && <img src={url} alt={label} width={image.width ?? undefined} height={image.height ?? undefined} />}
           {!url && <p role="status">{error ? 'This image could not be loaded.' : loading ? 'Loading…' : ''}</p>}
-          {images.length > 1 && <button className="lightbox-nav next" type="button" onClick={() => go(1)} aria-label="Next image"><Icon name="arrow-right" /></button>}
+          {images.length > 1 && <button className="icon-btn lightbox-nav next" type="button" onClick={() => go(1)} aria-label="Next image"><Icon name="arrow-right" /></button>}
         </div>
         <div className="lightbox-foot">{url && <a className="btn sm" href={url} download={image.filename}><Icon name="download" />Download</a>}<span className="hint"><Icon name="lock" />Private to this project.{images.length > 1 && ' Use the arrow keys to move between images.'}</span></div>
       </div>
@@ -187,13 +188,25 @@ export function CardImages({ cardId, boardId, role, count }: { cardId: string; b
   };
 
   const shownCount = list.isSuccess ? images.length : count;
+  const [choosing, setChoosing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const choose = useRef<HTMLButtonElement>(null);
+  const empty = images.length === 0 && uploads.length === 0 && !notice && !list.isError && !(list.isPending && count > 0);
+  const bare = empty && !choosing;
+  useEffect(() => {
+    if (!empty || !mayUpload) setChoosing(false);
+    else if (choosing) choose.current?.focus();
+  }, [choosing, empty, mayUpload]);
+  const cancel = () => {
+    setChoosing(false);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+
   if (list.isSuccess && !canUpload && images.length === 0 && uploads.length === 0) return null;
-  // Until a card has images this is one small button; files can still be dropped on it or pasted anywhere on the card.
-  const bare = images.length === 0 && uploads.length === 0 && !notice && !list.isError && !(list.isPending && count > 0);
   const addButton = mayUpload && !unavailable && !denied && (
     <>
-      <button className={bare ? 'detail-add' : 'btn sm'} type="button" disabled={!canUpload || room === 0} onClick={() => input.current?.click()} title={room === 0 ? 'Remove an image before adding another' : 'You can also paste an image or drop one here'}>
-        <Icon name={bare ? 'image' : 'plus'} />Add image
+      <button ref={choose} className="btn sm" type="button" disabled={!canUpload || room === 0} onClick={() => input.current?.click()} title={room === 0 ? 'Remove an image before adding another' : 'You can also paste an image or drop one here'}>
+        <Icon name="plus" />Add image
       </button>
       <input ref={input} className="sr-only" type="file" accept={ACCEPT} multiple tabIndex={-1} aria-label="Choose images to add" onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
     </>
@@ -201,12 +214,27 @@ export function CardImages({ cardId, boardId, role, count }: { cardId: string; b
   return (
     <section
       className={`detail-section card-images${bare ? ' is-bare' : ''}${drag ? ' is-dragover' : ''}`} aria-labelledby="imagesHeading"
+      onKeyDown={event => { if (choosing && empty && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } }}
       onDragOver={canUpload ? (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDrag(true); } : undefined}
       onDragLeave={canUpload ? (e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDrag(false); } : undefined}
       onDrop={canUpload ? onDrop : undefined}
     >
-      <div className="section-head"><h2 id="imagesHeading">Images</h2>{!bare && <span className="count" aria-label={`${shownCount} of ${MAX_IMAGES} images`}>{shownCount} / {MAX_IMAGES}</span>}{!bare && <div className="section-actions">{addButton}</div>}</div>
-      {bare && addButton}
+      <div className="section-head">
+        <h2 id="imagesHeading">Images</h2>
+        {!bare && <span className="count" aria-label={`${shownCount} of ${MAX_IMAGES} images`}>{shownCount} / {MAX_IMAGES}</span>}
+        {!bare && <div className="section-actions">
+          {addButton}
+          {choosing && empty && <button className="btn sm ghost" type="button" onClick={cancel}>Cancel</button>}
+        </div>}
+      </div>
+      {bare && addButton && <AddToCard action="Image">
+        <button className="btn sm" ref={trigger} type="button" disabled={!canUpload} onClick={() => setChoosing(true)}
+          onDragOver={event => { if (canUpload && event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+          onDrop={canUpload ? event => { event.stopPropagation(); onDrop(event); } : undefined}>
+          <Icon name="image" />Image
+        </button>
+      </AddToCard>}
+      {choosing && empty && <p className="hint">Drop or paste an image, or choose a file.</p>}
       <p className="sr-only" role="status">{notice}</p>
       {notice && <p className="hint" aria-hidden="true"><Icon name="info" />{notice}</p>}
 

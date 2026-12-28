@@ -134,7 +134,8 @@ try {
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Board and columns' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Board and columns' }).getByLabel('Description')).toHaveValue(/^Previously saved notes\s+$/);
-  await expect(page.locator('#panel-board button[type=submit]')).toBeDisabled();
+  await expect(page.locator('#panel-board button[type=submit]')).toHaveCount(0);
+  await expect(page.locator('#panel-board')).not.toContainText('Unsaved changes');
   await projects();
   await expect(page).toHaveURL(/\/projects(?:[/?]|$)/);
   await expect(unsaved).toHaveCount(0);
@@ -201,6 +202,8 @@ try {
   assert.equal((await fixture.call('owner', 'GET', `/api/v1/cards/${cardId}`)).data.columnId, fixture.columns[1].id);
   proof.push('Selecting status independently commits a real move even when the drawer closes during the request');
 
+  await drawer.getByRole('button', { name: 'Image', exact: true }).click();
+  await expect(drawer.getByRole('button', { name: 'Add image', exact: true })).toBeFocused();
   await expect(drawer.getByRole('button', { name: 'Add image', exact: true })).toBeEnabled();
   const mixedPaste = await composer.evaluate(element => {
     const payload = new DataTransfer();

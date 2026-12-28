@@ -39,3 +39,8 @@ export function typeaheadIndex(options: readonly Pickable[], current: number, ty
 /** One printable character with no command key held. Space only counts once a word has been started. */
 export const isTypeahead = (event: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }, typed: string): boolean =>
   event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && (event.key !== ' ' || typed.length > 0);
+
+export function filterOptions<T extends { label: string }>(options: readonly T[], query: string) {
+  const term = query.trim().toLowerCase();
+  return term ? options.filter(option => option.label.toLowerCase().includes(term)) : options;
+}

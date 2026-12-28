@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import type { PersonDisplay, ProjectPeopleResponse } from '@flowboard/contracts';
 import { Icon } from '@/components/ui/icon';
@@ -67,32 +68,24 @@ export function QuickAddForm({ column, session, people, busy, unresolved, failur
     <div className="quick-add">
       <form data-tour-block="" className="quick-add-form" onSubmit={submit}>
         <label className="sr-only" htmlFor={`quickAdd-${column.id}`}>New card title in {column.name}</label>
-        <textarea id={`quickAdd-${column.id}`} rows={2} maxLength={200} placeholder="Card title…" value={title} readOnly={controlsLocked} data-autofocus onKeyDown={keydown} onChange={(event) => { setTitle(event.target.value); setError(''); }} autoFocus />
+        <textarea className="control" id={`quickAdd-${column.id}`} rows={2} maxLength={200} placeholder="Card title…" value={title} readOnly={controlsLocked} data-autofocus onKeyDown={keydown} onChange={(event) => { setTitle(event.target.value); setError(''); }} autoFocus />
         <label className="quick-add-priority-label" htmlFor={`quickAddPriority-${column.id}`}>Priority <span aria-hidden="true">*</span></label>
-        <select className={`quick-add-priority${priority ? ` priority-${priority}` : ''}`} id={`quickAddPriority-${column.id}`} disabled={controlsLocked} aria-required="true" aria-describedby={`quickAddPriorityError-${column.id}`} value={priority} onChange={(event) => { setPriority(event.target.value); setError(''); }}>
-          <option value="">Choose a priority</option>
-          {PRIORITIES.map((p) => <option key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</option>)}
-        </select>
+        <SelectMenu variant="field" className={`quick-add-priority${priority ? ` priority-${priority}` : ''}`} id={`quickAddPriority-${column.id}`} disabled={controlsLocked} required describedBy={`quickAddPriorityError-${column.id}`} value={priority} onChange={value => { setPriority(value); setError(''); }} options={[{ value: "", label: 'Choose a priority' }, ...PRIORITIES.map((p) => ({ value: p, label: p[0]!.toUpperCase() + p.slice(1), dot: `var(--priority-dot-${p})` }))]} />
         {addBoards && addBoards.length > 0 && (
           <>
             <label className="quick-add-priority-label" htmlFor={`quickAddBoard-${column.id}`}>Board</label>
-            <select className="quick-add-priority" id={`quickAddBoard-${column.id}`} disabled={controlsLocked} value={addBoardId} onChange={(event) => onAddBoard(event.target.value)}>
-              {addBoards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            <SelectMenu variant="field" className="quick-add-priority" id={`quickAddBoard-${column.id}`} disabled={controlsLocked} value={addBoardId ?? addBoards[0]!.id} onChange={value => onAddBoard(value)} options={addBoards.map((b) => ({ value: b.id, label: b.name }))} />
             {addNote && <p className="quick-add-note" role="status">{addNote}</p>}
           </>
         )}
         <label className="quick-add-priority-label" htmlFor={`quickAddAssignee-${column.id}`}>Assignees</label>
-        <select className="quick-add-priority" id={`quickAddAssignee-${column.id}`} value=""
+        <SelectMenu variant="field" className="quick-add-priority" id={`quickAddAssignee-${column.id}`} value=""
           disabled={controlsLocked || peoplePending || peopleError || candidates.length === 0 || !canAddAssignee(assigneeIds.length)}
-          onChange={(event) => {
-            if (candidates.some((person) => person.id === event.target.value) && canAddAssignee(assigneeIds.length)) {
-              setAssignees([...assigneeIds, event.target.value]);
+          onChange={value => {
+            if (candidates.some((person) => person.id === value) && canAddAssignee(assigneeIds.length)) {
+              setAssignees([...assigneeIds, value]);
             }
-          }}>
-          <option value="">{peoplePending ? 'Loading people…' : peopleError ? 'Could not load people' : !canAddAssignee(assigneeIds.length) ? 'Assignee limit reached' : candidates.length === 0 ? 'No more people to assign' : 'Add an assignee (optional)'}</option>
-          {candidates.map((person) => <option key={person.id} value={person.id}>{formatPersonName(person)}</option>)}
-        </select>
+          }} options={[{ value: "", label: peoplePending ? 'Loading people…' : peopleError ? 'Could not load people' : !canAddAssignee(assigneeIds.length) ? 'Assignee limit reached' : candidates.length === 0 ? 'No more people to assign' : 'Add an assignee (optional)' }, ...candidates.map((person) => ({ value: person.id, label: formatPersonName(person) }))]} />
         {peopleError && <button type="button" className="btn ghost sm" disabled={controlsLocked} onClick={onRetryPeople}>Retry loading people</button>}
         {assigneeIds.length > 0 && <div className="quick-add-assignees">
           {assigneeIds.map((id) => {

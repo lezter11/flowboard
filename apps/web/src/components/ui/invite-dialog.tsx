@@ -1,5 +1,9 @@
 'use client';
 
+import './invite-layout.css';
+import { LoadingRows } from '@/components/ui/loading-rows';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -103,9 +107,9 @@ export function InviteDialog({ projectId, projectName, actorRole, open, onClose,
       {!authorized ? <p role="status">Only the project Owner and Managers can view invitations. Your unsent draft is kept in this tab.</p> : <>
         {archived && <p role="status">This project is archived. Invitation history is read only.</p>}
         <form onSubmit={submit} noValidate className="invite-form">
-          <div className="dialog-field"><label htmlFor="inviteEmail">Email addresses</label><textarea className="control" id="inviteEmail" rows={2} maxLength={26000} autoComplete="off" inputMode="email" data-autofocus placeholder="Paste up to 100 addresses, one per line" value={draft.email} readOnly={locked || !writable} {...emailFieldAria(emailError,'inviteEmailError')} onChange={(e)=>{setEmailError('');session.update({email:e.target.value});}} />{emailError && <p id="inviteEmailError" className="field-error" role="alert">{emailError}</p>}</div>
-          <div className="dialog-field"><label htmlFor="inviteRole">Project role</label><select className="control" id="inviteRole" value={draft.role} disabled={locked || !writable} onChange={(e)=>session.update({role:e.target.value as InviteRole})} aria-describedby="inviteRoleHelp">{!roles.includes(draft.role) && <option value={draft.role} disabled>{ROLE_LABEL[draft.role]} (Owner only)</option>}{roles.map((r)=><option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select><p id="inviteRoleHelp" className="field-help">{ROLE_HELP[draft.role]}</p></div>
-          <button className="btn primary" type="submit" disabled={locked || !writable}><Icon name="send" />{draft.email.match(/[,;\r\n\t]/) ? 'Create invitations' : 'Create invitation'}</button>
+          <div className="dialog-field"><label htmlFor="inviteEmail">Email addresses</label><textarea className="control" id="inviteEmail" rows={4} maxLength={26000} autoComplete="off" inputMode="email" data-autofocus placeholder="name@example.com" value={draft.email} readOnly={locked || !writable} {...emailFieldAria(emailError,'inviteEmailError')} onChange={(e)=>{setEmailError('');session.update({email:e.target.value});}} /><p className="field-help">Up to 100 addresses, one per line.</p>{emailError && <p id="inviteEmailError" className="field-error" role="alert">{emailError}</p>}</div>
+          <div className="dialog-field role-and-help"><label htmlFor="inviteRole">Project role</label><SelectMenu variant="field" id="inviteRole" value={draft.role} disabled={locked || !writable} onChange={value => session.update({role:value as InviteRole})} describedBy="inviteRoleHelp" options={[...(!roles.includes(draft.role) ? [{ value: draft.role, label: `${ROLE_LABEL[draft.role]} (Owner only)`, disabled: true }] : []), ...roles.map((r)=> ({ value: r, label: ROLE_LABEL[r] }))]} /><p id="inviteRoleHelp" className="field-help">{ROLE_HELP[draft.role]}</p></div>
+          <button className="btn primary" type="submit" aria-busy={operation.isPending || !!draft.batch?.running} disabled={locked || !writable}><Icon name="send" />{draft.email.match(/[,;\r\n\t]/) ? 'Create invitations' : 'Create invitation'}</button>
           {!locked && !!draft.email && <button className="btn" type="button" onClick={()=>session.update({email:''})}>Discard unsent invitation</button>}
         </form>
         {draft.batch && <section>
@@ -122,11 +126,12 @@ export function InviteDialog({ projectId, projectName, actorRole, open, onClose,
         {copyError && <ErrorNote text={copyError} />}
         {!unavailable && fresh?.token && <div className="invite-fresh" role="status"><p><strong>Invitation link created for {fresh.email}</strong> as {ROLE_LABEL[fresh.role as InviteRole]}. Email delivery is tracked below. {expiresIn(fresh.expiresAt)}.</p><div className="invite-link-row"><input className="control" readOnly aria-label="Invitation link" value={linkFor(fresh.token)} onFocus={(e)=>e.currentTarget.select()} /><button className="btn" type="button" onClick={()=>void copy(fresh.token!)}><Icon name="copy" />{copied?'Copied':'Copy link'}</button></div><small>Single use, works only for {fresh.email}. Shown until you close this dialog. Replacing the link invalidates the earlier link.</small></div>}
         <section aria-labelledby="inviteListTitle" className="invite-list-wrap">
-          <h3 id="inviteListTitle">Invitation history</h3><label htmlFor="invitationStatus">Status</label><select className="control" id="invitationStatus" value={status} onChange={(e)=>setStatus(e.target.value as InvitationStatus|'all')}><option value="all">All statuses</option>{(['pending','accepted','revoked','expired'] as const).map((value)=><option key={value} value={value}>{value[0]!.toUpperCase()+value.slice(1)}</option>)}</select>
-          {list.isPending && <p className="field-help" role="status">Loading invitations…</p>}
+          <div className="history-filter"><h3 id="inviteListTitle">Invitation history</h3><label className="sr-only" htmlFor="invitationStatus">Status</label><SelectMenu variant="field" id="invitationStatus" label="Status" value={status} onChange={value => setStatus(value as InvitationStatus|'all')} options={[{ value: "all", label: 'All statuses' }, ...(['pending','accepted','revoked','expired'] as const).map((value)=> ({ value: value, label: value[0]!.toUpperCase()+value.slice(1) }))]} />
+          </div>
+          {list.isPending && <LoadingRows label="Loading invitations…" rows={3} />}
           {list.isError && <ErrorNote error={list.error} ctx={context} onRetry={stale?undefined:()=>{if(list.isFetchNextPageError) void list.fetchNextPage();else void list.refetch();}} />}
           {stale && <p className="hint">The invitation list changed. What you typed is kept. <button className="btn sm" type="button" onClick={()=>void queryClient.resetQueries({queryKey,exact:true})}>Reload invitations</button></p>}
-          {list.isSuccess && !invitations.length && <p className="field-help">No invitations with this status.</p>}
+          {list.isSuccess && !invitations.length && <EmptyState>No invitations with this status.</EmptyState>}
           <ul className="invite-list">{invitations.map((inv)=>{const actions=invitationActions(actorRole,inv,archived); return <li key={inv.id} className="invite-row"><span className="invite-row-main"><strong>{inv.email}</strong><small>{ROLE_LABEL[inv.role as InviteRole]??inv.role} · {inv.status} · {expiresIn(inv.expiresAt)}</small><small>{invitationDeliveryText(inv.delivery)}</small></span>
             {actions.resend && <button className="btn sm" type="button" disabled={locked||!writable} onClick={()=>operation.mutate({action:'resend',id:inv.id,email:inv.email})} aria-label={`${actions.retryDelivery?'Retry delivery to':'Replace invitation link for'} ${inv.email}`}>{actions.retryDelivery?'Retry delivery':'Replace link'}</button>}
             {actions.revoke && <button className="btn sm" type="button" disabled={locked||!writable} onClick={()=>setConfirmRevoke(inv)} aria-label={`Revoke invitation to ${inv.email}`}>Revoke</button>}

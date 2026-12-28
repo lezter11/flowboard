@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -227,5 +228,5 @@ function AcceptScreen() {
 }
 
 export function InvitationAcceptPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading invitation…</div>}><AcceptScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading invitation…" rows={3} />}><AcceptScreen /></Suspense>;
 }

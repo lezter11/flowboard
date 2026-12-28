@@ -46,23 +46,46 @@
 /* Select menu */
 .select-trigger, .select-native { display: inline-flex; align-items: center; gap: 8px; min-width: 0; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); font: 500 13px/1.25 var(--font-sans); text-align: left; }
 .select-trigger { cursor: pointer; }
-.select-trigger.is-field, .select-native.is-field { width: 100%; min-height: 38px; padding: 7px 10px 7px 12px; }
-.select-trigger.is-toolbar, .select-native.is-toolbar { min-height: 34px; padding: 5px 8px 5px 10px; }
+.select-trigger.is-field, .select-native.is-field { width: 100%; min-height: 40px; padding: 8px 12px; }
+.select-trigger.is-toolbar, .select-native.is-toolbar { min-height: 36px; padding: 4px 12px; }
 .select-trigger:hover:not(:disabled) { border-color: var(--muted); }
 .select-trigger:focus-visible, .select-trigger[aria-expanded="true"], .select-native:focus-within { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.select-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .select-trigger:disabled, .select-native:has(select:disabled) { opacity: .65; cursor: not-allowed; }
 .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select-value.is-empty { color: var(--muted); }
 .select-chevron { color: var(--muted); }
 .select-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
 .select-native { position: relative; }
-.select-native select { flex: 1; min-width: 0; min-height: 28px; padding: 0 24px 0 0; margin-right: -22px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; outline: none; appearance: none; -webkit-appearance: none; }
+.select-native select { font-size: 16px; cursor: pointer; }
 .select-native option { color: var(--ink); background: var(--surface); }
 .select-native .select-chevron { pointer-events: none; }
-.select-list { min-width: 160px; }
-.select-list > .menu-glide { left: 6px; right: 6px; }
-.select-option { position: relative; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+.select-list {
+  --menu-height: 360px;
+  width: max-content;
+  min-width: min(192px, calc(100vw - 16px));
+  box-sizing: border-box;
+  max-width: min(400px, calc(100vw - 16px));
+  max-height: 360px;
+  overscroll-behavior: contain;
+}
+.select-list .select-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 8px;
+  background: var(--surface);
+  min-width: 0;
+  width: 100%;
+}
+.select-list:has(.select-search) { scroll-padding-top: 52px; }
+.select-no-results { padding: 12px; color: var(--muted); }
+.select-trigger, .select-native { max-width: 100%; }
+.select-native select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; }
+.select-native .select-value { pointer-events: none; }
+.select-native:has(select:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.select-list .menu-glide { left: 6px; right: 6px; }
+.select-option { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 12px; border-radius: 9px; cursor: pointer; }
 .select-option[aria-selected="true"] { font-weight: 600; }
 .select-option[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
 .select-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -107,3 +130,132 @@
 
 /* Comments and Activity in the card drawer */
 .discussion-tabs { width: min(280px, 100%); margin-bottom: 12px; }
+
+/* Filter labels provide names. Only the picker draws a border. */
+:where(.directory-toolbar, .activity-toolbar, .work-toolbar, .recovery-toolbar) > label:has(.select-trigger, .select-native),
+label:is(.filter-field, .people-filter, .activity-filter, .recovery-filter):has(.select-trigger, .select-native) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+label .is-toolbar:is(.select-trigger, .select-native) { min-height: 40px; max-width: min(320px, 100%); }
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.empty-state > .icon { width: 24px; height: 24px; color: var(--accent); }
+.dialog-head > .dialog-close { margin-inline-start: auto; flex: none; }
+.dialog-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.dialog-foot { flex-wrap: wrap; gap: 8px; }
+.dialog-body :is(.dialog-field, .field, .form-grid > *) { min-width: 0; }
+.dialog-body :is(input[type="checkbox"], input[type="radio"]), .connect-section input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.dialog-body input:not(.control):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (pointer: coarse) {
+  :is(.select-trigger, .select-native):is(.is-toolbar, .is-field), .dialog .btn, .dialog .icon-btn,
+  .dialog .dialog-close, .dialog .control, .empty-state .btn, .directory-toolbar .btn, .activity-toolbar .btn, .select-list .select-option { min-height: 44px; }
+  .dialog .dialog-close, .dialog .icon-btn { min-width: 44px; }
+  :is(.dialog-body, .connect-section) label:has(> input[type="checkbox"], > input[type="radio"]) { min-height: 44px; }
+}
+
+.select-native .select-value { min-width: 0; }
+.select-native:hover:not(:has(select:disabled)) { border-color: var(--muted); }
+
+.select-native:has(select:disabled) select { cursor: not-allowed; }
+
+:is(.people-filter, .filter-field, .activity-filter, .recovery-filter) :is(.select-trigger, .select-native, .select-list) .icon {
+  position: static;
+  flex: none;
+}
+.activity-toolbar label.activity-filter:has(.select-trigger, .select-native, .control) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.activity-toolbar:has(.activity-filter) { align-items: end; gap: 12px; }
+.activity-toolbar .activity-filter .control { min-height: 40px; padding-inline: 12px; }
+.activity-toolbar .btn { min-height: 40px; }
+.dialog-body .col-editor-list, .col-editor-row > *, .dialog-field:has(.select-trigger, .select-native) { min-width: 0; }
+.col-editor-row, .invite-row, .invite-access-note, .col-editor-confirm, .invite-fresh, .radio-row { padding: 12px; }
+.col-editor-row .select-trigger, .col-editor-row .select-native { min-width: 0; }
+
+
+#importFile.control { height: auto; padding: 12px; overflow: hidden; text-overflow: ellipsis; }
+#importFile::file-selector-button {
+  margin-inline-end: 12px;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm, 8px);
+  font: inherit;
+  cursor: pointer;
+}
+#importFile:enabled:hover::file-selector-button { border-color: var(--accent); }
+#importFile:disabled::file-selector-button { opacity: .65; cursor: not-allowed; }
+@media (pointer: coarse) {
+  #importFile::file-selector-button, .activity-toolbar .btn, .activity-toolbar .activity-filter .control,
+  .directory-toolbar .people-search, .queue-search, .recovery-search, .activity-search { min-height: 44px; }
+}
+
+.activity-toolbar .activity-filter:has(.control) { min-width: 0; flex: 1 1 160px; }
+.select-list .select-search:focus-visible { outline: none; }
+.select-trigger .select-chevron, .select-native .select-chevron { flex: none; }
+:where(.dialog-body, .form-grid, .panel-body, .col-editor) .select-trigger.is-field { max-width: 100%; }
+@media (pointer: coarse) {
+  label .is-toolbar:is(.select-trigger, .select-native), .people-actions .btn, .quick-add-form .btn { min-height: 44px; }
+}
+
+.pr-move-actions { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
+.select-native:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.select-native .select-value { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+:is(.people-search, .queue-search, .activity-search, .recovery-search) input.control {
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+:is(.people-search, .queue-search, .activity-search, .recovery-search):has(input.control):focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(.people-search, .queue-search, .activity-search, .recovery-search):has(input.control):hover { border-color: var(--muted); }
+:is(.check-row, .connection-permission-check) input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--accent);
+  width: 20px;
+  height: 20px;
+}
+:is(.check-row, .connection-permission-check, .people-manage-person):has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+:is(.check-row, .connection-permission-check, .people-manage-person):has(input:disabled) { cursor: not-allowed; }
+@media (pointer: coarse) {
+  .activity-toolbar .activity-filter .control, .check-row, .connection-permission-check,
+  .queue-search, .recovery-search, .people-search, .activity-search, .recovery-clear { min-height: 44px; }
+  :is(.people-search, .queue-search, .activity-search, .recovery-search) input.control { min-height: 44px; font-size: 16px; }
+}

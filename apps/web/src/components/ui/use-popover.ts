@@ -33,10 +33,10 @@ export function usePopover({ open, anchor, panel, onClose, align = 'start', pref
     try { surface.showPopover?.(); } catch { /* already showing */ }
     const place = () => {
       const a = button.getBoundingClientRect();
-      if (matchWidth) surface.style.minWidth = `${a.width}px`;
+      if (matchWidth) surface.style.minWidth = `min(max(192px, ${a.width}px), calc(100vw - 16px))`;
       surface.style.maxHeight = '';
-      const spot = placePopover(a, { width: surface.offsetWidth, height: surface.scrollHeight + 2 }, { width: window.innerWidth, height: window.innerHeight }, align, prefer);
-      Object.assign(surface.style, { left: `${spot.left}px`, top: `${spot.top}px`, maxHeight: `${spot.maxHeight}px` });
+      const spot = placePopover(a, { width: surface.offsetWidth, height: Math.min(surface.scrollHeight + 2, surface.offsetHeight) }, { width: window.innerWidth, height: window.innerHeight }, align, prefer);
+      Object.assign(surface.style, { left: `${spot.left}px`, top: `${spot.top}px`, maxHeight: `min(${spot.maxHeight}px, var(--menu-height, 100vh))` });
       surface.dataset.side = spot.above ? 'above' : 'below';
     };
     place();

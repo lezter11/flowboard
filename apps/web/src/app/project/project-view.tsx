@@ -85,11 +85,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
         <div className="project-overview-identity">
           <div className={`project-root-node tone-${tone}`} role="img" aria-label="Project"><span aria-hidden="true">{projectMark(p.name)}</span></div>
           <div className="project-overview-copy">
-            <p className="project-path"><Link href="/projects">Projects</Link><span aria-hidden="true">/</span><span>{p.name}</span></p>
             <h1 id="projectTitle">{p.name}</h1>
-            <p className="project-overview-description">{p.description}</p>
+            <p className="project-overview-description">{p.description || "Boards and progress in this project."}</p>
           </div>
         </div>
+        <Link className="btn" href="/projects">All projects</Link>
       </div>
 
       {p.isArchived && (
@@ -122,7 +122,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   <p>{boardsQuery.isError ? 'Boards could not be loaded.' : boardsQuery.isPending ? 'Loading boards…' : boards.length ? `${boards.length} ${boards.length === 1 ? 'board' : 'boards'} available · Each board keeps its own columns, cards and access.` : includeArchived ? 'No archived boards are available to you.' : 'This project has no active boards you can open.'}</p>
                 </div>
                 <div className="page-actions">
-                  {can(role, 'manageBoard') && <div role="group" aria-label="Board status"><button className="btn" type="button" aria-pressed={!includeArchived} onClick={() => setShowArchived(false)}>Active boards</button><button className="btn" type="button" aria-pressed={includeArchived} onClick={() => setShowArchived(true)}>Archived boards</button></div>}
+                  {can(role, 'manageBoard') && <div role="group" className="board-status-switch" aria-label="Board status"><button className="btn" type="button" aria-pressed={!includeArchived} onClick={() => setShowArchived(false)}>Active boards</button><button className="btn" type="button" aria-pressed={includeArchived} onClick={() => setShowArchived(true)}>Archived boards</button></div>}
                   {canCreate && <button data-tour-manage={canCreate} data-tour="create-board" className="btn primary" type="button" onClick={() => setCreating(true)}>New board</button>}
                 </div>
               </div>

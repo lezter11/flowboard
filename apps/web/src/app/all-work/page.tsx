@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -30,5 +31,5 @@ function AllWork() {
 }
 
 export default function AllWorkPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading…</div>}><AllWork /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading…" rows={3} />}><AllWork /></Suspense>;
 }

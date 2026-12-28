@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/lib/guarded-router';
@@ -101,5 +102,5 @@ function SignInScreen() {
 }
 
 export default function SignInPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading…</div>}><SignInScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading…" rows={3} />}><SignInScreen /></Suspense>;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import '../desktop-pages.css';
 import { withRead, type ReadPages } from '@/lib/instant-updates';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -118,7 +119,7 @@ export default function InboxPage() {
         </label>
       </div>
 
-      <div className="inbox-desk">
+      <div className={selected ? "inbox-desk" : "inbox-desk no-selection"}>
         <section className="inbox-stream" aria-labelledby="streamTitle">
           <h2 className="sr-only" id="streamTitle">Notifications</h2>
           <div className="stream-scroll" tabIndex={0} role="region" aria-label="Notification threads">

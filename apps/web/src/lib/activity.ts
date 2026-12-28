@@ -1,3 +1,4 @@
+import { descriptionParts } from './checklist.ts';
 import type { ActivityItem, PersonDisplay } from '@flowboard/contracts';
 import { ROLE_META } from './roles.ts';
 import { formatPersonName } from './person-name.ts';
@@ -22,9 +23,13 @@ export const activityActor = (action: string, name: string): string => (isGithub
 
 /** Turns an activity record (action code + safe changes) into a sentence in the prototype's wording. */
 export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: 'this card' | 'a card' = 'this card'): ActivityView {
+  return activitySentence(item, subject, false);
+}
+
+function activitySentence(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: string, timeline: boolean): ActivityView {
   const raw = (item.safeChanges ?? {}) as Record<string, unknown>;
   const c = raw.purged === true || raw.redacted === true ? {} : raw;
-  const view = describeAction(item.action, c, subject);
+  const view = describeAction(item.action, c, subject, timeline);
   const source = c.source as { type?: unknown } | undefined;
   if (source?.type === 'schedule') return { ...view, text: view.text + ' on a repeat schedule' };
   if (source?.type === 'mcp_oauth') return { ...view, text: view.text + ' through Claude' };
@@ -32,21 +37,52 @@ export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChange
   return view;
 }
 
-function describeAction(action: ActivityItem['action'], c: Record<string, unknown>, subject: string): ActivityView {
+// The timeline already shows the two columns as chips. Keep the source
+// attribution, including automated moves and redacted records.
+export function describeCardActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>): ActivityView {
+  return activitySentence(item, 'this card', true);
+}
+
+/** Only neighbouring edits on the same local day can share a heading and actor. */
+export function groupCardActivity(items: readonly ActivityItem[]) {
+  const groups: ActivityItem[][] = [];
+  for (const item of items) {
+    const group = groups.at(-1);
+    const first = group?.[0];
+    const date = new Date(item.createdAt);
+    if (group && first && item.action === 'card_updated' && first.action === item.action &&
+        item.actorId && first.actorId === item.actorId && new Date(first.createdAt).toDateString() === date.toDateString() &&
+        Math.abs(Date.parse(first.createdAt) - date.getTime()) <= 5 * 60_000) group.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
+
+function describeAction(action: ActivityItem['action'], c: Record<string, unknown>, subject: string, timeline: boolean): ActivityView {
   switch (action) {
     case 'card_created': return { icon: 'plus', category: 'Cards', text: `created ${subject}` };
     case 'card_moved': {
       if (typeof c.pullRequestNumber === 'number') return { icon: 'move', category: 'Moves', text: `Moved by pull request #${c.pullRequestNumber}` };
       const from = typeof c.fromColumnTitle === 'string' ? c.fromColumnTitle : null;
       const to = typeof c.toColumnTitle === 'string' ? c.toColumnTitle : null;
-      return { icon: 'move', category: 'Moves', text: from && to ? `moved ${subject} from ${from} to ${to}` : `moved ${subject}` };
+      return { icon: 'move', category: 'Moves', text: !timeline && from && to ? `moved ${subject} from ${from} to ${to}` : `moved ${subject}` };
     }
     case 'card_updated': {
       if (c.approval === 'pending') return { icon: 'edit', category: 'Cards', text: 'asked for approval on ' + subject };
       if (c.approval === 'approved') return { icon: 'edit', category: 'Cards', text: 'approved ' + subject };
       if (c.approval === 'changes') return { icon: 'edit', category: 'Cards', text: 'asked for changes on ' + subject };
       const fields = Object.keys(c).map((key) => FIELD_LABELS[key]).filter(Boolean) as string[];
-      return { icon: 'edit', category: 'Cards', text: fields.length ? `updated ${fields.join(', ')} on ${subject}` : `updated ${subject}` };
+      if (!fields.length) return { icon: 'edit', category: 'Cards', text: `updated ${subject}` };
+      if (timeline) {
+        const names = fields.map(field => field.replace(/^the /, ''));
+        const changes = new Intl.ListFormat('en-GB').format(names);
+        const description = record(c.description);
+        const summary = fields.length === 1 && description && describeDescription(description.old, description.new);
+        const text = summary || 'changed ' + (changes === 'priority' ? '' : 'the ') + changes;
+        return { icon: 'edit', category: 'Cards', text };
+      }
+      const changes = new Intl.ListFormat('en-GB').format(fields.map((field, index) => index ? field.replace(/^the /, '') : field));
+      return { icon: 'edit', category: 'Cards', text: `changed ${changes} on ${subject}` };
     }
     case 'card_marked_duplicate': return { icon: 'copy', category: 'Cards', text: `marked ${subject} as duplicate` };
     case 'card_duplicate_reopened': return { icon: 'restore', category: 'Cards', text: `reopened ${subject} from duplicates` };
@@ -144,4 +180,42 @@ export function activityDetails(item: DetailedActivity): ActivityDetail[] {
     }
   }
   return rows;
+}
+
+
+export function readableDescription(text: string) {
+  return descriptionParts(text).map(part => part.kind === 'text' ? part.text :
+    part.items.map(item => (item.done ? 'Checked: ' : 'Open: ') + item.text).join('\n')).join('\n') || 'Empty';
+}
+
+function describeDescription(oldValue: unknown, newValue: unknown) {
+  const before = historyValue(oldValue), after = historyValue(newValue);
+  if (!before || !after) return null;
+  const split = (text: string) => {
+    const parts = descriptionParts(text);
+    return {
+      prose: parts.filter(part => part.kind === 'text').map(part => part.text).join('\n'),
+      items: parts.flatMap(part => part.kind === 'items' ? part.items : []),
+    };
+  };
+  const old = split(oldValue === null || oldValue === '' ? '' : before);
+  const next = split(newValue === null || newValue === '' ? '' : after);
+  if (old.prose !== next.prose) return 'Edited the description';
+  const flipped = next.items.filter((item, i) => item.done !== old.items[i]?.done);
+  if (old.items.length === next.items.length && flipped.length === 1 &&
+      next.items.every((item, i) => item.text === old.items[i]?.text)) {
+    const item = flipped[0]!;
+    return (item.done ? 'checked' : 'unchecked') + named(item.text);
+  }
+  const count = next.items.length - old.items.length;
+  if (count) {
+    const longer = count > 0 ? next.items : old.items;
+    const shorter = count > 0 ? old.items : next.items;
+    let index = 0;
+    for (const item of longer) {
+      if (item.text === shorter[index]?.text && item.done === shorter[index]?.done) index++;
+    }
+    if (index === shorter.length) return (count > 0 ? 'added ' : 'removed ') + Math.abs(count) + (Math.abs(count) === 1 ? ' item' : ' items');
+  }
+  return old.items.length || next.items.length ? 'edited the checklist' : 'Edited the description';
 }

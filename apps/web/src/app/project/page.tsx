@@ -1,5 +1,7 @@
 'use client';
 
+import '../desktop-pages.css';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LoadingRows } from '@/components/ui/loading-rows';
@@ -28,11 +30,11 @@ function OpenBoard({ projectId }: { projectId: string }) {
 function Inner() {
   const params = useSearchParams();
   const id = params.get('id');
-  if (!id) return <div className="flex-1 p-8 text-sm text-muted">No project selected.</div>;
+  if (!id) return <EmptyState>No project selected.</EmptyState>;
   if (params.get('openBoard') === '1') return <OpenBoard projectId={id} />;
   return <ProjectView projectId={id} />;
 }
 
 export default function ProjectPage() {
-  return <Suspense fallback={<div className="flex-1 p-8 text-sm text-muted">Loading project...</div>}><Inner /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading project..." rows={3} />}><Inner /></Suspense>;
 }

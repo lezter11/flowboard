@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectMenu } from '@/components/ui/select-menu';
 import { pickFocusTarget } from '@/lib/inert-lock';
 import { projectAccess } from '@/lib/project-access';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
@@ -736,7 +737,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       {strandedDrafts.map(([id, draft]) => <section key={id} className="state-note" aria-label="Unsaved new card">
         <h2>Your new card is not saved yet</h2><p>Its column is gone. Choose another column to add it to, or copy the text.</p>
         <label>Card title<textarea className="control" readOnly value={draft.title} /></label><p>Priority: {draft.priority || 'not selected'}</p>
-        {canEdit && columns.length > 0 && <><label>Column<select className="control" value={draftRecoveryColumn || columns[0]!.id} onChange={(event) => setDraftRecoveryColumn(event.target.value)}>{columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+        {canEdit && columns.length > 0 && <><label>Column<SelectMenu variant="field" value={draftRecoveryColumn || columns[0]!.id} onChange={value => setDraftRecoveryColumn(value)} options={columns.map((column) => ({ value: column.id, label: column.name, dot: `var(--dot-${toneFor(column)})` }))} /></label>
           <button className="btn" type="button" disabled={!!quickAddUnresolved} onClick={(event) => {
             const target = columns.some((column) => column.id === draftRecoveryColumn) ? draftRecoveryColumn : columns[0]!.id;
             const existing = quickSession.get().drafts[target];

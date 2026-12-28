@@ -1,5 +1,7 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { CardSummary, ColumnSummary, PlacementInput } from '@flowboard/contracts';
@@ -58,12 +60,10 @@ function MoveDialogBody({ card, boardId, columns, busy, onClose, onConfirm }: Om
           <span className="column-dot" style={{ background: `var(--dot-${toneFor(column)})` }} aria-hidden="true" /><span>{column.name}</span><span className="count">{Math.max(0, column.activeCardCount - (column.id === card.columnId ? 1 : 0))} other cards</span><span className="check"><Icon name="check" /></span>
         </label>)}
       </div>
-      <div className="dialog-field"><label htmlFor="movePosition">Position</label><select className="control" id="movePosition" value={at} disabled={busy} onChange={(event) => { setAt(event.target.value as PlacementInput['at']); setError(null); }}>
-        <option value="first">First in column</option><option value="last">Last in column</option><option value="before">Before a card</option><option value="after">After a card</option>
-      </select></div>
+      <div className="dialog-field"><label htmlFor="movePosition">Position</label><SelectMenu variant="field" id="movePosition" value={at} disabled={busy} onChange={value => { setAt(value as PlacementInput['at']); setError(null); }} options={[{ value: "first", label: 'First in column' }, { value: "last", label: 'Last in column' }, { value: "before", label: 'Before a card' }, { value: "after", label: 'After a card' }]} /></div>
       {needsAnchor && <div className="dialog-field">
-        <label htmlFor="moveReference">Which card?</label><select className="control" id="moveReference" value={anchor} disabled={busy || !!unavailable} onChange={(event) => { setAnchor(event.target.value); setError(null); }}><option value="">Choose a card</option>{cards.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.key ? `${candidate.key} · ` : ''}{candidate.title}</option>)}</select>
-        <p className="hint" role="status">{references.isPending ? 'Loading cards…' : `This list shows every card in the column, even ones your filters hide.${references.hasNextPage ? ' Load more to see the rest.' : ''}`}</p>
+        <label htmlFor="moveReference">Which card?</label><SelectMenu variant="field" id="moveReference" value={anchor} disabled={busy || !!unavailable} onChange={value => { setAnchor(value); setError(null); }} options={[{ value: "", label: 'Choose a card' }, ...cards.map((candidate) => ({ value: candidate.id, label: `${candidate.key ? `${candidate.key} · ` : ''}${candidate.title}` }))]} />
+        {references.isPending ? <LoadingRows label="Loading cards…" rows={2} /> : <p className="hint" role="status">{`This list shows every card in the column, even ones your filters hide.${references.hasNextPage ? ' Load more to see the rest.' : ''}`}</p>}
         {references.isError && <ErrorNote text={stale ? 'The column changed. Reload the cards; your choices are kept.' : describeError(references.error)} />}
         {stale ? <button className="btn sm" type="button" disabled={busy} onClick={() => { setAnchor(''); void queryClient.resetQueries({ queryKey: key, exact: true }); }}>Reload cards</button>
           : references.hasNextPage && <button className="btn sm" type="button" disabled={busy || references.isFetching} onClick={() => void references.fetchNextPage()}>{references.isFetchingNextPage ? 'Loading…' : 'Load more cards'}</button>}

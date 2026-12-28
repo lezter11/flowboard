@@ -1,5 +1,6 @@
 'use client';
 
+import '../desktop-pages.css';
 import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -182,7 +183,6 @@ function ProjectsScreen() {
     <>
       <div className="page-head portfolio-head">
         <div className="page-head-copy">
-          <p className="portfolio-eyebrow">Portfolio</p>
           <h1>Projects</h1>
           <p className="page-sub">{waiting ? 'Loading your projects…' : signedIn ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} you can open` : 'Projects group related boards. Your list follows your project access.'}</p>
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { BoardSnapshotData } from '@flowboard/contracts';
@@ -119,14 +120,9 @@ export function ColumnsDialog({ boardId, open, onClose, readOnly = false }: { re
                 <label className="sr-only" htmlFor={`colName-${column.id}`}>Name of column {index + 1}</label>
                 <input className="control" id={`colName-${column.id}`} type="text" maxLength={80} autoComplete="off" value={d.name} onChange={(e) => setDraft(column.id, { name: e.target.value })} />
                 <label className="sr-only" htmlFor={`colCat-${column.id}`}>Category of {column.name}</label>
-                <select className="control" id={`colCat-${column.id}`} value={d.category} onChange={(e) => setDraft(column.id, { category: e.target.value as Category })}>
-                  {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
+                <SelectMenu variant="field" id={`colCat-${column.id}`} value={d.category} onChange={value => setDraft(column.id, { category: value as Category })} options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
                 <label className="sr-only" htmlFor={`colColor-${column.id}`}>Colour of {column.name}</label>
-                <select className="control" id={`colColor-${column.id}`} value={d.color} onChange={(e) => setDraft(column.id, { color: e.target.value })}>
-                  <option value={AUTO}>Automatic</option>
-                  {COLUMN_TONES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
+                <SelectMenu variant="field" id={`colColor-${column.id}`} value={d.color} onChange={value => setDraft(column.id, { color: value })} options={[{ value: AUTO, label: 'Automatic' }, ...COLUMN_TONES.map((t) => ({ value: t.value, label: t.label, dot: `var(--dot-${t.tone})` }))]} />
                 {drafts[column.id]&&d.expectedVersion!==version()&&<p className="hint">The board changed. Current column: {column.name} · {column.category} · {column.color}. <button className="btn sm" type="button" onClick={()=>setDrafts((all)=>({...all,[column.id]:{...d,expectedVersion:version()}}))}>Use latest version, keep this draft</button></p>}
                 <span className="col-editor-actions">
                   {isDirty(column.id) && <button className="btn sm primary" type="button" disabled={readOnly || busy || d.expectedVersion!==version()} onClick={() => save(column.id)}>Save</button>}
@@ -152,9 +148,9 @@ export function ColumnsDialog({ boardId, open, onClose, readOnly = false }: { re
               <label className="sr-only" htmlFor="newColName">New column name</label>
               <input className="control" id="newColName" type="text" maxLength={80} autoComplete="off" placeholder="Column name" value={newName} onChange={(e) => { setError(''); setNewName(e.target.value); }} />
               <label className="sr-only" htmlFor="newColCat">New column category</label>
-              <select className="control" id="newColCat" value={newCategory} onChange={(e) => setNewCategory(e.target.value as Category)}>{CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select>
+              <SelectMenu variant="field" id="newColCat" value={newCategory} onChange={value => setNewCategory(value as Category)} options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
               <label className="sr-only" htmlFor="newColColor">New column colour</label>
-              <select className="control" id="newColColor" value={newColor} onChange={(e) => setNewColor(e.target.value)}><option value={AUTO}>Automatic</option>{COLUMN_TONES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
+              <SelectMenu variant="field" id="newColColor" value={newColor} onChange={value => setNewColor(value)} options={[{ value: AUTO, label: 'Automatic' }, ...COLUMN_TONES.map((t) => ({ value: t.value, label: t.label, dot: `var(--dot-${t.tone})` }))]} />
               <button className="btn primary" type="submit" disabled={readOnly || busy}><Icon name="plus" />Add column</button>
             </div>
           )}

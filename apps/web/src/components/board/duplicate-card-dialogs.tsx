@@ -1,5 +1,8 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useId, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { CardSummary } from '@flowboard/contracts';
@@ -45,12 +48,12 @@ function CardChoices({ actorId, boardId, mode, except, busy, renderCard }: {
         </div>
       </form>
       <div aria-busy={feed.isFetching}>
-        {feed.isPending && <p className="hint" role="status">Loading cards…</p>}
+        {feed.isPending && <LoadingRows label="Loading cards…" rows={3} />}
         {stale ? <ErrorNote text="The board changed. Reload the list to continue.">
           <button className="btn sm" type="button" onClick={() => void client.resetQueries({ queryKey: key, exact: true })}>Reload list</button>
         </ErrorNote> : feed.isError && <ErrorNote error={feed.error} onRetry={() => void (feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch())} />}
         {feed.isSuccess && cards.length === 0 && !feed.hasNextPage && (
-          <p className="hint" role="status">{search ? 'No cards match this search.' : mode === 'duplicates' ? 'No duplicate cards on this board.' : 'There are no other cards to choose on this board.'}</p>
+          <EmptyState>{search ? 'No cards match this search.' : mode === 'duplicates' ? 'No duplicate cards on this board.' : 'There are no other cards to choose on this board.'}</EmptyState>
         )}
         {cards.length > 0 && <ul className="duplicate-choices">{cards.map((card) => <li key={card.id}>{renderCard(card)}</li>)}</ul>}
         {feed.hasNextPage && !feed.isError && <button className="btn sm" type="button" disabled={busy || feed.isFetching}
@@ -120,9 +123,7 @@ export function BoardDuplicatesDialog({ actorId, boards, onClose, onOpenCard }: 
       <div className="dialog-body">
         {boards.length > 1 && <div className="field">
           <label className="field-label" htmlFor={boardSelectId}>Board</label>
-          <select className="control" id={boardSelectId} value={board?.id ?? ''} onChange={(event) => setChosenId(event.target.value)}>
-            {boards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select>
+          <SelectMenu variant="field" id={boardSelectId} value={board?.id ?? ''} onChange={value => setChosenId(value)} options={boards.map((entry) => ({ value: entry.id, label: entry.name }))} />
         </div>}
         {board && <CardChoices key={board.id} actorId={actorId} boardId={board.id} mode="duplicates" renderCard={(card) => (
           <button className="btn ghost duplicate-choice" type="button" onClick={() => onOpenCard(card)}>

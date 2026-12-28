@@ -13,6 +13,7 @@ import { namesFor } from '@/lib/assignees';
 import { can, type Role } from '@/lib/roles';
 import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { Avatar } from '@/components/ui/avatar';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ErrorNote } from '@/components/ui/error-note';
@@ -80,21 +81,22 @@ export function CardComments({ cardId, projectId, boardId, people, role, onChang
   return (
     <>
       <div className="comment-list" aria-busy={feed.isFetching}>
-        {feed.isPending && <><p className="sr-only" role="status">Loading comments…</p><div className="loading-block" aria-hidden="true"><i className="bone is-half" /><i className="bone" /></div></>}
+        {feed.isPending && <LoadingRows label="Loading comments…" rows={2} />}
         {staleCursor ? <ErrorNote text="The comment list changed. Your drafts are kept."><button className="btn sm" type="button" onClick={reload}>Reload comments</button></ErrorNote> : feed.isError && <ErrorNote error={feed.error} onRetry={() => void (feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch())} />}
-        {feed.isSuccess && !comments.length && <p className="comment-empty">No comments yet.{writable ? ' Start the discussion below.' : ''}</p>}
+        {feed.isSuccess && !comments.length && <div className="discussion-empty"><Icon name="message" /><strong>No comments yet.</strong>{writable && <p>Start the discussion below.</p>}</div>}
         {comments.map((comment) => {
           const author = formatPersonName(comment.author ?? people.get(comment.authorId), 'Former member');
           const permissions = commentPermissions(role, actorId, comment);
           return <article key={comment.id} className="comment" aria-label={`Comment by ${author}`}>
             <Avatar id={comment.authorId} name={author} avatarUrl={(comment.author??people.get(comment.authorId))?.avatarUrl} />
             <div className="comment-main">
-              <div className="comment-head"><span className="comment-author">{author}</span><time className="comment-time" dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}{comment.version > 1 && !comment.deletedAt ? ' · edited' : ''}</time></div>
+              <div className="comment-head"><span className="comment-author">{author}</span><time className="comment-time" dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}{comment.version > 1 && !comment.deletedAt ? ' · edited' : ''}</time>
+                {(permissions.edit || permissions.remove) && <div className="comment-tools">
+                  {permissions.edit && <button className="btn ghost sm" type="button" disabled={!!drafts.edit || edit.isPending || session.edit.unresolved()} onClick={() => { edit.reset(); session.beginEdit(editDraftFromComment(comment)); }} aria-label="Edit your comment">Edit</button>}
+                  {permissions.remove && <button className="btn ghost sm" type="button" disabled={remove.isPending || !!drafts.remove || drafts.edit?.commentId === comment.id} aria-label={`${comment.authorId === actorId ? 'Delete your' : 'Moderate'} comment by ${author}`} onClick={() => { remove.reset(); session.update({ remove: { id: comment.id, version: comment.version } }); setDeleteVisible(true); }}>Delete</button>}
+                </div>}
+              </div>
               {comment.deletedAt ? <p className="hint">Comment deleted</p> : <div className="comment-body">{segments(comment.body, comment.mentions).map((part, index) => part.userId ? <mark key={index} className="mention" title={formatPersonName(names.get(part.userId), 'Former member')}>{part.text}</mark> : <span key={index}>{part.text}</span>)}</div>}
-              {(permissions.edit || permissions.remove) && <div className="composer-actions">
-                {permissions.edit && <button className="btn ghost sm" type="button" disabled={!!drafts.edit || edit.isPending || session.edit.unresolved()} onClick={() => { edit.reset(); session.beginEdit(editDraftFromComment(comment)); }}>Edit your comment</button>}
-                {permissions.remove && <button className="btn ghost sm" type="button" disabled={remove.isPending || !!drafts.remove || drafts.edit?.commentId === comment.id} aria-label={`${comment.authorId === actorId ? 'Delete your' : 'Moderate'} comment by ${author}`} onClick={() => { remove.reset(); session.update({ remove: { id: comment.id, version: comment.version } }); setDeleteVisible(true); }}>Delete</button>}
-              </div>}
             </div>
           </article>;
         })}

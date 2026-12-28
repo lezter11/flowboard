@@ -1,5 +1,11 @@
 'use client';
 
+import '../desktop-pages.css';
+import { EmptyState } from '@/components/ui/empty-state';
+import { LoadingRows } from '@/components/ui/loading-rows';
+import { toneFor } from '@/lib/board-model';
+import { DateField } from '@/components/ui/date-field';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { Suspense, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -80,34 +86,22 @@ function AddCardScreen() {
   };
 
   if (!boardId) return <section className="state-note"><h1>Choose a board first</h1><p>Open a board and use Add card.</p><Link className="btn" href="/projects">Browse projects</Link></section>;
-  if (board.isPending) return <div role="status" className="state-note">Loading board…</div>;
+  if (board.isPending) return <LoadingRows label="Loading board…" rows={3} />;
   if (board.isError || !snapshot) return <section role="alert" className="state-note"><h1>Board unavailable</h1><p>{describeError(board.error)}</p><Link className="btn" href="/projects">Back to projects</Link></section>;
   if (!can(role, 'edit') || snapshot.board.isArchived || project?.isArchived) {
     return <section className="state-note"><h1>You cannot create cards here</h1><p>Viewers, archived boards and archived projects are read-only.</p><Link className="btn" href={backHref}>Back to board</Link></section>;
   }
 
-  if(formState.createdId&&!saved)return <section className="panel"><div className="panel-body stack"><h1>Card created</h1><p>Your card is saved. Its details {created.isPending?'are loading.':'could not be loaded.'} Saving again will not create another card.</p>{created.error&&<ErrorNote error={created.error} onRetry={()=>void created.refetch()} />}<Link className="btn primary" href={`/board?id=${encodeURIComponent(boardId)}&card=${encodeURIComponent(formState.createdId)}`}>Open created card</Link><Link className="btn" href={backHref}>Back to board</Link><button className="btn primary" type="button" onClick={startAnother}>Create another card</button></div></section>;
+  if(formState.createdId&&!saved)return <section className="panel"><div className="panel-body stack"><h1>Card created</h1><p>Your card is saved. Its details {created.isPending?'are loading.':'could not be loaded.'} Saving again will not create another card.</p>{created.error&&<ErrorNote error={created.error} onRetry={()=>void created.refetch()} />}<Link className="btn primary" href={`/board?id=${encodeURIComponent(boardId)}&card=${encodeURIComponent(formState.createdId)}`}>Open created card</Link><Link className="btn" href={backHref}>Back to board</Link><button className="btn" type="button" onClick={startAnother}>Create another card</button></div></section>;
   return (
     <div id="addContent">
       <div className="page-head">
         <div className="page-head-copy">
-          <p className="eyebrow">{project?.name} <span className="badge">{snapshot.board.name}</span></p>
           <h1>New card</h1>
-          <p className="page-sub"><span>Start with a title</span><span className="dot" aria-hidden="true" /><span>Images and comments come next</span></p>
+          <p className="page-sub">{project?.name} · {snapshot.board.name}</p>
         </div>
         <div className="page-actions"><Link className="btn" href={backHref}><Icon name="arrow-left" />Back to board</Link></div>
       </div>
-      <div className="review-bar">
-        <Icon name="info" />
-        <span><strong>Save the card first.</strong> Then you can add images and comments.</span>
-        <span className="spacer" />
-      </div>
-      <div className="steps" aria-label="Creation stages">
-        <div className={`step${saved ? ' is-done' : ' is-active'}`}><span className="step-num">1</span><span className="step-copy"><strong>Card details</strong><span>Title, column and optional fields</span></span></div>
-        <div className={`step${saved ? ' is-done' : ''}`}><span className="step-num">2</span><span className="step-copy"><strong>Save card</strong><span>Create it on the board</span></span></div>
-        <div className={`step${saved ? ' is-active' : ''}`}><span className="step-num">3</span><span className="step-copy"><strong>Images and comments</strong><span>Add them to the saved card</span></span></div>
-      </div>
-
       {saved ? (
         <section id="savedState">
           <div className="panel success-panel">
@@ -119,7 +113,7 @@ function AddCardScreen() {
                 <p>The card is on the board. You can add images and comments now.</p>
                 <div className="success-meta">
                   <span className="badge">{columns.find((c) => c.id === saved.columnId)?.name}</span>
-                  <span className="badge">{saved.priority === 'none' ? 'No priority' : saved.priority}</span>
+                  <span className="badge">{saved.priority === 'none' ? 'No priority' : saved.priority.replace(/^./, letter => letter.toUpperCase())}</span>
                   <span className="badge">{saved.dueDate ?? 'No due date'}</span>
                   <span className="badge">{saved.assigneeIds.length ? `${saved.assigneeIds.length} assigned` : 'Unassigned'}</span>
                 </div>
@@ -128,7 +122,7 @@ function AddCardScreen() {
             <div className="form-actions" style={{ padding: 14 }}>
               <Link className="btn primary" href={`/board?id=${encodeURIComponent(boardId)}&card=${encodeURIComponent(saved.id)}`}><Icon name="board" />Open card</Link>
               <Link className="btn" href={backHref}>Back to board</Link>
-              <button className="btn primary" type="button" onClick={startAnother}>Create another card</button>
+              <button className="btn" type="button" onClick={startAnother}>Create another card</button>
             </div>
             <div className="note" style={{ margin: 14 }}><Icon name="image" /><span>Add images and the first comment in the card drawer.</span></div>
           </div>
@@ -138,55 +132,50 @@ function AddCardScreen() {
           {formState.receipts.length>0&&<p className="note">Previously created: {formState.receipts.map((id,index)=><Link key={id} href={`/board?id=${encodeURIComponent(boardId??'')}&card=${encodeURIComponent(id)}`}>Card {index+1}{index<formState.receipts.length-1?', ':''}</Link>)}</p>}
           {form.command.unresolved()&&<p className="note" role="status">This card may already be saved. Try again to check; you will not get a second copy.</p>}
           <fieldset disabled={locked} style={{border:0,padding:0,margin:0,minWidth:0}}>
-          <div className="split-layout">
+          <div className="card-entry">
             <div className="stack">
               <section className="form-section" aria-labelledby="detailsTitle">
-                <div className="form-section-head"><Icon name="file" /><div><h2 id="detailsTitle">Card details</h2><p>Only the title and priority are required. Everything else can be edited after saving.</p></div></div>
-                <div className="form-grid">
-                  <div className="field span-2">
+                <h2 className="sr-only" id="detailsTitle">Card details</h2>
+                <div className="form-grid card-properties">
+                  <div className="field">
                     <label className="field-label" htmlFor="cardTitle">Title <span className="required" aria-hidden="true">*</span></label>
                     <input className="control" id="cardTitle" type="text" maxLength={200} autoComplete="off" placeholder="What needs to be done?" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} aria-invalid={errors.title ? true : undefined} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 200 characters.</p><span className="char-count">{title.length} / 200</span></div>
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><span /><span className="char-count">{title.length} / 200</span></div>
                     <p className="form-error" role="alert" hidden={!errors.title}>{errors.title}</p>
                   </div>
-                  <div className="field span-2">
+                  <div className="field">
                     <label className="field-label" htmlFor="cardDescription">Description <span className="faint">(optional)</span></label>
-                    <textarea className="control textarea" id="cardDescription" maxLength={20000} placeholder="Add context, acceptance notes or a link to the brief." value={description} onChange={(event) => setDescription(event.target.value)} />
-                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><p className="field-help">Up to 20,000 characters.</p><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
+                    <textarea className="control textarea" id="cardDescription" maxLength={20000} placeholder="Add details or a link" value={description} onChange={(event) => setDescription(event.target.value)} />
+                    <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><span /><span className="char-count">{description.length.toLocaleString()} / 20,000</span></div>
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="cardColumn">Column</label>
-                    <select className="control" id="cardColumn" value={column?.id ?? ''} onChange={(event) => setColumnId(event.target.value)}>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                    <SelectMenu variant="field" id="cardColumn" value={column?.id ?? ''} onChange={value => setColumnId(value)} options={columns.map((c) => ({ value: c.id, label: c.name, dot: `var(--dot-${toneFor(c)})` }))} />
                     <p className="field-help">The card appears at the top of this column.</p>
                   </div>
                   <div className="field">
-                    <label className="field-label" htmlFor="cardPriority">Priority (required)</label>
-                    <select className="control" id="cardPriority" required value={priority} onChange={(event) => setPriority(event.target.value)} aria-describedby="priorityError">
-                      <option value="">Choose priority…</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option>
-                    </select>
+                    <label className="field-label" htmlFor="cardPriority">Priority <span className="required" aria-hidden="true">*</span></label>
+                    <SelectMenu variant="field" id="cardPriority" required value={priority} onChange={value => setPriority(value)} describedBy="priorityError" options={[{ value: "", label: 'Choose priority…' }, { value: "low", label: 'Low', dot: 'var(--priority-dot-low)' }, { value: "medium", label: 'Medium', dot: 'var(--priority-dot-medium)' }, { value: "high", label: 'High', dot: 'var(--priority-dot-high)' }, { value: "urgent", label: 'Urgent', dot: 'var(--priority-dot-urgent)' }]} />
                     <p className="form-error" id="priorityError" role="alert" hidden={!errors.priority}>{errors.priority}</p>
                   </div>
-                  <div className="field span-2">
+                  <div className="field">
                     <label className="field-label" htmlFor="cardDue">Due date <span className="faint">(optional)</span></label>
-                    <div className="date-row">
-                      <input className="control" id="cardDue" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
-                      <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => setDue('')}><Icon name="x" /></button>
-                    </div>
+                    <DateField id="cardDue" label="Due date" className="control" value={due} onChange={setDue} />
                   </div>
                 </div>
               </section>
               <section className="form-section" aria-labelledby="assignTitle">
-                <div className="form-section-head"><Icon name="users" /><div><h2 id="assignTitle">Assignees</h2><p>Only project people who can work on cards appear here. Viewers are never assignable.</p></div></div>
-                <div className="check-list">
-                  {picker === 'loading' && <p className="small muted" role="status">Loading people…</p>}
+                <div className="form-section-head"><div><h2 id="assignTitle">Assignees</h2><p>Choose people who can edit cards.</p></div></div>
+                <div className="assignee-list">
+                  {picker === 'loading' && <LoadingRows label="Loading people…" rows={3} />}
                   {picker === 'error' && <p className="small muted" role="alert">{peopleLoadError(projectPeople.error as { code?: string } | null)} {(projectPeople.error as { code?: string } | null)?.code === 'BOARD_REQUIRED' ? <button className="btn sm" type="button" onClick={() => window.location.reload()}>Reload</button> : <button className="btn sm" type="button" onClick={() => void projectPeople.refetch()}>Try again</button>}</p>}
-                  {picker === 'empty' && <p className="small muted" role="status">{EMPTY_ASSIGNEES}</p>}
+                  {picker === 'empty' && <EmptyState icon="users">{EMPTY_ASSIGNEES}</EmptyState>}
                   {assignable.map((person) => (
-                    <label key={person.id} className="check-row">
+                    <label key={person.id} className="check-row assignee-option">
                       <input type="checkbox" checked={assignees.includes(person.id)} disabled={!assignees.includes(person.id) && !canAddAssignee(assignees.length)} onChange={(event) => setAssignees((prev) => event.target.checked ? [...prev, person.id] : prev.filter((id) => id !== person.id))} />
                       <Avatar id={person.id} name={formatPersonName(person)} avatarUrl={person.avatarUrl} />
                       <span>{formatPersonName(person)}</span>
-                      {person.scopedRole && <span className="role-mini">{ROLE_META[person.scopedRole].label}</span>}
+                      {person.scopedRole && <span className="badge">{ROLE_META[person.scopedRole].label}</span>}
                     </label>
                   ))}
                 </div>
@@ -195,26 +184,9 @@ function AddCardScreen() {
                     <div className="error-note-actions"><button className="btn sm" type="button" onClick={() => { setAssignees((prev) => prev.filter((id) => !refused.ids.includes(id))); setRefused(null); }}>Remove them</button></div>
                   </ErrorNote>
                 )}
-                <div className="selection-summary" style={{ marginTop: 8 }}>{assignees.length ? `${assignees.length} assigned` : 'Unassigned'}</div>
+                {assignees.length > 0 && <div className="selection-summary" style={{ marginTop: 8 }}>{assignees.length} assigned</div>}
               </section>
-              <div className="note"><Icon name="lock" /><span>You can add images and comments after the card is saved.</span></div>
             </div>
-            <aside className="stack">
-              <section className="panel">
-                <div className="panel-head"><div className="panel-head-copy"><h2 className="panel-title">Destination</h2><p className="panel-sub">{project?.name} · {snapshot.board.name}</p></div></div>
-                <div className="panel-body stack-sm">
-                  <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Project</span><span className="small">{project?.name}</span></div>
-                  <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Board</span><span className="small">{snapshot.board.name}</span></div>
-                  <div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Created by</span><span className="small">{state.status === 'ready' ? state.session.actor.displayName : '—'}</span></div>
-                </div>
-              </section>
-              <section className="panel">
-                <div className="panel-head"><div className="panel-head-copy"><h2 className="panel-title">Private by default</h2></div></div>
-                <div className="panel-body stack-sm">
-                  <p className="small muted" style={{ lineHeight: 1.55 }}>Only people who can open this board can see the card and its images.</p>
-                </div>
-              </section>
-            </aside>
           </div>
           </fieldset>
           {errors.form && <ErrorNote text={errors.form} />}
@@ -223,7 +195,7 @@ function AddCardScreen() {
             <span className={`dirty-note${dirty ? ' is-dirty' : ''}`}><span className="dot" />{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>
             <span className="spacer" />
             <Link className="btn" href={backHref}>Cancel</Link>
-            <button className="btn primary" type="submit" disabled={busy}><Icon name="plus" />{busy ? 'Saving…' : form.command.unresolved()?'Try again':'Save card'}</button>
+            <button className="btn primary" type="submit" disabled={busy} aria-busy={busy}><Icon name="plus" />{busy ? 'Saving…' : form.command.unresolved()?'Try again':'Save card'}</button>
           </div>
         </form>
       )}
@@ -232,5 +204,5 @@ function AddCardScreen() {
 }
 
 export default function AddCardPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading…</div>}><AddCardScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading…" rows={3} />}><AddCardScreen /></Suspense>;
 }

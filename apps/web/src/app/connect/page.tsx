@@ -1,5 +1,8 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SelectMenu } from '@/components/ui/select-menu';
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -94,7 +97,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void decide('allow'); };
   if (!view) {
-    if (loading) return <div className="connect-section" role="status">Loading connection request…</div>;
+    if (loading) return <LoadingRows label="Loading connection request…" rows={3} />;
     if (error instanceof ApiError && error.status === 404) return <Unavailable />;
     return <section className="connect-section"><h1>{unknown ? 'We could not confirm the result' : 'Could not open this connection'}</h1>
       <ErrorNote error={error} />
@@ -122,13 +125,10 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
         <h2>Choose its access</h2>
         <div className="field">
           <label className="field-label" htmlFor="connectionProject">Choose one project</label>
-          <select className="control" id="connectionProject" value={selected} required disabled={busy || loading} onChange={event => { setSelected(event.target.value); setAllowCreate(false); setAllowChange(false); }} aria-describedby="connectionProjectHelp">
-            <option value="">Select a project</option>
-            {view.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <SelectMenu variant="field" id="connectionProject" value={selected} required disabled={busy || loading} onChange={value => { setSelected(value); setAllowCreate(false); setAllowChange(false); }} describedBy="connectionProjectHelp" options={[{ value: "", label: 'Select a project' }, ...view.projects.map(p => ({ value: p.id, label: p.name }))]} />
           <p className="field-help" id="connectionProjectHelp">Only this project can be used. Access follows your current project role and board access.</p>
           {project?.role === 'viewer' && <p className="field-help">Your Viewer role can read cards but cannot create or change them.</p>}
-          {!view.projects.length && !view.nextCursor && <p role="status">No projects are available. You can deny this request and return to the connector.</p>}
+          {!view.projects.length && !view.nextCursor && <EmptyState>No projects are available. You can deny this request and return to the connector.</EmptyState>}
           {view.nextCursor && <button className="btn sm" type="button" disabled={loading || busy} onClick={() => void load(view.nextCursor!)}>{loading ? 'Loading projects…' : 'Load more projects'}</button>}
         </div>
         {readScopes.length > 0 && <ul className="connection-permissions" data-testid="connection-permissions">{readScopes.map(scope => <li key={scope}>{CONNECTION_PERMISSIONS[scope]}</li>)}</ul>}
@@ -162,7 +162,7 @@ function ConnectScreen() {
   const [requestId, setRequestId] = useState<string | null | undefined>(undefined);
   useEffect(() => { setRequestId(authorizationRequestId(window.location.search)); }, [params]);
   let content;
-  if (requestId === undefined || state.status === 'loading') content = <div className="connect-section" role="status">Loading connection request…</div>;
+  if (requestId === undefined || state.status === 'loading') content = <LoadingRows label="Loading connection request…" rows={3} />;
   else if (!requestId) content = <Unavailable />;
   else if (state.status === 'signedOut') content = <section className="connect-section">
     <p className="eyebrow">App connection</p><h1>Connect to Flowboard</h1>
@@ -180,5 +180,5 @@ function ConnectScreen() {
 }
 
 export default function ConnectPage() {
-  return <Suspense fallback={<div role="status" className="state-note">Loading connection request…</div>}><ConnectScreen /></Suspense>;
+  return <Suspense fallback={<LoadingRows label="Loading connection request…" rows={3} />}><ConnectScreen /></Suspense>;
 }

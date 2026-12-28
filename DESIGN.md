@@ -22,6 +22,14 @@ This section replaces older notes on the navigation rail, the board toolbar and 
 
 **Dropdowns.** Use `SelectMenu` to pick a value, `MenuButton` or `ActionMenu` for actions, `Popover` for a small panel and `SegmentedControl` for two to four choices. All share one surface and one gliding highlight. Touch screens keep the system's own select.
 
+**No browser defaults (29 December 2026).** No native select, date box, file button, checkbox style or disclosure triangle on desktop. Pick a value with `SelectMenu` (it searches long lists), a day with `DateField`. Touch screens keep the system pickers.
+
+**Boxes.** Text never touches a border: at least 12px of padding, empty and loading states included. An empty list uses `EmptyState`. Text fields show one border and one soft ring when focused.
+
+**Settings.** Sections are grouped by who they belong to: You, the project, Connections, Workspace. Every section is built from `SettingsGroup`, `SettingRow`, `Switch`, `SaveBar` and `StatusPill` in `components/settings/parts.tsx`. Inputs start at one shared left edge, actions sit at the right edge, and Save appears only after a change. Green means working, amber needs attention, red is destructive, purple is the main action.
+
+**Card.** Empty sections live in one "Add to card" row and open above it in a fixed order. Checklist items are stored in the description but always shown under their own heading.
+
 **Glass.** One recipe, the `.glass` class in `styles/floating.css`: 86% fill, 14px blur. Use it only on surfaces that float over other content: top bar, menus, popovers, toasts and the phone sidebar. Never on cards, columns, the card drawer, forms or the desktop sidebar; menus opened inside a dialog or the drawer stay solid. At 86% muted text passes AA over any background, so do not lower the fill. It turns solid without blur support, with reduced transparency, more contrast or forced colours.
 
 ## Card document links, November 14

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isTypeahead, nextIndex, typeaheadIndex } from '../src/lib/select-menu-state.ts';
+import { filterOptions, isTypeahead, nextIndex, typeaheadIndex } from '../src/lib/select-menu-state.ts';
 import { placePopover } from '../src/lib/popover-position.ts';
 
 const options = [{ label: 'None' }, { label: 'Low' }, { label: 'Medium', disabled: true }, { label: 'High' }, { label: 'Urgent' }];
@@ -58,4 +58,18 @@ test('a floating surface flips, shrinks and stays inside the window', () => {
 test('the select keeps its semantics: combobox button, listbox of options, native select on touch', () => {
   const source = readFileSync(new URL('../src/components/ui/select-menu.tsx', import.meta.url), 'utf8');
   for (const part of ['role="combobox"', 'role="listbox"', 'role="option"', 'aria-activedescendant', 'aria-selected', "'(pointer: coarse)'", '<select id={id}']) assert.ok(source.includes(part), part);
+});
+
+test('search matches inside names, retains disabled rows and resets on blank input', () => {
+  const results = filterOptions(options, ' I ');
+  assert.deepEqual(results, [options[2], options[3]]);
+  assert.equal(nextIndex(results, -1, 'ArrowDown'), 1);
+  assert.deepEqual(filterOptions(options, 'absent'), []);
+  assert.equal(filterOptions(options, '  '), options);
+});
+
+test('an empty result has no active option, and clearing restores navigation', () => {
+  assert.equal(nextIndex(filterOptions(options, 'absent'), -1, 'ArrowDown'), -1);
+  assert.equal(nextIndex(filterOptions(options, 'medium'), -1, 'ArrowDown'), -1);
+  assert.equal(nextIndex(filterOptions(options, ''), -1, 'ArrowDown'), 0);
 });

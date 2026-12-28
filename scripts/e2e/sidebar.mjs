@@ -258,8 +258,9 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
 
   // One-letter keys can be turned off.
   await page.goto(`${base}/settings?tab=appearance`, { waitUntil: 'networkidle' });
-  const keys = page.getByRole('checkbox', { name: /^One-letter shortcuts/ });
-  await keys.uncheck();
+  const keys = page.getByRole('switch', { name: /^One-letter shortcuts/ });
+  if (await keys.getAttribute('aria-checked') === 'true') await keys.click();
+  await expect(keys).toHaveAttribute('aria-checked', 'false');
   await page.goto(`${base}/board?id=${fixture.board.id}`, { waitUntil: 'networkidle' });
   await title.focus();
   await page.keyboard.press('n');

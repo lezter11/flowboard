@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { useEffect } from 'react';
 import { useRouter } from '@/lib/guarded-router';
 import { landingFor } from '@/lib/landing';
@@ -15,5 +16,5 @@ export default function HomePage() {
     void landingFor(state.session).then((path) => { if (!cancelled) router.replace(path); });
     return () => { cancelled = true; };
   }, [state, router]);
-  return <div role="status" className="state-note">Loading…</div>;
+  return <LoadingRows label="Loading…" rows={3} />;
 }

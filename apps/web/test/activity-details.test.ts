@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityDetails, describeActivity } from '../src/lib/activity.ts';
+import { activityDetails, describeActivity, describeCardActivity, readableDescription } from '../src/lib/activity.ts';
 
 test('assignment-only edits have an assignment description and referenced names without directory lookup', () => {
   const item = { action: 'card_updated', safeChanges: { assignees: { added: ['a'], removed: ['gone'] } }, referencedPeople: [{ id:'a', displayName:'Alex', nameSuffix:2, avatarUrl:null, activeInProject:true }] };
@@ -32,4 +32,18 @@ test('Hosted actions identify Claude without displaying credential details', () 
     assert.equal(describeActivity({ action, safeChanges: { source } }).text, normal.text + ' through Claude');
     assert.equal(describeActivity({ action, safeChanges: { source, redacted: true } }).text, normal.text);
   }
+});
+
+
+test('drawer history describes the checklist without showing its storage syntax', () => {
+  const edit = (old: string, next: string) => describeCardActivity({
+    action: 'card_updated', safeChanges: { description: { old, new: next } },
+  }).text;
+  assert.equal(edit('- [ ] Draft the copy', '- [x] Draft the copy'), 'checked “Draft the copy”');
+  assert.equal(edit('', '- [ ] First\n- [ ] Second'), 'added 2 items');
+  assert.equal(edit('Old', 'A'.repeat(80)), 'Edited the description');
+  assert.equal(readableDescription('Intro\n- [x] First\n- [ ] Second'), 'Intro\nChecked: First\nOpen: Second');
+  assert.equal(describeCardActivity({ action: 'card_updated', safeChanges: {
+    title: {}, dueDate: {}, assignees: {}, description: {},
+  } }).text, 'changed the title, due date, assignees and description');
 });

@@ -1,3 +1,4 @@
+import { chooseValue } from './select-menu.mjs';
 import assert from 'node:assert/strict';
 
 /** Outlines while lists load, answers that show at once and come back when refused, Escape with Reduced Motion, and signing out everywhere. */
@@ -44,19 +45,20 @@ export async function everydayFlow({ browser, api, expect, observations }) {
     }
 
     await page.goto(`${base}/people?project=${project.id}`, { waitUntil: 'networkidle', timeout: 60_000 });
-    await page.getByRole('button', { name: 'Manage members' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Manage members' }).click();
     const role = page.getByLabel('Role for Synthetic member', { exact: true });
     for (const allow of [false, true]) {
       const change = await hold('PATCH', '/members/');
-      await role.selectOption('viewer');
+      await chooseValue(role, 'viewer');
       await change.seen;
-      await expect(role).toHaveValue('viewer');
+      await expect(role).toHaveAttribute('data-value', 'viewer');
       await change.finish(allow);
-      await expect(role).toHaveValue(allow ? 'viewer' : 'member');
+      await expect(role).toHaveAttribute('data-value', allow ? 'viewer' : 'member');
       await expect(role).toBeEnabled();
     }
     // The version is fresh again, so the next change works straight away.
-    await role.selectOption('member');
+    await chooseValue(role, 'member');
     await expect.poll(async () => (await pool.query('SELECT role FROM project_memberships WHERE project_id=$1 AND user_id=$2', [project.id, people.member.user.id])).rows[0].role).toBe('member');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 

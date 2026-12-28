@@ -15,7 +15,8 @@ import { describeError, describeFailure, isStale } from '@/lib/errors';
 import { ErrorNote } from '@/components/ui/error-note';
 import { usePollKeys } from '@/components/polling';
 import { dueInfo, formatShort, relativeTime } from '@/lib/dates';
-import { activityActor, describeActivity } from '@/lib/activity';
+import { activityActor, describeCardActivity, groupCardActivity } from '@/lib/activity';
+import { DateField } from '@/components/ui/date-field';
 import { ActivityDetails } from './activity-details';
 import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
 import { CardApproval } from './card-approval';
@@ -25,6 +26,8 @@ import { Icon } from '@/components/ui/icon';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ActionMenu, type MenuItem } from '@/components/ui/action-menu';
 import { SelectMenu } from '@/components/ui/select-menu';
+import { CardExtras } from './card-additions';
+import { LoadingRows } from '@/components/ui/loading-rows';
 import { CardDescription } from './card-description';
 import { useTickSave } from '@/lib/tick-save';
 import { branchName } from '@/lib/card-copy';
@@ -43,7 +46,7 @@ import { ChooseOriginalDialog } from './duplicate-card-dialogs';
 import { useToast } from '@/components/ui/toasts';
 
 /** How long the drawer takes to slide out; the same as its transition in detail.css. */
-const DRAWER_SLIDE_MS = 260;
+const DRAWER_SLIDE_MS = 160;
 
 interface Props {
   cardId: string;
@@ -210,11 +213,26 @@ function KnownCard({ card, columns, people, asOfDate }: { card: CardSummary | nu
       {card ? <>
         <div className="detail-heading">
           <div className="detail-title">{card.title}</div>
-          <div className="detail-context"><span>Updated {relativeTime(card.updatedAt)}</span></div>
+          <div className="detail-context">
+            <span><i className="bone is-half" aria-hidden="true" /></span>
+            <span><Icon name="clock" />Updated {relativeTime(card.updatedAt)}</span>
+          </div>
         </div>
         <ReadOnlyProperties values={card} columns={columns} names={people} asOfDate={asOfDate} />
-      </> : <div className="loading-block detail-heading" aria-hidden="true"><i className="bone is-title" /><i className="bone is-short" /></div>}
-      <div className="loading-block detail-section" aria-hidden="true"><i className="bone is-short" /><i className="bone" /><i className="bone" /><i className="bone is-half" /></div>
+      </> : <div className="loading-block" aria-hidden="true">
+        <div className="detail-heading"><i className="bone is-title" /><div className="detail-context"><i className="bone is-half" /><i className="bone is-short" /></div></div>
+        <div className="prop-list">{['Status', 'Priority', 'Assignees', 'Due date'].map(label =>
+          <div className="prop-row" key={label}><span className="prop-label">{label}</span><div className="prop-value"><i className="bone is-half" /></div></div>)}</div>
+      </div>}
+      <div className="drawer-placeholder loading-block" aria-hidden="true">
+        {(!card || card.descriptionExcerpt) && <div className="detail-section"><i className="bone is-short" /><i className="bone" /><i className="bone is-half" /></div>}
+        {card?.checklist && <div className="detail-section"><i className="bone is-short" />{Array.from({ length: Math.min(5, card.checklist.total) }, (_, index) => <i key={index} className="bone is-half" />)}</div>}
+        {!!card?.imageCount && <div className="detail-section"><i className="bone is-short" /><div className="image-grid">{Array.from({ length: Math.min(3, card.imageCount) }, (_, index) => <i key={index} className="bone is-image" />)}</div></div>}
+        {card?.approval && <div className="detail-section"><i className="bone is-short" /><i className="bone is-half" /></div>}
+        <div className="detail-section placeholder-tools">{[!card?.descriptionExcerpt, !card?.checklist, !card?.imageCount, true, !card?.approval].map((empty, key) => empty && <i key={key} className="bone" />)}</div>
+        <div className="detail-section"><i className="bone placeholder-tabs" /></div>
+      </div>
+      <LoadingRows label="Loading comments…" rows={2} />
     </>
   );
 }
@@ -477,11 +495,12 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       <div className="drawer-scroll">
         <div className="detail-heading">
           <label className="sr-only" htmlFor="detailTitle">Card title</label>
-          <textarea className="detail-title" id="detailTitle" rows={1} maxLength={200} value={draft.title} readOnly={!editable} onChange={(event) => set('title', event.target.value.replace(/\n/g, ' '))} />
+          <textarea className="control detail-title" id="detailTitle" rows={1} maxLength={200} value={draft.title} readOnly={!editable} onChange={(event) => set('title', event.target.value.replace(/\n/g, ' '))} />
           <div className="detail-context">
-            <span>Updated {relativeTime(card.updatedAt)}</span>
-            <span className="dot" aria-hidden="true" />
-            <span>{card.createdBy ? `Created by ${formatPersonName(card.createdBy)}` : 'Created'} {relativeTime(card.createdAt)}</span>
+            <span title={new Date(card.createdAt).toLocaleString()}>{card.createdBy ? <Avatar id={card.createdBy.id} name={formatPersonName(card.createdBy)} avatarUrl={card.createdBy.avatarUrl} /> : <Icon name="users" />}
+              <span>{card.createdBy ? `Created by ${formatPersonName(card.createdBy)}` : 'Created'} on <time dateTime={card.createdAt} title={new Date(card.createdAt).toLocaleString()}>{new Date(card.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</time></span>
+            </span>
+            <span title={new Date(card.updatedAt).toLocaleString()}><Icon name="clock" /><time dateTime={card.updatedAt} title={new Date(card.updatedAt).toLocaleString()}>Updated {relativeTime(card.updatedAt)}</time></span>
             <UnsavedMark show={unsaved.has('title')}>Title not saved</UnsavedMark>
           </div>
         </div>
@@ -531,14 +550,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
                     <span key={id} className="assignee-chip" title={ineligible.includes(id) ? 'This person can no longer be assigned to cards' : undefined}>
                       <Avatar id={id} name={name} avatarUrl={names.get(id)?.avatarUrl} />
                       {name}{ineligible.includes(id) && <span className="role-mini"> · can’t be assigned</span>}
-                      {editable && <button className="remove-assignee" type="button" aria-label={`Unassign ${name}`} onClick={() => set('assigneeIds', draft.assigneeIds.filter((a) => a !== id))}><Icon name="x" /></button>}
+                      {editable && <button className="icon-btn remove-assignee" type="button" aria-label={`Unassign ${name}`} onClick={() => set('assigneeIds', draft.assigneeIds.filter((a) => a !== id))}><Icon name="x" /></button>}
                     </span>
                   );
                 })}
               </div>
               {editable && (
                 <>
-                  <button ref={assignButton} className="add-assignee" type="button" aria-expanded={assignOpen} aria-controls={assignPanelId} onClick={() => assignOpen ? closeAssignees() : setAssignOpen(true)}><Icon name="plus" />Assign</button>
+                  <button ref={assignButton} className="btn ghost sm add-assignee" type="button" aria-expanded={assignOpen} aria-controls={assignPanelId} onClick={() => assignOpen ? closeAssignees() : setAssignOpen(true)}><Icon name="plus" />Assign</button>
                   {assignOpen && <div ref={assignPanel} className="assignee-menu" id={assignPanelId} role="group" aria-labelledby={`${assignPanelId}-title`}>
                     <div className="assignee-menu-head">
                       <div className="menu-title" id={`${assignPanelId}-title`}>Assign people</div>
@@ -588,31 +607,26 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
           </PropertyRow>
           <PropertyRow label="Due date" htmlFor="detailDue" unsaved={unsaved.has('dueDate')}>
             <div className="date-row">
-              <input className="control prop-control" id="detailDue" type="date" value={draft.dueDate} disabled={fieldsLocked} data-empty={!draft.dueDate || undefined} onChange={(event) => setDraft({dueDate:event.target.value, ...(!event.target.value && draft.repeat ? {repeat:null} : {})})} />
-              {editable && draft.dueDate && <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => setDraft({dueDate:'', ...(draft.repeat ? {repeat:null} : {})})}><Icon name="x" className="icon-sm" /></button>}
+              <DateField id="detailDue" label="Due date" className="prop-control" today={asOfDate}
+                value={draft.dueDate} disabled={fieldsLocked}
+                onChange={dueDate => setDraft({ dueDate, ...(!dueDate && draft.repeat ? { repeat: null } : {}) })} />
             </div>
             {due?.state === 'overdue' && <span className="due-flag">{due.detail ?? 'Overdue'}</span>}
           </PropertyRow>
           {(draft.dueDate || draft.repeat) && base.repeat !== undefined && (
             <PropertyRow label="Repeat" htmlFor="detailRepeat" unsaved={unsaved.has('repeat')}>
-              <select id="detailRepeat" className="control prop-control" style={{minHeight:44}}
-                disabled={fieldsLocked} value={draft.repeat ?? ''}
-                onChange={event => set('repeat', (event.target.value || null) as Card['repeat'])}>
-                <option value="">Off</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
+              <SelectMenu id="detailRepeat" className="prop-control" disabled={fieldsLocked} value={draft.repeat ?? 'off'}
+                options={[{ value: 'off', label: 'Off' }, { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }] as const}
+                onChange={value => set('repeat', value === 'off' ? null : value)} />
             </PropertyRow>
           )}
         </div>}
 
-        <div className="detail-extras">
-          <CardDescription value={draft.description} unsaved={unsaved.has('description')} mayEdit={mayEdit} locked={fieldsLocked} closed={closedEdits} onChange={(value) => set('description', value)} onTick={tick} />
+        <CardExtras>
+          <CardDescription saved={base.description} value={draft.description} unsaved={unsaved.has('description')} mayEdit={mayEdit} locked={fieldsLocked} closed={closedEdits} onChange={(value) => set('description', value)} onTick={tick} />
 
           <CardImages cardId={card.id} boardId={card.boardId} role={discussionRole} count={card.imageCount} />
 
-          <CardApproval key={card.id} card={card} actorId={actorId} editable={editable} saved={onSaved} />
           {card.documentLinks !== undefined && <CardDocumentLinks
             links={can(role, 'edit') ? draft.documentLinks : base.documentLinks}
             editable={!!actorId && !duplicateMarked && !duplicateLocked && can(role, 'edit')}
@@ -620,6 +634,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
             onChange={(links) => set('documentLinks', links)}
           />}
 
+          <CardApproval names={names} key={card.id} card={card} actorId={actorId} editable={editable} saved={onSaved} />
           <CardPullRequests cardId={card.id} cardKey={card.key} actorId={actorId}
             undo={editable && !markBlocked && !moving && can(role,'move') ? async move => {
               try {
@@ -628,7 +643,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
                 void queryClient.invalidateQueries({ queryKey:['card-activity',card.id,actorId] });
               } finally { onSaved(); }
             } : undefined} />
-        </div>
+        </CardExtras>
 
         <section className="detail-section" aria-label="Discussion and activity">
           <SegmentedControl as="tabs" className="discussion-tabs" label="Card discussion" value={tab} onChange={setTab} segments={[
@@ -691,20 +706,46 @@ function CardActivity({ cardId, people }: { cardId: string; people: Map<string, 
   const unavailable = feed.error && typeof feed.error === 'object' && 'status' in feed.error && [401, 403, 404].includes(Number(feed.error.status));
   const stale = feed.error && typeof feed.error === 'object' && 'code' in feed.error && feed.error.code === 'STALE_CURSOR';
   const items = unavailable ? [] : feed.items;
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  // The cursor walks forward from creation. Preserve the cache and reverse all loaded pages together.
+  const groups = groupCardActivity([...items].reverse());
   return (
     <div className="activity-list" aria-busy={feed.isFetching}>
-      {feed.isPending && <p className="hint" role="status">Loading history…</p>}
+      {feed.isPending && <LoadingRows label="Loading activity…" rows={3} title />}
       {stale ? <ErrorNote text="The history list changed. Your drafts are kept."><button className="btn sm" type="button" onClick={() => void queryClient.resetQueries({ queryKey, exact: true })}>Reload history</button></ErrorNote> : feed.isError && <ErrorNote error={feed.error} onRetry={() => void (feed.isFetchNextPageError ? feed.fetchNextPage() : feed.refetch())} />}
-      {feed.isSuccess && !items.length && <p className="hint"><Icon name="info" />No recorded history for this card yet.</p>}
-      {items.map((event) => {
-        const view = describeActivity(event);
-        const name = activityActor(event.action, formatPersonName(event.actor ?? people.get(event.actorId), 'Former member'));
-        return <article key={event.id} className="activity-item">
-          <span className="activity-icon"><Icon name={view.icon} /></span>
-          <div className="activity-main"><div className="activity-text">{event.action === 'card_moved' && typeof event.safeChanges?.pullRequestNumber === 'number' ? null : <strong>{name} </strong>}{view.text}</div><ActivityDetails item={event} /><time className="activity-time" dateTime={event.createdAt}>{relativeTime(event.createdAt)}</time></div>
-        </article>;
+      {feed.isSuccess && !items.length && <div className="discussion-empty"><Icon name="activity" /><strong>No activity yet.</strong><p>Changes to this card will appear here.</p></div>}
+      {!unavailable && !stale && feed.hasNextPage && <button className="btn sm" type="button" disabled={feed.isFetching} onClick={() => void feed.fetchNextPage()}>{feed.isFetchingNextPage ? 'Loading more…' : 'Load newer activity'}</button>}
+      {groups.map((group, index) => {
+        const first = group[0]!;
+        const person = first.actor ?? people.get(first.actorId);
+        const name = activityActor(first.action, formatPersonName(person, 'Former member'));
+        const date = new Date(first.createdAt);
+        const day = date.toDateString();
+        const previous = groups[index - 1]?.[0];
+        const heading = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday'
+          : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+        return <div key={first.id} className="history-group">
+          {(!previous || day !== new Date(previous.createdAt).toDateString()) && <h3>{heading}</h3>}
+          <article className="activity-item">
+            <span className="history-actor">
+              <Avatar id={first.actorId} name={name} avatarUrl={name === 'GitHub' ? null : person?.avatarUrl} />
+              <span className="activity-icon"><Icon name={describeCardActivity(first).icon} /></span>
+            </span>
+            <div className="activity-main">
+              <div className="history-head"><strong>{name}</strong>
+                <time className="activity-time" dateTime={first.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>
+              </div>
+              {group.map(event => <div className="history-change" key={event.id}>
+                {event !== first && <time className="history-edit-time" dateTime={event.createdAt} title={new Date(event.createdAt).toLocaleString()}>{new Date(event.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>}
+                <div className="activity-text">{describeCardActivity(event).text}</div>
+                <ActivityDetails item={event} />
+              </div>)}
+            </div>
+          </article>
+        </div>;
       })}
-      {!unavailable && !stale && feed.hasNextPage && <button className="btn sm" type="button" disabled={feed.isFetching} onClick={() => void feed.fetchNextPage()}>{feed.isFetchingNextPage ? 'Loading history…' : 'Load more history'}</button>}
     </div>
   );
 }

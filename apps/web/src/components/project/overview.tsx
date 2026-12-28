@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/empty-state';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -95,7 +96,7 @@ export function ProjectOverviewSection({ projectId, canManage, isMember, boardsE
           {!summary && <div className="ov-columns">
             <section className="ov-panel" aria-labelledby="ovPeople">
               <h3 id="ovPeople">Open cards per person</h3>
-              {data.assignees.length === 0 ? <p className="ov-none">No open cards are assigned.</p> : (
+              {data.assignees.length === 0 ? <EmptyState icon="users">No open cards are assigned.</EmptyState> : (
                 <ul className="ov-people">
                   {(allPeople ? data.assignees : data.assignees.slice(0, 8)).map((person, index) => (
                     <m.li key={person.userId} {...item(index)}>

@@ -29,3 +29,14 @@
 
 /* An opened card must be visible at once here, or the browser refuses to give it focus and Escape cannot close it. */
 @media (prefers-reduced-motion: reduce) { .drawer.is-open { transition: none !important; } }
+
+.drawer .detail-context .bone { margin: 0; }
+.drawer .placeholder-tools { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 24px; }
+.drawer .placeholder-tools .bone { width: 88px; height: 36px; margin: 0; }
+.drawer .placeholder-tabs { height: 36px; width: min(280px, 100%); margin-bottom: 12px; }
+.drawer .list-loading-row { padding: 12px 0; }
+.drawer .list-loading-row > .bone:first-child { border-radius: 50%; width: 32px; height: 32px; }
+.drawer .approval-picker .list-loading-row { grid-template-columns: 24px 1fr; padding: 8px; }
+.drawer .approval-picker .list-loading-row > .bone:first-child { width: 24px; height: 24px; }
+.drawer .approval-picker .list-loading-row > .bone:last-child { display: none; }
+@media (pointer: coarse) { .drawer :is(.placeholder-tools .bone, .placeholder-tabs) { height: 44px; } }

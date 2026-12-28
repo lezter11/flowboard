@@ -88,7 +88,9 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await viewer.page.screenshot({ path: path.join(output, 'github-card-320.png') });
     await viewer.page.setViewportSize({ width: 1440, height: 1000 });
     await drawer.getByRole('tab', { name: /Activity|History/ }).click();
-    await expect(drawer).toContainText('GitHub merged pull request #12 for this card');
+    const merged = drawer.locator('.activity-item').filter({ hasText: 'merged pull request #12 for this card' });
+    await expect(merged).toHaveCount(1);
+    await expect(merged.locator('.history-head strong')).toHaveText('GitHub');
     // A viewer gets a linking hint but no project administration controls.
     const emptyKey = (await pool.query("SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE c.id=$1", [cards[1].id])).rows[0].key;
     const pullsPath = `**/cards/${cards[1].id}/pull-requests`;
@@ -101,7 +103,7 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await viewer.page.locator('.card-pull-error').getByRole('button', { name: 'Try again' }).click();
     await expect(viewer.page.getByText(`Add ${emptyKey} to a pull request title to link it here.`)).toBeVisible();
     await viewer.page.goto(settings, { waitUntil: 'networkidle' });
-    await expect(viewer.page.getByRole('heading', { name: 'Claude' })).toBeVisible();
+    await expect(viewer.page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
     await expect(viewer.page.locator('#github')).toHaveCount(0);
     await viewer.context.close();
 

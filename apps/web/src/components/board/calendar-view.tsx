@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import type { BoardSnapshotData, BoardSnapshotQuery, CardSummary, ColumnSummary } from '@flowboard/contracts';
@@ -143,7 +144,7 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
               <div className="cal-list">{days.get(iso)!.map((card) => row(card, true))}</div>
             </section>
           ))}
-          {!inMonth.length && !dated.pending && dated.error == null && filters.due !== 'none' && <p className="cal-empty">No cards are due in {monthLabel(month)}.</p>}
+          {!inMonth.length && !dated.pending && dated.error == null && filters.due !== 'none' && <EmptyState icon="calendar">No cards are due in {monthLabel(month)}.</EmptyState>}
         </div>
       ) : (
         <div className="cal-scroll">

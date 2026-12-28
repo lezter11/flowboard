@@ -61,9 +61,9 @@ try {
 
   const owner = await open('owner', 320);
   const section = owner.drawer.getByRole('region', { name: 'Links' });
-  const add = section.getByRole('button', { name: 'Add link' });
+  const add = owner.drawer.getByRole('button', { name: 'Link', exact: true });
   await expect(add).toBeVisible({ timeout: 15000 });
-  await expect(owner.drawer.getByRole('button', { name: 'Add image', exact: true })).toBeVisible();
+  await expect(owner.drawer.getByRole('button', { name: 'Image', exact: true })).toBeVisible();
   const trigger = owner.drawer.getByRole('button', { name: 'Assign', exact: true });
   await trigger.click();
   await expect(owner.drawer.getByRole('searchbox', { name: 'Search people by name' })).toBeFocused();

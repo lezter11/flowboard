@@ -1,3 +1,4 @@
+import { chooseValue, openChoices } from './select-menu.mjs';
 // Local synthetic Chrome acceptance. A missing prerequisite or failed case exits nonzero.
 // This file owns only a random synthetic schema, its browser contexts and child processes.
 import fs from 'node:fs/promises';
@@ -185,7 +186,7 @@ async function open(t) {
 }
 const CHANGE_CHECKBOX_LABEL = 'Allow moving, commenting and assigning. Text on a card can influence Claude, including what it writes into comments.';
 async function allow(t, projectId, { allowCreate = false, allowChange = false } = {}) {
-  await t.page.getByLabel('Choose one project', { exact: true }).selectOption(projectId);
+  await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), projectId);
   if (allowCreate) await t.page.getByLabel('Allow creating cards', { exact: true }).check();
   if (allowChange) await t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true }).check();
   await t.page.getByRole('button', { name: 'Allow connection', exact: true }).click();
@@ -283,7 +284,8 @@ try {
       await t.page.locator('#googleSignIn').click();
       await t.page.getByRole('link', { name: 'Open synthetic Google sign-in', exact: true }).click();
       await t.page.getByRole('link', { name: 'Continue as synthetic teammate', exact: true }).click();
-      await expect(t.page.getByText('Google sign-in confirmed. Keep using the same Google account to sign in.', { exact: true })).toBeVisible();
+      await expect(t.page.locator('#panel-account').getByText('Confirmed', {exact:true})).toBeVisible();
+      await expect(t.page.locator('#panel-account').getByText('Keep using the same Google account to sign in.', {exact:true})).toBeVisible();
       await expect(t.page.getByRole('button', { name: 'Confirm Google sign-in', exact: true })).toHaveCount(0);
       const account = await t.context.request.get(webOrigin + '/api/v1/session');
       assert.equal(account.status(), 200);
@@ -301,14 +303,15 @@ try {
     try {
       const t = await tab(fixture, 'viewer');
       await t.page.goto(webOrigin + '/settings?tab=account', { waitUntil: 'networkidle' });
-      await expect(t.page.getByRole('heading', { name: 'Confirm your Google sign-in', exact: true })).toBeVisible();
+      await expect(t.page.locator('#panel-account').getByText('Google sign-in', { exact: true })).toBeVisible();
       await expect(t.page.getByText('This happens on its own the next time you sign in with Google.', { exact: false })).toBeVisible();
       const confirmSignIn = t.page.getByRole('button', { name: 'Confirm Google sign-in', exact: true });
       await confirmSignIn.click();
       await expect(t.page.getByRole('heading', { name: 'Synthetic Google sign-in', exact: true })).toBeVisible();
       await t.page.getByRole('link', { name: 'Continue as synthetic teammate', exact: true }).click();
-      const confirmed = t.page.getByText('Google sign-in confirmed. Keep using the same Google account to sign in.', { exact: true });
+      const confirmed = t.page.locator('#panel-account').getByText('Confirmed', {exact:true});
       await expect(confirmed).toBeVisible();
+      await expect(t.page.locator('#panel-account').getByText('Keep using the same Google account to sign in.', {exact:true})).toBeVisible();
       const account = await t.context.request.get(webOrigin + '/api/v1/session');
       assert.equal(account.status(), 200);
       const { data } = await account.json();
@@ -317,6 +320,7 @@ try {
       assert.ok(data.accessibleProjects.some(item => item.id === fixture.project.id));
       await t.page.goto(webOrigin + '/settings?tab=account', { waitUntil: 'networkidle' });
       await expect(confirmed).toBeVisible();
+      await expect(t.page.locator('#panel-account').getByText('Keep using the same Google account to sign in.', {exact:true})).toBeVisible();
       await expect(confirmSignIn).toHaveCount(0);
     } finally {
       googlePerson = returningPerson;
@@ -327,10 +331,13 @@ try {
     await expect(t.page.locator('[data-testid="client-unverified"]')).toBeVisible();
     await expect(t.page.locator('[data-testid="client-identity"]')).toContainText('<img');
     await expect(t.page.locator('img[src="x"]')).toHaveCount(0);
-    await expect(t.page.getByLabel('Choose one project', { exact: true })).toHaveValue('');
+    await expect(t.page.getByLabel('Choose one project', { exact: true })).toHaveAttribute('data-value', '');
     await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();
     await expect(t.page.getByRole('button', { name: 'Allow connection', exact: true })).toBeDisabled();
+    const projectPicker = t.page.getByLabel('Choose one project', { exact: true });
+    await openChoices(projectPicker);
     assert.equal(await t.page.getByRole('option', { name: 'All projects', exact: true }).count(), 0);
+    await projectPicker.press('Escape');
     await cleanDom(t.page);
     await t.page.screenshot({ path: path.join(out, 'consent-unverified.png'), fullPage: true });
     await allow(t, fixture.project.id);
@@ -377,8 +384,11 @@ try {
     await t.page.goto(webOrigin + '/settings?tab=connections&project=' + encodeURIComponent(fixture.project.id), { waitUntil: 'networkidle' });
     await expect(t.page.getByRole('tab', { name: 'Integrations', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(t.page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
-    await t.page.getByText('Try a prompt', { exact: true }).click();
-    expect(await t.page.locator('#cardPrompt').inputValue()).toContain('Project: ' + JSON.stringify(fixture.project.name));
+    await expect(t.page.getByRole('heading', {name:'Try a prompt', exact:true})).toBeVisible();
+    // The page shows a short preview; Copy must hand over the whole prompt for this project.
+    await t.page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } }));
+    await t.page.getByRole('button', { name: 'Copy prompt: Create a card', exact: true }).click();
+    expect(await t.page.evaluate(() => window.copiedPrompt)).toContain('Project: ' + JSON.stringify(fixture.project.name));
     await expect(t.page.locator('[data-testid="connection-list"]')).toContainText('Synthetic unverified client');
     await t.page.locator('.rail-user-wrap button[aria-haspopup="menu"]').click();
     await expect(t.page.getByRole('menuitem', { name: 'Integrations', exact: true })).toBeVisible();
@@ -398,10 +408,11 @@ try {
     await api.pool.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) SELECT 'zz_hui_'||lpad(i::text,3,'0'),$1,'Paging project '||i,now(),now() FROM generate_series(1,101) i", [fixture.project.workspaceId]);
     const t = await open(await begin(fixture));
     assert.ok(t.view.nextCursor);
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     await t.page.getByRole('button', { name: 'Load more projects', exact: true }).click();
+    await openChoices(t.page.getByLabel('Choose one project', { exact: true }));
     await expect(t.page.getByRole('option', { name: 'Paging project 101', exact: true })).toHaveCount(1);
-    await expect(t.page.getByLabel('Choose one project', { exact: true })).toHaveValue(fixture.project.id);
+    await expect(t.page.getByLabel('Choose one project', { exact: true })).toHaveAttribute('data-value', fixture.project.id);
     await allow(t, fixture.project.id); // A stale page-one CSRF fails this actual POST.
   });
   await check('HUI-09-same-user-replaced-session-clears-consent', async () => {
@@ -409,7 +420,7 @@ try {
     const replacement = await createSession(fixture.people.owner.user.id, 24, api.pool);
     await t.context.addCookies([{ name: 'flowboard_session', value: replacement.id, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
     t.state.expectedStatuses.add(403);
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     const refused = t.page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/decision'));
     await t.page.getByRole('button', { name: 'Allow connection', exact: true }).click();
     assert.equal((await refused).status(), 403);
@@ -434,7 +445,7 @@ try {
     const t = await open(await begin(fixture, 'member'));
     t.state.expectedStatuses.add(403);
     t.state.expectedStatuses.add(404);
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     await api.pool.query("UPDATE project_memberships SET status='removed' WHERE project_id=$1 AND user_id=$2", [fixture.project.id, fixture.people.member.user.id]);
     try {
       const refused = t.page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/decision'));
@@ -449,7 +460,7 @@ try {
     const temporary = await createSession(fixture.people.owner.user.id, 24, api.pool);
     await t.context.addCookies([{ name: 'flowboard_session', value: temporary.id, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
     await open(t);
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     await api.pool.query('DELETE FROM sessions WHERE id=$1', [hashSessionToken(temporary.id)]);
     t.state.expectedStatuses.add(401);
     await t.page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -490,7 +501,7 @@ try {
       assert.equal(committed.status(), 200);
       return route.abort('failed');
     });
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     await t.page.getByRole('button', { name: 'Allow connection', exact: true }).click();
     await expect(t.page.getByRole('heading', { name: 'We could not confirm the result', exact: true })).toBeVisible();
     await expect(t.page.getByRole('button', { name: 'Allow connection', exact: true })).toHaveCount(0);
@@ -508,9 +519,10 @@ try {
     await t.page.setViewportSize({ width: 320, height: 740 });
     const select = t.page.getByLabel('Choose one project', { exact: true });
     await select.focus();
-    await t.page.keyboard.press('b'); // Native select type-ahead: Browser project…
+    await t.page.keyboard.press('b'); // Type-ahead highlights Browser project.
+    await t.page.keyboard.press('Enter');
     await t.page.keyboard.press('Tab');
-    await expect(select).not.toHaveValue('');
+    await expect(select).not.toHaveAttribute('data-value', '');
     assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     for (const name of ['Deny', 'Allow connection']) {
       const button = t.page.getByRole('button', { name, exact: true });
@@ -571,7 +583,7 @@ try {
     const t = await tab(fixture, 'outsider');
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
     await expect(t.page.getByRole('tab', { name: 'Integrations', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(t.page.getByText('No app connections yet', { exact: true })).toBeVisible();
+    await expect(t.page.locator('#connections').getByText('Not connected', { exact: true })).toBeVisible();
     await cleanDom(t.page);
   });
   await check('HUI-15-consent-to-ten-mounted-tools-refresh-retry-and-disconnect', async () => {
@@ -781,7 +793,7 @@ try {
   });
   await check('HUI-19-consent-viewer-write-disabled', async () => {
     const t = await open(await begin(fixture, 'viewer', { scope: 'projects:read boards:read cards:read cards:create cards:change offline_access' }));
-    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await chooseValue(t.page.getByLabel('Choose one project', { exact: true }), fixture.project.id);
     await expect(t.page.getByText('Your Viewer role can read cards but cannot create or change them.', { exact: true })).toBeVisible();
     await expect(t.page.getByLabel('Allow creating cards', { exact: true })).toBeDisabled();
     await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();

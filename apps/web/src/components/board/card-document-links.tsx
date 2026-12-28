@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { cardDocumentLinkSchema, cardDocumentLinksSchema, isSafeLinkUrl, MAX_CARD_DOCUMENT_LINKS, type CardDocumentLink } from '@flowboard/contracts';
 import { CheckSquare, CircleDot, FileText, FolderClosed, FolderGit2, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, LayoutDashboard, MessageSquare, PenTool, Play, Presentation, Sheet, SquarePen, Paperclip, type LucideIcon } from 'lucide-react';
+import { AddToCard } from './card-additions';
 import { Icon } from '@/components/ui/icon';
 import { describeLink, linkSummary, type LinkIcon } from '@/lib/link-kinds';
 import { figmaEmbed } from '@/lib/figma-embed';
@@ -52,7 +53,7 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
     setTitle('');
     setUrl('');
     setError('');
-    addButton.current?.focus();
+    requestAnimationFrame(() => addButton.current?.focus());
   };
 
   const add = (event: FormEvent) => {
@@ -74,12 +75,14 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
     closeForm();
   };
 
-  if (!editable && !displayed.length) return null;
+  if (!displayed.length && !adding) return editable ? (
+    <AddToCard action="Link"><button ref={addButton} type="button" className="btn sm" disabled={disabled || full} onClick={() => setAdding(true)}><Icon name="link" />Link</button></AddToCard>
+  ) : null;
   return (
     <section className="detail-section document-links" aria-labelledby={`${id}-heading`}>
       <div className="section-head">
         <h2 id={`${id}-heading`}>Links</h2>
-        {editable && <button ref={addButton} type="button" className="btn sm" aria-expanded={adding} disabled={disabled || full} onClick={() => adding ? closeForm() : setAdding(true)}><Icon name="plus" />Add link</button>}
+        {editable && displayed.length > 0 && <button ref={addButton} type="button" className="btn sm" aria-expanded={adding} disabled={disabled || full} onClick={() => adding ? closeForm() : setAdding(true)}><Icon name="plus" />Add link</button>}
       </div>
       {displayed.length > 0 && <ul className="document-link-list">
         {displayed.map((link) => { const info = describeLink(link.url); const figma = figmaEmbed(link.url); const LinkGlyph = ICONS[info.icon]; return <li key={link.url} className="document-link-row">
@@ -95,6 +98,7 @@ export function CardDocumentLinks({ links, editable, disabled, onChange }: Props
       {editable && full && <p className="hint">This card has {MAX_CARD_DOCUMENT_LINKS} links. Remove a link to add another.</p>}
       {editable && adding && !full && <form className="document-link-form" onSubmit={add} onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
+        event.stopPropagation();
         event.preventDefault();
         closeForm();
       }}>
