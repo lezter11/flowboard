@@ -1,3 +1,4 @@
+import { fixedWindow } from './support/fixed-window.ts';
 import { SharpImageVerifier } from '../src/services/image-verifier-node.ts';
 import assert from 'node:assert/strict';
 import { insertWorkspaceForCookie } from './support/workspace-fixture.ts';
@@ -34,6 +35,12 @@ test('ATT-01 to ATT-07: Image Upload Staging, Validation, Delivery, Lifecycle Su
   });
 
   const app = createApp(async () => { await pool.query('SELECT 1'); }, { pool, imageVerifier:new SharpImageVerifier() });
+  // One person sends many files here. The per-person import and upload limits have their own tests.
+  const send = app.request.bind(app);
+  app.request = (async (...args: Parameters<typeof send>) => {
+    await pool.query("DELETE FROM rate_limit_windows WHERE bucket IN ('person-import','person-upload')").catch(() => {});
+    return send(...args);
+  }) as typeof app.request;
   let memoryStorage: MemoryStorageDriver;
 
   before(async () => {
@@ -1072,5 +1079,49 @@ test('ATT-01 to ATT-07: Image Upload Staging, Validation, Delivery, Lifecycle Su
     // Verify storage object was cleaned up
     const finalCheck = await memoryStorage.get(`images/${projectId}/${trashCardId}/${trashImageId}/trash_doc.png`);
     assert.equal(finalCheck, null);
+  });
+
+  await t.test('ten complete images and repeated content attempts share uninterrupted counters', async () => {
+    const mounted = createApp(undefined, { pool, imageVerifier: new SharpImageVerifier(), ...fixedWindow() });
+    const headers = { 'cf-connecting-ip': '192.0.2.17', Cookie: memberCookie, 'Content-Type': 'application/json' };
+    const board = await pool.query('SELECT structure_version FROM boards WHERE id=$1', [boardId]);
+    const card = await mounted.request(`/api/v1/boards/${boardId}/cards`, {
+      method: 'POST', headers: { ...headers, 'Idempotency-Key': nextKey('batch-card') },
+      body: JSON.stringify({ title: 'Batch', columnId, expectedBoardVersion: board.rows[0].structure_version }),
+    });
+    assert.equal(card.status, 201);
+    const target = ((await card.json()) as any).data.id;
+    const stage = async (i: number) => {
+      const response = await mounted.request(`/api/v1/cards/${target}/image-uploads`, {
+        method: 'POST', headers: { ...headers, 'Idempotency-Key': nextKey('batch-stage') },
+        body: JSON.stringify({ filename: 'batch-' + i + '.png', byteLength: samplePng.length,
+          contentType: 'image/png', sha256: samplePngSha }),
+      });
+      assert.equal(response.status, 201, await response.clone().text());
+      return ((await response.json()) as any).data.id as string;
+    };
+    const put = (id: string, body: BodyInit) => mounted.request(`/api/v1/image-uploads/${id}/content`, {
+      method: 'PUT', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body,
+    });
+    // Spend ten attempts on the same staged file before sending the whole batch.
+    const first = await stage(0);
+    for (let n = 0; n < 10; n++) assert.equal((await put(first, new Uint8Array([1]))).status, 400);
+    for (let i = 0; i < 10; i++) {
+      const id = i === 0 ? first : await stage(i);
+      assert.equal((await put(id, new Uint8Array(samplePng))).status, 200);
+      const done = await mounted.request(`/api/v1/image-uploads/${id}/finalize`, {
+        method: 'POST', headers: { ...headers, 'Idempotency-Key': nextKey('batch-final') },
+      });
+      assert.equal(done.status, 200, await done.clone().text());
+    }
+    const unread = new Request(`http://localhost/api/v1/image-uploads/${first}/content`, {
+      method: 'PUT', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(samplePng),
+    });
+    const refused = await mounted.fetch(unread);
+    assert.equal(unread.bodyUsed, false);
+    assert.equal(refused.status, 429);
+    assert.ok(Number(refused.headers.get('retry-after')) > 0);
+    const gallery = await mounted.request(`/api/v1/cards/${target}/images`, { headers });
+    assert.equal(((await gallery.json()) as any).data.items.length, 10);
   });
 });

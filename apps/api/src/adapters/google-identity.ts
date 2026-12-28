@@ -64,7 +64,7 @@ export async function signInWithGoogle(
 
     const account = (await client.query<{ id: string }>(
       `UPDATE users SET google_issuer = $1, google_subject = $2
-       WHERE id = $3 AND LOWER(BTRIM(email)) = $4
+       WHERE id = $3 AND (to_jsonb(users)->>'suspended_at') IS NULL AND LOWER(BTRIM(email)) = $4
          AND (google_subject IS NULL OR (google_issuer = $1 AND google_subject = $2))
          AND NOT EXISTS (SELECT 1 FROM users other WHERE LOWER(BTRIM(other.email)) = $4 AND other.id <> $3)
        RETURNING id`,
@@ -119,7 +119,7 @@ export async function signInWithGoogle(
          first_name = CASE WHEN name_confirmed_at IS NULL THEN $5 ELSE first_name END,
          last_name = CASE WHEN name_confirmed_at IS NULL THEN $6 ELSE last_name END,
          updated_at = NOW()
-       WHERE id = $1 AND CASE WHEN $8 THEN google_subject IS NULL AND LOWER(BTRIM(email)) = $2
+       WHERE id = $1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND CASE WHEN $8 THEN google_subject IS NULL AND LOWER(BTRIM(email)) = $2
          -- The account may have been removed while this sign-in waited for the lock.
          ELSE google_issuer = $9 AND google_subject = $10 END`,
       [userId, profile.email, profile.displayName, profile.avatarUrl, profile.firstName, profile.lastName, emailConflict, firstLink,

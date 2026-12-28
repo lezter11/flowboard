@@ -9,6 +9,7 @@ import { runMigrations } from '../src/adapters/migrations.ts';
 import { getPool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { EMBEDDED_MIGRATIONS } from '../src/adapters/embedded-migrations.ts';
 import { consumeWindow, postgresWindowCounter, purgeEndedWindows } from '../src/adapters/rate-limit-postgres.ts';
+import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 
 // Real PostgreSQL. Each test uses fresh random client keys, so runs never share counters.
 // Keys must look like an IP address: anything else is the Worker's shared fallback key.
@@ -36,6 +37,9 @@ test('exact over HTTP: 30 parallel sign-in requests give exactly 10 non-429 resp
   const pool = await setup();
   const app = createApp(async () => {}, { pool });
   const key = freshKey();
+  const remaining = Number((await pool.query("SELECT 60 - floor(extract(epoch FROM clock_timestamp()))::bigint % 60 AS remaining")).rows[0].remaining);
+  if (remaining < 10) await new Promise(resolve => setTimeout(resolve, remaining * 1000 + 50));
+  await pool.query("INSERT INTO rate_limit_windows VALUES ('auth',$1,floor(extract(epoch FROM now())/60)::bigint*60,590)", [key]);
   const responses = await Promise.all(
     Array.from({ length: 30 }, () =>
       app.request('/api/v1/auth/google', { headers: { 'cf-connecting-ip': key }, redirect: 'manual' }),
@@ -140,7 +144,7 @@ test('purge: exact end second is deleted while a window with one second remainin
 test('purge fixture: database-derived seconds0/29/30/59 keep the seeded open window distinct from the current counter', async () => {
   await isolatedPurgeFixture(async (client) => {
     const rows = (await client.query<{ second: number; now_s: string; aligned_start: string }>(`WITH minute AS (
-      SELECT floor(extract(epoch FROM now()))::bigint/60*60 AS start
+      SELECT floor(extract(epoch FROM now())/60)::bigint*60 AS start
     ) SELECT second, (start+second)::text AS now_s,start::text AS aligned_start
       FROM minute CROSS JOIN (VALUES(0),(29),(30),(59)) AS boundary(second) ORDER BY second`)).rows;
     assert.deepEqual(rows.map(row=>row.second),[0,29,30,59]);
@@ -188,4 +192,82 @@ test('health is never counted in the database', async () => {
   const rows = await pool.query('SELECT 1 FROM rate_limit_windows WHERE client_key = $1', [key]);
   assert.equal(rows.rowCount, 0);
   assert.ok(postgresWindowCounter(pool));
+});
+
+test('per-person import limit runs without rateLimitBindingsRequired and does not block colleagues', async (t) => {
+  const mainPool = await setup();
+  const f = await lifecycleFixture(t);
+  const app = createApp(async () => {}, { pool: f.pool });
+  try {
+    const remaining = Number((await f.pool.query("SELECT 60 - floor(extract(epoch FROM clock_timestamp()))::bigint % 60 AS remaining")).rows[0].remaining);
+    if (remaining < 10) await new Promise((resolve) => setTimeout(resolve, remaining * 1000 + 50));
+    const importReq = (sessionId: string) => app.request('http://localhost/api/v1/boards/brd/imports', {
+      method: 'POST',
+      headers: {
+        cookie: `flowboard_session=${sessionId}`,
+        origin: 'http://localhost',
+        'cf-connecting-ip': freshKey(),
+        'content-type': 'application/octet-stream',
+      },
+    });
+    for (let i = 0; i < 5; i += 1) {
+      assert.notEqual((await importReq(f.actors.manager!.session.id)).status, 429);
+    }
+    const blocked = await importReq(f.actors.manager!.session.id);
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+    assert.notEqual((await importReq(f.actors.owner!.session.id)).status, 429);
+
+    const ip = freshKey();
+    await f.pool.query("INSERT INTO rate_limit_windows VALUES ('invite',$1,floor(extract(epoch FROM now())/60)::bigint*60,600)", [ip]);
+    const resendRefused = await app.request('http://localhost/api/v1/projects/prj/invitations/inv1/resend', {
+      method: 'POST',
+      headers: {
+        cookie: `flowboard_session=${f.actors.owner!.session.id}`,
+        origin: 'http://localhost',
+        'cf-connecting-ip': ip,
+      },
+    });
+    assert.equal(resendRefused.status, 429);
+    assert.ok(Number(resendRefused.headers.get('retry-after')) >= 1);
+  } finally {
+    setGlobalPool(mainPool);
+  }
+});
+
+test('limitPerson counter failure on a mounted route returns 503 with Retry-After: 1 and logs safely', async (t) => {
+  const mainPool = await setup();
+  const f = await lifecycleFixture(t);
+  const logged: string[] = [];
+  const original = console.error;
+  const app = createApp(async () => {}, {
+    pool: f.pool,
+    windowCounter: () => ({
+      consume: async (bucket) => {
+        if (bucket === 'person-import') throw new Error('secret counter detail');
+        return { count: 1, retryAfterSeconds: 30 };
+      },
+    }),
+  });
+  try {
+    console.error = (line: string) => logged.push(line);
+    const res = await app.request('http://localhost/api/v1/boards/brd/imports', {
+      method: 'POST',
+      headers: {
+        cookie: `flowboard_session=${f.actors.owner!.session.id}`,
+        origin: 'http://localhost',
+        'cf-connecting-ip': freshKey(),
+        'content-type': 'application/octet-stream',
+      },
+    });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('retry-after'), '1');
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'SERVICE_UNAVAILABLE');
+  } finally {
+    console.error = original;
+    setGlobalPool(mainPool);
+  }
+  const parsed = logged.map((line) => JSON.parse(line));
+  assert.ok(parsed.some((entry) => entry.event === 'rate_limit_store_error' && entry.bucket === 'person-import' && entry.errorClass === 'Error'));
+  assert.ok(!logged.join('').includes('secret counter detail'));
 });

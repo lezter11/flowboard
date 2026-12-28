@@ -114,15 +114,19 @@ export function windowRateLimitMiddleware(resolve: WindowCounterResolver, option
 
 declare module 'hono' {
   interface ContextVariableMap {
-    /** Present on the deployed Worker only. Tests and local development are not limited per person. */
+    /** Present whenever a window counter or database pool is configured. */
     personCounter?: WindowCounter;
     personCounted?: boolean;
   }
 }
 
 /**
- * Everyday limit for one signed-in person, called once they are known. Unlike the sensitive routes it fails open:
- * a counter problem is logged, and the request goes on to the route, which needs the same database anyway.
+ * Per-person limits, called once the actor is known.
+ * Checks the broader everyday bucket (person-write / person-read) first — failing open on a
+ * counter error so ordinary traffic is not blocked — before the tighter import and upload buckets
+ * (person-import, person-upload, person-upload-content, person-upload-finalize), which ALWAYS fail
+ * closed with 503 if their counter fails. An actor already over person-write is refused before
+ * spending their smaller sensitive-action quota.
  */
 export async function limitPerson(c: Context): Promise<void> {
   const counter = c.get('personCounter');
@@ -133,15 +137,31 @@ export async function limitPerson(c: Context): Promise<void> {
   if (!bucket) return;
   c.set('personCounted', true);
   const config = WINDOW_BUCKETS[bucket];
-  let counted;
   try {
-    counted = await counter.consume(bucket, actor.id, config.windowSeconds);
+    const counted = await counter.consume(bucket, actor.id, config.windowSeconds);
+    if (counted.count > config.limit) {
+      logLine('warn', 'person_limit_refused', { bucket });
+      throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again later.', { retryAfterSeconds: counted.retryAfterSeconds, scope: scopeForBucket(bucket) });
+    }
   } catch (error) {
+    if (error instanceof HttpError) throw error;
+    // Everyday bucket fails open, but execution continues so sensitive checks still fail closed.
     logLine('error', 'person_limit_error', { bucket, errorClass: errorClass(error) });
-    return;
   }
-  if (counted.count > config.limit) {
-    logLine('warn', 'person_limit_refused', { bucket });
-    throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again later.', { retryAfterSeconds: counted.retryAfterSeconds, scope: scopeForBucket(bucket) });
+  const sensitive = windowBucketsFor(c.req.method, c.req.path)[0];
+  if (sensitive === 'import' || sensitive === 'upload' || sensitive === 'upload-content' || sensitive === 'upload-finalize') {
+    const action = `person-${sensitive}` as const;
+    const rule = WINDOW_BUCKETS[action];
+    let result;
+    try {
+      result = await counter.consume(action, actor.id, rule.windowSeconds);
+    } catch (error) {
+      logLine('error', 'rate_limit_store_error', { bucket: action, errorClass: errorClass(error) });
+      throw new HttpError(503, 'SERVICE_UNAVAILABLE', 'Rate limit check unavailable. Try again shortly.', { retryAfterSeconds: 1 });
+    }
+    if (result.count > rule.limit) {
+      logLine('warn', 'rate_limit_window_refused', { bucket: action });
+      throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again later.', { retryAfterSeconds: result.retryAfterSeconds, scope: scopeForBucket(action) });
+    }
   }
 }

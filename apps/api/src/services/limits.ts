@@ -15,8 +15,8 @@ export interface Limits {
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   ownedProjects: 3,
   boardsPerProject: 10,
-  membersPerProject: 50,
-  pendingInvitesPerProject: 50,
+  membersPerProject: 600,
+  pendingInvitesPerProject: 600,
   ownedProjectsTotal: 20,
   boardsPerProjectTotal: 25,
 });

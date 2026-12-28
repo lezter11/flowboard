@@ -150,7 +150,7 @@ async function tab(fixture, role = 'owner', signedIn = true) {
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/decision')) {
       const value = request.postDataJSON();
-      state.decisions.push({ decision: value.decision, projectId: value.projectId, keys: Object.keys(value).sort(), csrfPresent: typeof value.csrfToken === 'string' });
+      state.decisions.push({ decision: value.decision, projectId: value.projectId, allowCreate: value.allowCreate, allowChange: value.allowChange, keys: Object.keys(value).sort(), csrfPresent: typeof value.csrfToken === 'string' });
     }
   });
   currentTab = { context, page, state };
@@ -183,15 +183,20 @@ async function open(t) {
   await expect(t.page.locator('[data-page="connect"]')).toBeVisible();
   return t;
 }
-async function allow(t, projectId) {
+const CHANGE_CHECKBOX_LABEL = 'Allow moving, commenting and assigning. Text on a card can influence Claude, including what it writes into comments.';
+async function allow(t, projectId, { allowCreate = false, allowChange = false } = {}) {
   await t.page.getByLabel('Choose one project', { exact: true }).selectOption(projectId);
+  if (allowCreate) await t.page.getByLabel('Allow creating cards', { exact: true }).check();
+  if (allowChange) await t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true }).check();
   await t.page.getByRole('button', { name: 'Allow connection', exact: true }).click();
   await expect(t.page.getByRole('heading', { name: 'Synthetic callback intercepted', exact: true })).toBeVisible();
   assert.ok(t.state.callback?.code);
   assert.equal(t.state.callback.issuer, webOrigin);
   assert.equal(t.state.decisions.length, 1);
-  assert.deepEqual(t.state.decisions[0].keys, ['csrfToken', 'decision', 'projectId']);
+  assert.deepEqual(t.state.decisions[0].keys, ['allowChange', 'allowCreate', 'csrfToken', 'decision', 'projectId']);
   assert.equal(t.state.decisions[0].projectId, projectId);
+  assert.equal(t.state.decisions[0].allowCreate, allowCreate);
+  assert.equal(t.state.decisions[0].allowChange, allowChange);
 }
 async function cleanDom(page) {
   assert.equal(diagnostic.test(await page.locator('body').innerText()), false, 'Private diagnostic/credential rendered.');
@@ -323,6 +328,7 @@ try {
     await expect(t.page.locator('[data-testid="client-identity"]')).toContainText('<img');
     await expect(t.page.locator('img[src="x"]')).toHaveCount(0);
     await expect(t.page.getByLabel('Choose one project', { exact: true })).toHaveValue('');
+    await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();
     await expect(t.page.getByRole('button', { name: 'Allow connection', exact: true })).toBeDisabled();
     assert.equal(await t.page.getByRole('option', { name: 'All projects', exact: true }).count(), 0);
     await cleanDom(t.page);
@@ -368,12 +374,15 @@ try {
     const t = await open(await begin(fixture, role));
     assert.equal(t.view.projects.find(p => p.id === fixture.project.id)?.role, role);
     await allow(t, fixture.project.id);
-    await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
-    await expect(t.page.getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await t.page.goto(webOrigin + '/settings?tab=connections&project=' + encodeURIComponent(fixture.project.id), { waitUntil: 'networkidle' });
+    await expect(t.page.getByRole('tab', { name: 'Integrations', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(t.page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
+    await t.page.getByText('Try a prompt', { exact: true }).click();
+    expect(await t.page.locator('#cardPrompt').inputValue()).toContain('Project: ' + JSON.stringify(fixture.project.name));
     await expect(t.page.locator('[data-testid="connection-list"]')).toContainText('Synthetic unverified client');
     await t.page.locator('.rail-user-wrap button[aria-haspopup="menu"]').click();
-    await expect(t.page.getByRole('menuitem', { name: 'Connections', exact: true })).toBeVisible();
-    await t.page.getByRole('menuitem', { name: 'Connections', exact: true }).click();
+    await expect(t.page.getByRole('menuitem', { name: 'Integrations', exact: true })).toBeVisible();
+    await t.page.getByRole('menuitem', { name: 'Integrations', exact: true }).click();
     await cleanDom(t.page);
   });
   for (const offline of [true, false]) await check('HUI-07-duration-' + (offline ? 'continuing' : 'session'), async () => {
@@ -561,13 +570,15 @@ try {
   await check('HUI-06-no-project-account-personal-connections', async () => {
     const t = await tab(fixture, 'outsider');
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
-    await expect(t.page.getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(t.page.getByRole('tab', { name: 'Integrations', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(t.page.getByText('No app connections yet', { exact: true })).toBeVisible();
     await cleanDom(t.page);
   });
-  await check('HUI-15-consent-to-five-mounted-tools-refresh-retry-and-disconnect', async () => {
-    const t = await open(await begin(fixture));
-    await allow(t, fixture.project.id);
+  await check('HUI-15-consent-to-ten-mounted-tools-refresh-retry-and-disconnect', async () => {
+    const t = await open(await begin(fixture, 'owner', { scope: 'projects:read boards:read cards:read cards:create cards:change offline_access' }));
+    await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();
+    await expect(t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true })).not.toBeChecked();
+    await allow(t, fixture.project.id, { allowCreate: true, allowChange: true });
     const redeem = await fetch(apiOrigin + mcp + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: t.clientId, redirect_uri: callback, resource: webOrigin + mcp, code: t.state.callback.code, code_verifier: t.verifier }) });
     assert.equal(redeem.status, 200);
     let credentials = await redeem.json();
@@ -579,7 +590,7 @@ try {
     };
     await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'local-synthetic-browser-acceptance', version: '1.0' } });
     const tools = await rpc('tools/list');
-    assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ['flowboard_create_card', 'flowboard_get_board_columns', 'flowboard_list_boards', 'flowboard_list_projects', 'flowboard_search_cards'].sort());
+    assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ['flowboard_create_card', 'flowboard_get_board_columns', 'flowboard_list_boards', 'flowboard_list_projects', 'flowboard_search_cards', 'flowboard_get_card', 'flowboard_list_my_cards', 'flowboard_move_card', 'flowboard_comment_on_card', 'flowboard_assign_card'].sort());
     const tool = async (name, args = {}) => { const result = await rpc('tools/call', { name, arguments: args }); assert.notEqual(result.isError, true); return JSON.parse(result.content[0].text); };
     const projects = await tool('flowboard_list_projects');
     assert.deepEqual(projects.data.map(project => project.id), [fixture.project.id]);
@@ -587,11 +598,19 @@ try {
     await tool('flowboard_get_board_columns', { boardId: fixture.board.id });
     await tool('flowboard_search_cards', { projectId: fixture.project.id, query: 'Regression' });
     const input = { operationId: crypto.randomUUID(), boardId: fixture.board.id, column: fixture.columns[0].id, title: 'Hosted browser logical create', priority: 'high' };
-    await tool('flowboard_create_card', input);
+    const created = await tool('flowboard_create_card', input);
     const refreshed = await fetch(apiOrigin + mcp + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: t.clientId, resource: webOrigin + mcp, refresh_token: credentials.refresh_token }) });
     assert.equal(refreshed.status, 200); credentials = await refreshed.json();
     await tool('flowboard_create_card', input);
     assert.equal(Number((await api.pool.query('SELECT count(*) FROM cards WHERE board_id=$1 AND title=$2', [fixture.board.id, input.title])).rows[0].count), 1);
+    const detail = await tool('flowboard_get_card', { cardId: created.id });
+    assert.deepEqual(detail.untrustedText, ['title', 'description']);
+    const assigned = await tool('flowboard_assign_card', { cardId: created.id, operationId: crypto.randomUUID(), userId: fixture.people.owner.user.id, assigned: true, expectedVersion: detail.version });
+    const myCards = await tool('flowboard_list_my_cards', { projectId: fixture.project.id });
+    assert.ok(myCards.data.some(item => item.id === created.id));
+    await tool('flowboard_comment_on_card', { cardId: created.id, operationId: crypto.randomUUID(), body: 'Hosted browser comment' });
+    const boardMeta = await tool('flowboard_get_board_columns', { boardId: fixture.board.id });
+    await tool('flowboard_move_card', { cardId: created.id, operationId: crypto.randomUUID(), toColumnId: fixture.columns[0].id, expectedVersion: assigned.version, expectedBoardVersion: boardMeta.version });
     const connectionId = (await api.pool.query('SELECT id FROM mcp_oauth_connections WHERE client_id=$1', [t.clientId])).rows[0].id;
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
     await t.page.locator(`[data-connection-id="${connectionId}"]`).getByRole('button', { name: 'Disconnect', exact: true }).click();
@@ -600,6 +619,187 @@ try {
     assert.equal((await disconnected).status(), 204);
     const refused = await mountedApp.request(webOrigin + mcp, { method: 'POST', headers: { authorization: `Bearer ${credentials.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/list' }) });
     assert.equal(refused.status, 401);
+  });
+  await check('HUI-16-my-work-groups-drawer-stale-cursor', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const shift = (iso, days) => {
+      const date = new Date(iso + 'T00:00:00Z');
+      date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const hasWeekGroup = new Date(today + 'T00:00:00Z').getUTCDay() !== 0;
+    const secondProjectId = `prj_work_${crypto.randomUUID().slice(0, 8)}`;
+    const secondBoardId = `brd_work_${crypto.randomUUID().slice(0, 8)}`;
+    const secondColId = `col_work_${crypto.randomUUID().slice(0, 8)}`;
+    const doneCol = fixture.columns.find(col => col.category === 'done') ?? fixture.columns.at(-1);
+    const createdCardIds = [];
+    const ownerId = fixture.people.owner.user.id;
+    const addAssignedCard = async ({ id, projectId, boardId, columnId, title, dueDate, position }) => {
+      createdCardIds.push(id);
+      await api.pool.query(
+        `INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,description,priority,due_date,position,version,state,created_at,updated_at)
+         VALUES($1,$2,$3,$4,$5,$6,'My work browser detail','high',$7,$8,1,'active',now(),now())`,
+        [id, fixture.project.workspaceId, projectId, boardId, columnId, title, dueDate, position],
+      );
+      await api.pool.query(
+        'INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES($1,$2,$3,$4,now())',
+        [id, ownerId, fixture.project.workspaceId, projectId],
+      );
+    };
+    try {
+      await api.pool.query(
+        "INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES($1,$2,'Work second project',now(),now())",
+        [secondProjectId, fixture.project.workspaceId],
+      );
+      await api.pool.query(
+        "INSERT INTO boards(id,workspace_id,project_id,name,structure_version,snapshot_version,archived,created_at,updated_at) VALUES($1,$2,$3,'Second work board',1,1,FALSE,now(),now())",
+        [secondBoardId, fixture.project.workspaceId, secondProjectId],
+      );
+      await api.pool.query(
+        "INSERT INTO columns(id,workspace_id,project_id,board_id,name,color,category,position,version,created_at,updated_at) VALUES($1,$2,$3,$4,'Queue','#64748b','todo',0,1,now(),now())",
+        [secondColId, fixture.project.workspaceId, secondProjectId, secondBoardId],
+      );
+      await addAssignedCard({ id: `crd_mw_over_${crypto.randomUUID().slice(0, 6)}`, projectId: fixture.project.id, boardId: fixture.board.id, columnId: fixture.columns[0].id, title: 'MW Overdue Card', dueDate: shift(today, -2), position: 90001 });
+      await addAssignedCard({ id: `crd_mw_today_${crypto.randomUUID().slice(0, 6)}`, projectId: secondProjectId, boardId: secondBoardId, columnId: secondColId, title: 'MW Today Card', dueDate: today, position: 1000 });
+      if (hasWeekGroup) {
+        await addAssignedCard({ id: `crd_mw_week_${crypto.randomUUID().slice(0, 6)}`, projectId: fixture.project.id, boardId: fixture.board.id, columnId: fixture.columns[0].id, title: 'MW Week Card', dueDate: shift(today, 1), position: 90002 });
+      }
+      await addAssignedCard({ id: `crd_mw_later_${crypto.randomUUID().slice(0, 6)}`, projectId: secondProjectId, boardId: secondBoardId, columnId: secondColId, title: 'MW Later Card', dueDate: shift(today, 10), position: 2000 });
+      await addAssignedCard({ id: `crd_mw_nodate_${crypto.randomUUID().slice(0, 6)}`, projectId: fixture.project.id, boardId: fixture.board.id, columnId: fixture.columns[0].id, title: 'MW No Date Card', dueDate: null, position: 90003 });
+      await addAssignedCard({ id: `crd_mw_done_${crypto.randomUUID().slice(0, 6)}`, projectId: fixture.project.id, boardId: fixture.board.id, columnId: doneCol.id, title: 'MW Done Excluded', dueDate: today, position: 90004 });
+
+      const t = await tab(fixture, 'owner');
+      t.state.expectedStatuses.add(409);
+      let pageOneHits = 0;
+      let staleCursorHits = 0;
+      let pageOneHitsAtStale = null;
+      let refuseWith404 = false;
+      let refusedHits = 0;
+      await t.context.route('**/api/v1/me/tasks*', async route => {
+        if (refuseWith404) {
+          refusedHits++;
+          return route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Card not found.' } }),
+          });
+        }
+        const reqUrl = new URL(route.request().url());
+        if (reqUrl.searchParams.get('cursor') === 'synthetic_stale_cursor') {
+          staleCursorHits++;
+          if (pageOneHitsAtStale === null) pageOneHitsAtStale = pageOneHits;
+          return route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 'STALE_CURSOR', message: 'List changed.' } }),
+          });
+        }
+        pageOneHits++;
+        if (staleCursorHits === 0) {
+          const upstream = await route.fetch();
+          const payload = await upstream.json();
+          payload.nextCursor = 'synthetic_stale_cursor';
+          const headers = { ...upstream.headers(), 'content-type': 'application/json' };
+          delete headers['content-length'];
+          delete headers['content-encoding'];
+          return route.fulfill({ status: upstream.status(), headers, body: JSON.stringify(payload) });
+        }
+        return route.continue();
+      });
+      await t.page.goto(webOrigin + '/my-tasks', { waitUntil: 'networkidle' });
+      await expect(t.page.getByRole('heading', { name: 'My work', exact: true })).toBeVisible();
+      await expect(t.page.locator('[data-group="overdue"]')).toContainText('MW Overdue Card');
+      await expect(t.page.locator('[data-group="today"]')).toContainText('MW Today Card');
+      await expect(t.page.locator('[data-group="today"]')).toContainText('Work second project');
+      if (hasWeekGroup) await expect(t.page.locator('[data-group="week"]')).toContainText('MW Week Card');
+      await expect(t.page.locator('[data-group="later"]')).toContainText('MW Later Card');
+      await expect(t.page.locator('[data-group="no date"]')).toContainText('MW No Date Card');
+      await expect(t.page.locator('.queue-list')).not.toContainText('MW Done Excluded');
+
+      await t.page.getByRole('button', { name: 'MW Today Card', exact: true }).click();
+      const drawer = t.page.getByRole('dialog', { name: 'Card details: MW Today Card', exact: true });
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: 'Close card details', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+
+      await t.page.getByRole('button', { name: 'Load more tasks', exact: true }).click();
+      await expect.poll(() => staleCursorHits).toBe(1);
+      await expect.poll(() => pageOneHits).toBeGreaterThan(pageOneHitsAtStale);
+      await expect(t.page.locator('[data-group="today"]')).toContainText('MW Today Card');
+      await expect(t.page.getByRole('button', { name: 'Load more tasks', exact: true })).toHaveCount(0);
+
+      t.state.expectedStatuses.add(404);
+      refuseWith404 = true;
+      await t.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect.poll(() => refusedHits).toBeGreaterThanOrEqual(1);
+      await expect(t.page.locator('.queue-list')).not.toContainText('MW Today Card');
+      await expect(t.page.locator('.queue-total')).toContainText('—');
+      await expect(t.page.locator('.queue-results')).toHaveText(/—/);
+      await expect(t.page.locator('.queue-results')).not.toContainText('0 tasks');
+      await cleanDom(t.page);
+    } finally {
+      await api.pool.query('DELETE FROM activity_log WHERE card_id = ANY($1::text[])', [createdCardIds]);
+      await api.pool.query('DELETE FROM notifications WHERE card_id = ANY($1::text[])', [createdCardIds]);
+      await api.pool.query('DELETE FROM card_assignees WHERE card_id = ANY($1::text[])', [createdCardIds]);
+      await api.pool.query('DELETE FROM cards WHERE id = ANY($1::text[])', [createdCardIds]);
+      await api.pool.query('DELETE FROM columns WHERE board_id = $1', [secondBoardId]);
+      await api.pool.query('DELETE FROM boards WHERE id = $1', [secondBoardId]);
+      await api.pool.query('DELETE FROM projects WHERE id = $1', [secondProjectId]);
+    }
+  });
+  await check('HUI-17-settings-integrations-redirects', async () => {
+    const t = await tab(fixture, 'owner');
+    for (const target of [
+      '/settings?tab=github',
+      '/settings?tab=connections',
+      '/settings#github',
+      '/settings#connections',
+    ]) {
+      await t.page.goto(webOrigin + target, { waitUntil: 'networkidle' });
+      await expect(t.page.getByRole('tab', { name: 'Integrations', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(t.page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
+      await expect(t.page.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
+    }
+    await cleanDom(t.page);
+  });
+  await check('HUI-18-consent-change-only-and-warning', async () => {
+    const t = await open(await begin(fixture, 'owner', { scope: 'projects:read boards:read cards:read cards:create cards:change offline_access' }));
+    const changeBox = t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true });
+    await expect(changeBox).toBeVisible();
+    await expect(changeBox).not.toBeChecked();
+    await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();
+    await allow(t, fixture.project.id, { allowCreate: false, allowChange: true });
+    const redeem = await fetch(apiOrigin + mcp + '/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: t.clientId, redirect_uri: callback, resource: webOrigin + mcp, code: t.state.callback.code, code_verifier: t.verifier }),
+    });
+    assert.equal(redeem.status, 200);
+    const { access_token: accessToken } = await redeem.json();
+    const principal = await verifyHostedAccessToken(api.pool, accessToken, webOrigin + mcp);
+    assert.deepEqual(principal?.scopes, ['projects:read', 'boards:read', 'cards:read', 'cards:change']);
+  });
+  await check('HUI-19-consent-viewer-write-disabled', async () => {
+    const t = await open(await begin(fixture, 'viewer', { scope: 'projects:read boards:read cards:read cards:create cards:change offline_access' }));
+    await t.page.getByLabel('Choose one project', { exact: true }).selectOption(fixture.project.id);
+    await expect(t.page.getByText('Your Viewer role can read cards but cannot create or change them.', { exact: true })).toBeVisible();
+    await expect(t.page.getByLabel('Allow creating cards', { exact: true })).toBeDisabled();
+    await expect(t.page.getByLabel('Allow creating cards', { exact: true })).not.toBeChecked();
+    await expect(t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true })).toBeDisabled();
+    await expect(t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true })).not.toBeChecked();
+    await t.page.getByRole('button', { name: 'Allow connection', exact: true }).click();
+    await expect(t.page.getByRole('heading', { name: 'Synthetic callback intercepted', exact: true })).toBeVisible();
+    assert.equal(t.state.decisions[0].allowCreate, false);
+    assert.equal(t.state.decisions[0].allowChange, false);
+    const redeem = await fetch(apiOrigin + mcp + '/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: t.clientId, redirect_uri: callback, resource: webOrigin + mcp, code: t.state.callback.code, code_verifier: t.verifier }),
+    });
+    assert.equal(redeem.status, 200);
+    const { access_token: accessToken } = await redeem.json();
+    const principal = await verifyHostedAccessToken(api.pool, accessToken, webOrigin + mcp);
+    assert.deepEqual(principal?.scopes, ['projects:read', 'boards:read', 'cards:read']);
   });
   await check('HUI-12-console-network-and-private-response-clean', async () => {
     assert.equal(report.console.length, 0);

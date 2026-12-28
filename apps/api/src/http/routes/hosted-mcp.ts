@@ -32,6 +32,25 @@ async function rate(pool: ReturnType<typeof getPool>, bucket: WindowBucket, key:
   } catch { return protocolFailure(503, 'MCP rate limit check is unavailable.'); }
 }
 
+/** Return the standard API error envelope so FlowboardOperationsClient preserves the code. */
+async function operationRate(pool: ReturnType<typeof getPool>, bucket: WindowBucket, key: string): Promise<Response | null> {
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin, Accept', 'X-Content-Type-Options': 'nosniff' };
+  try {
+    const config = WINDOW_BUCKETS[bucket];
+    const counted = await consumeWindow(pool, bucket, key, config.windowSeconds);
+    if (counted.count <= config.limit) return null;
+    return Response.json(
+      { error: { code: 'RATE_LIMITED', message: 'Too many MCP write requests. Try again later.' } },
+      { status: 429, headers: { ...headers, 'Retry-After': String(counted.retryAfterSeconds) } },
+    );
+  } catch {
+    return Response.json(
+      { error: { code: 'SERVICE_UNAVAILABLE', message: 'MCP rate limit check is unavailable.' } },
+      { status: 503, headers },
+    );
+  }
+}
+
 /** Exact protocol path only: OAuth/consent children retain their own route policy. */
 export async function handleHostedMcpRequest(c: Context, options: Options): Promise<Response> {
   const config = getHostedMcpConfig(c, options.publicOrigin);
@@ -82,11 +101,13 @@ export async function handleHostedMcpRequest(c: Context, options: Options): Prom
       response.headers.set('WWW-Authenticate', `Bearer resource_metadata="${config.origin}/.well-known/oauth-protected-resource${HOSTED_MCP_PATH}"`);
       return response;
     }
-    const limited = await rate(pool, 'mcp-protocol', principal.connectionId);
+    const limited = await rate(pool, 'mcp-protocol', principal.connectionId)
+        ?? await rate(pool, 'mcp-protocol-user', principal.actor.id);
     if (limited) return limited;
     const operations = new FlowboardOperationsClient(async (path, init) => {
-      if (init.method === 'POST') {
-        const denied = await rate(pool, 'mcp-create', principal.connectionId);
+      if (init.method === 'POST' || init.method === 'PATCH') {
+        const denied = await operationRate(pool, 'mcp-create', principal.connectionId)
+        ?? await operationRate(pool, 'mcp-create-user', principal.actor.id);
         if (denied) return denied;
       }
       return dispatchHostedMcpRequest(
@@ -103,7 +124,7 @@ export async function handleHostedMcpRequest(c: Context, options: Options): Prom
   const timeout = new Promise<Response>(resolve => {
     timer = setTimeout(() => {
       controller.abort(); // Cancels a slow body reader; a begun DB transaction still settles normally.
-      resolve(protocolFailure(504, 'MCP request timed out. Retry a create only with the same operationId and input.'));
+      resolve(protocolFailure(504, 'MCP request timed out. Retry only with the same operationId and input.'));
     }, options.deadlineMs);
   });
   try { return decorate(await Promise.race([work, timeout])); }

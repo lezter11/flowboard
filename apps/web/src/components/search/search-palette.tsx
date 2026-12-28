@@ -130,18 +130,20 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   // An open board has its own quick form; it opens once this window has gone and given the focus back.
   const addCard = (id: string) => { onClose(); window.setTimeout(() => { if (pathname !== '/board' || !requestNewCard()) router.push(`/add-card?board=${encodeURIComponent(id)}`); }, 80); };
   const settingsHref = current ? `/settings?project=${encodeURIComponent(current.id)}${boardId ? `&board=${encodeURIComponent(boardId)}` : ''}` : '/settings';
-  const tasksHref = current ? `/my-tasks?project=${encodeURIComponent(current.id)}` : '/my-tasks';
   const actions: Option[] = [
     ...(addBoardId ? [{ id: 'add-card', icon: 'plus', label: 'Add a card', detail: boardName.get(addBoardId), run: () => addCard(addBoardId) }] : []),
-    { id: 'my-tasks', icon: 'user-check', label: 'My tasks', run: () => go(tasksHref) },
+    { id: 'my-tasks', icon: 'user-check', label: 'My work', run: () => go('/my-tasks') },
     { id: 'inbox', icon: 'inbox', label: 'Inbox', run: () => go('/inbox') },
+    { id: 'integrations', icon: 'settings', label: 'Integrations', detail: 'GitHub and Claude',
+      run: () => go(settingsHref + (current ? '&' : '?') + 'tab=integrations') },
     { id: 'settings', icon: 'settings', label: 'Settings', run: () => go(settingsHref) },
     { id: 'theme', icon: shell.theme === 'dark' ? 'sun' : 'moon', label: shell.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', run: () => { shell.toggleTheme(); onClose(); } },
   ];
 
   const boardOptions = rankByName(listed.flatMap((project) => (boardsOf.get(project.id) ?? []).map((board) => ({ board, project }))), query, (entry) => entry.board.name);
   const projectOptions = rankByName(projects, query, (project) => project.name);
-  const actionOptions = rankByName(actions, query, (action) => action.label);
+  const actionOptions = rankByName(actions, query, (action) =>
+    action.id === 'integrations' ? 'Integrations GitHub Claude' : action.label);
   const local: Array<Group & { score: number }> = [
     { id: 'boards', title: query || !current ? 'Boards' : `Boards in ${current.name}`, score: boardOptions[0]?.score ?? 0,
       options: boardOptions.slice(0, query ? 6 : 8).map(({ item: { board, project } }) => ({ id: `board-${board.id}`, icon: 'board', label: board.name, detail: query ? project.name : undefined, tag: board.id === boardId && pathname === '/board' ? 'Open now' : undefined, run: () => go(`/board?id=${encodeURIComponent(board.id)}`) })) },

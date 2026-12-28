@@ -14,6 +14,7 @@ test('actual workerd serves stateless SDK initialize/list/call/notification with
 export default { async fetch(request) {
   const actor = new URL(request.url).searchParams.get('actor') ?? 'synthetic';
   return handleHostedMcpTransport(request, {
+    async cardTool() { return {}; },
     async listProjects() { return { data: [{ id: actor, name: 'Synthetic', description: null }], nextCursor: null }; },
     async listBoards() { return []; }, async getBoard() { return { id: 'board', columns: [] }; },
     async createCard(input) { return { id: 'card', operationId: input.operationId }; },
@@ -42,7 +43,7 @@ export default { async fetch(request) {
     assert.equal(notification.status, 202);
     assert.equal(await notification.text(), '');
     const listed = await send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    assert.equal((await listed.json() as any).result.tools.length, 5);
+    assert.equal((await listed.json() as any).result.tools.length, 10);
     const call = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'flowboard_list_projects', arguments: {} } };
     const concurrent = await Promise.all([send(call, 'actor_A'), send(call, 'actor_B')]);
     for (const [index, response] of concurrent.entries()) {

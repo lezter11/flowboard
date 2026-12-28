@@ -127,6 +127,6 @@ export async function handleHostedMcpTransport(request: Request, operations: Flo
     const body = response.body === null ? null : await response.arrayBuffer();
     return privateResponse(new Response(body, { status: response.status, headers: response.headers }));
   } catch {
-    return protocolError(500, -32603, 'MCP request failed. Retry a create only with the same operationId and input.');
+    return protocolError(500, -32603, 'MCP request failed. Retry a write only with the same operationId and input.');
   } finally { await server.close(); }
 }

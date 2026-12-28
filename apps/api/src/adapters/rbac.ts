@@ -562,7 +562,7 @@ export async function getProjectPeople(
          2 AS priority
        FROM project_memberships pm
        JOIN users u ON pm.user_id = u.id
-       WHERE pm.project_id = $1
+       WHERE pm.project_id = $1 AND pm.status = 'active'
      ),
      deduped AS (
        SELECT DISTINCT ON (id)
@@ -638,7 +638,7 @@ export async function getEligibleAssignees(
   query?: string,
   boardId?: string,
 ): Promise<PersonDisplay[]> {
-  const { data } = await getProjectPeople(clientOrPool, projectId, 'assignee', query, undefined, 100, boardId);
+  const { data } = await getProjectPeople(clientOrPool, projectId, 'assignee', query, undefined, 1001, boardId);
   return data;
 }
 
@@ -650,7 +650,7 @@ export async function getEligibleMentionees(
   selectedUserIds?: readonly string[],
 ): Promise<PersonDisplay[]> {
   if (!selectedUserIds) {
-    const { data } = await getProjectPeople(clientOrPool, projectId, 'mention', query, undefined, 100, boardId);
+    const { data } = await getProjectPeople(clientOrPool, projectId, 'mention', query, undefined, 1001, boardId);
     return data;
   }
   const ids = [...new Set(selectedUserIds)];

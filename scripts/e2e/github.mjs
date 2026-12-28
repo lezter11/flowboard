@@ -19,7 +19,7 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await context.addCookies([{ name: 'flowboard_session', value: people[role].session.id, domain: '127.0.0.1', path: '/', sameSite: 'Lax', httpOnly: true }]);
     return { context, page: await context.newPage() };
   };
-  const settings = `${WEB}/settings?tab=project&project=${project.id}`;
+  const settings = `${WEB}/settings?tab=integrations&project=${project.id}`;
   const previousOrigin = process.env.APP_ORIGIN;
   delete process.env.APP_ORIGIN;
   const owner = await open('owner');
@@ -73,6 +73,8 @@ export async function githubFlow({ browser, api, expect, output, observations })
     const drawer = viewer.page.getByRole('dialog', { name: /^Card details/ });
     const section = drawer.getByRole('region', { name: 'Pull requests' });
     await expect(section.getByRole('listitem')).toHaveCount(3);
+    await expect(viewer.page.locator('.card-pull-chip')).toHaveCount(1);
+    await expect(viewer.page.locator('.card-pull-chip')).toContainText('Merged · 3');
     await expect(section.locator('.pull-state')).toHaveText(['Merged', 'Draft', 'Closed']);
     const link = section.getByRole('link', { name: /pull request 12 in acme\/website, Merged/ });
     await expect(link).toHaveAttribute('href', 'https://github.com/acme/website/pull/12');
@@ -87,12 +89,19 @@ export async function githubFlow({ browser, api, expect, output, observations })
     await viewer.page.setViewportSize({ width: 1440, height: 1000 });
     await drawer.getByRole('tab', { name: /Activity|History/ }).click();
     await expect(drawer).toContainText('GitHub merged pull request #12 for this card');
-    // No section at all on a card without pull requests; no GitHub settings for a viewer.
+    // A viewer gets a linking hint but no project administration controls.
+    const emptyKey = (await pool.query("SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE c.id=$1", [cards[1].id])).rows[0].key;
+    const pullsPath = `**/cards/${cards[1].id}/pull-requests`;
+    await viewer.page.route(pullsPath, (route) => route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE' } } }));
     await viewer.page.goto(`${WEB}/board?id=${board.id}&card=${cards[1].id}`, { waitUntil: 'networkidle' });
     await expect(viewer.page.getByRole('dialog', { name: /^Card details/ })).toBeVisible();
     await expect(viewer.page.getByRole('region', { name: 'Pull requests' })).toHaveCount(0);
+    await expect(viewer.page.getByText('Couldn’t load pull requests.')).toBeVisible();
+    await viewer.page.unroute(pullsPath);
+    await viewer.page.locator('.card-pull-error').getByRole('button', { name: 'Try again' }).click();
+    await expect(viewer.page.getByText(`Add ${emptyKey} to a pull request title to link it here.`)).toBeVisible();
     await viewer.page.goto(settings, { waitUntil: 'networkidle' });
-    await expect(viewer.page.getByRole('heading', { name: 'Project settings' })).toBeVisible();
+    await expect(viewer.page.getByRole('heading', { name: 'Claude' })).toBeVisible();
     await expect(viewer.page.locator('#github')).toHaveCount(0);
     await viewer.context.close();
 

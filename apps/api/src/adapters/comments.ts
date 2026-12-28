@@ -21,7 +21,7 @@ import {
   getHistoricalPersonDisplays,
 } from './rbac.ts';
 import { redactCommentCopies, redactEditedCommentCopies } from '../services/comment-retention.ts';
-import { recordActivity } from './activity.ts';
+import { recordActivity, type ActivitySource } from './activity.ts';
 import { isCursorTimestamp, isCursorText } from '../services/cursor-timestamp.ts';
 
 export interface ListCardCommentsOptions {
@@ -277,6 +277,7 @@ export async function postComment(
   cardId: string,
   input: { body: string; mentions?: MentionSpan[] | undefined },
   actorId: string,
+  source?: ActivitySource,
 ): Promise<Comment> {
   const validated = parseOrThrow(postCommentInputSchema, input);
 
@@ -381,6 +382,7 @@ export async function postComment(
     cardId: card.id,
     actorId,
     action: 'comment_created',
+    source,
     safeChanges: { commentId, mentionsCount: mentions.length },
     createdAt: nowIso,
   });

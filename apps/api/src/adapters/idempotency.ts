@@ -103,28 +103,18 @@ export function sha256(input: string): string {
 }
 
 /**
- * Check for an existing idempotency receipt.
- * - If found and hashes match: returns the replayed response.
- * - If found and hashes mismatch: throws 409 IDEMPOTENCY_CONFLICT.
- * - If not found: returns null.
+ * Look up an active idempotency receipt without taking the per-key advisory lock.
+ * Callers must already hold authorization locks before disclosing a replay, and
+ * must still run checkOrReplayReceipt before performing a new mutation.
  */
-export async function checkOrReplayReceipt(
+export async function lookupReceipt(
   client: pg.ClientBase,
   actorId: string,
-  scopeType: 'workspace' | 'project' | 'actor',
   scopeId: string,
   idempotencyKey: string,
   methodPath: string,
   body: unknown,
 ): Promise<ReplayReceiptResult | null> {
-  // Only one transaction for an actor/scope/key may pass the initial lookup.
-  // Without this lock, parallel identical creates can both perform their
-  // side effect before saveReceipt discovers the unique-key collision.
-  await client.query(
-    'SELECT pg_advisory_xact_lock(hashtext($1))',
-    [JSON.stringify([actorId, scopeType, scopeId, idempotencyKey])],
-  );
-
   const currentPathHash = sha256(methodPath);
   const currentBodyHash = sha256(canonicalJson(body ?? {}));
 
@@ -162,6 +152,32 @@ export async function checkOrReplayReceipt(
     'Idempotency key collision with different request payload.',
     'IDEMPOTENCY_CONFLICT',
   );
+}
+
+/**
+ * Check for an existing idempotency receipt.
+ * - If found and hashes match: returns the replayed response.
+ * - If found and hashes mismatch: throws 409 IDEMPOTENCY_CONFLICT.
+ * - If not found: returns null.
+ */
+export async function checkOrReplayReceipt(
+  client: pg.ClientBase,
+  actorId: string,
+  scopeType: 'workspace' | 'project' | 'actor',
+  scopeId: string,
+  idempotencyKey: string,
+  methodPath: string,
+  body: unknown,
+): Promise<ReplayReceiptResult | null> {
+  // Only one transaction for an actor/scope/key may pass the initial lookup.
+  // Without this lock, parallel identical creates can both perform their
+  // side effect before saveReceipt discovers the unique-key collision.
+  await client.query(
+    'SELECT pg_advisory_xact_lock(hashtext($1))',
+    [JSON.stringify([actorId, scopeType, scopeId, idempotencyKey])],
+  );
+
+  return lookupReceipt(client, actorId, scopeId, idempotencyKey, methodPath, body);
 }
 
 /**

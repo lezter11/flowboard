@@ -24,7 +24,15 @@ export const activityActor = (action: string, name: string): string => (isGithub
 export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: 'this card' | 'a card' = 'this card'): ActivityView {
   const raw = (item.safeChanges ?? {}) as Record<string, unknown>;
   const c = raw.purged === true || raw.redacted === true ? {} : raw;
-  switch (item.action) {
+  const view = describeAction(item.action, c, subject);
+  const source = c.source as { type?: unknown } | undefined;
+  if (source?.type === 'mcp_oauth') return { ...view, text: view.text + ' through Claude' };
+  if (source?.type === 'personal_access_token') return { ...view, text: view.text + ' through an access token' };
+  return view;
+}
+
+function describeAction(action: ActivityItem['action'], c: Record<string, unknown>, subject: string): ActivityView {
+  switch (action) {
     case 'card_created': return { icon: 'plus', category: 'Cards', text: `created ${subject}` };
     case 'card_moved': {
       const from = typeof c.fromColumnTitle === 'string' ? c.fromColumnTitle : null;
@@ -88,7 +96,7 @@ export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChange
     case 'pull_request_closed': return { icon: 'x-circle', category: 'GitHub', text: `closed ${pullRequest(c.number)} for ${subject} without merging` };
     case 'pull_request_reopened': return { icon: 'restore', category: 'GitHub', text: `reopened ${pullRequest(c.number)} for ${subject}` };
     // Unknown future actions: readable text, never a crash.
-    default: return { icon: 'activity', category: 'Other', text: item.action.replace(/[_-]+/g, ' ').trim() || 'made a change' };
+    default: return { icon: 'activity', category: 'Other', text: action.replace(/[_-]+/g, ' ').trim() || 'made a change' };
   }
 }
 

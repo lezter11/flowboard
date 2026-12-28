@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { signinPathFor } from '../src/lib/return-path.ts';
 import type { HostedMcpAuthorizationView } from '@flowboard/contracts';
+import { TOKEN_SCOPES } from '@flowboard/contracts';
 
 const handle = 'a'.repeat(43);
 const origin = 'https://flowboard.example';
@@ -56,4 +57,13 @@ test('project continuation preserves distinct choices while replacing the CSRF w
   assert.equal(merged?.csrfToken, second.csrfToken);
   assert.equal(merged?.nextCursor, null);
   assert.throws(() => state.mergeAuthorizationPage(first, { ...second, requestId: 'b'.repeat(43) }));
+});
+
+test('permission copy covers every token scope including card changes', () => {
+  for (const scope of TOKEN_SCOPES) {
+    assert.ok(state.CONNECTION_PERMISSIONS?.[scope]?.trim(), scope);
+  }
+  assert.match(state.CONNECTION_PERMISSIONS['cards:change'], /move/i);
+  assert.match(state.CONNECTION_PERMISSIONS['cards:change'], /comment/i);
+  assert.match(state.CONNECTION_PERMISSIONS['cards:change'], /assign/i);
 });

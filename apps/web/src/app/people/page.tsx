@@ -1,8 +1,9 @@
 'use client';
 
-import { withGrant, withRole } from '@/lib/instant-updates';
+import { grantPeople } from '@/lib/group-actions';
+import { withRole } from '@/lib/instant-updates';
 import { LoadingRows } from '@/components/ui/loading-rows';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectBoards } from '@/lib/portfolio';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -48,19 +49,47 @@ function PeopleScreen() {
   usePollKeys([['board-access', accessBoard?.id]], accessOpen && !!accessBoard && directoryAllowed && project?.role === 'owner');
   usePollKeys([['boards', project?.id], ['project', project?.id]], directoryAllowed);
   const access = useQuery({ queryKey: ['board-access', accessBoard?.id], queryFn: async () => (await api.getBoardAccess(accessBoard!.id)).data, enabled: accessOpen && !!accessBoard && directoryAllowed && project?.role === 'owner' });
+  const [changes, setChanges] = useState<Record<string, boolean>>({});
+  const [accessQuery, setAccessQuery] = useState('');
+  const grantedIds = useMemo(() => new Set(access.data?.grants.map(g => g.userId)), [access.data]);
+  const accessContext = JSON.stringify([actorId, project?.id, accessBoard?.id, accessOpen, directoryAllowed, project?.role]);
+  useEffect(() => { setChanges({}); setAccessError(''); setAccessQuery(''); }, [accessContext]);
+  const currentContext = useRef(accessContext);
+  useEffect(() => { currentContext.current = accessContext; return () => {currentContext.current = '';}; }, [accessContext]);
   const setGrant = useMutation({
-    mutationFn: (v: { userId: string; allow: boolean }) => api.setBoardGrant(accessBoard!.id, v.userId, v.allow, access.data!.accessRevision),
-    onMutate: async (v) => {
-      const key = ['board-access', accessBoard!.id];
-      await queryClient.cancelQueries({ queryKey: key });
-      const before = queryClient.getQueryData<BoardAccess>(key);
-      queryClient.setQueryData<BoardAccess>(key, (now) => withGrant(now, v.userId, v.allow, { userId: v.userId } as BoardAccess['grants'][number]));
-      return { key, before };
+    mutationFn: async () => {
+      const board = accessBoard!.id;
+      // Review the current list before applying the next group after a rate limit.
+      const totalSelected = Object.keys(changes).length;
+      const pending = Object.keys(changes).slice(0, 100);
+      let savedCount = 0;
+      setAccessError('');
+      try {
+        await grantPeople(pending, access.data!.accessRevision,
+          (uid, revision) => {
+            if (currentContext.current !== accessContext) throw new Error('Board changed');
+            return api.setBoardGrant(board, uid, changes[uid]!, revision);
+          },
+          uid => {
+            savedCount += 1;
+            setChanges(previous => {
+              if (currentContext.current !== accessContext) return previous;
+              const next = {...previous};
+              delete next[uid];
+              return next;
+            });
+          });
+      } catch (error) {
+        if (currentContext.current === accessContext) {
+          setAccessError(`${savedCount} of ${pending.length} saved. ${describeError(error)}`);
+        }
+        throw error;
+      }
+      if (currentContext.current === accessContext) {
+        toast(totalSelected > pending.length ? `${savedCount} of ${totalSelected} saved. Review the rest before continuing.` : `${savedCount} of ${totalSelected} saved`, { icon: 'check' });
+      }
     },
-    onSuccess: () => setAccessError(''),
-    onError: (e, _v, undo) => { setAccessError(describeError(e)); if (undo) queryClient.setQueryData(undo.key, undo.before); },
-    // Waiting for the fresh list keeps the boxes locked until the next change can use the new revision.
-    onSettled: (_data, _error, _v, undo) => queryClient.invalidateQueries({ queryKey: undo?.key ?? ['board-access'] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['board-access'] }),
   });
   const isOwnerOfProject = project?.role === 'owner';
   const [manageError, setManageError] = useState('');
@@ -166,33 +195,42 @@ function PeopleScreen() {
         <p className="people-foot"><Icon name="info" />Roles come from project membership. Invite people by email; they see no boards until the Owner gives them board access.</p>
       </div>
       {project && <InviteDialog projectId={project.id} projectName={project.name} actorRole={normalizeRole(project.role)} archived={!!project.isArchived} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
-      <DialogLayer open={accessOpen && isOwnerOfProject && directoryAllowed} onClose={() => setAccessOpen(false)} labelledBy="boardAccessTitle" describedBy="boardAccessHelp" className="wide">
-        <div className="dialog-head"><div><h2 id="boardAccessTitle">Board access</h2><p>{project?.name}</p></div><button className="dialog-close" type="button" data-autofocus onClick={() => setAccessOpen(false)} aria-label="Close"><Icon name="x" /></button></div>
+      <DialogLayer open={accessOpen && isOwnerOfProject && directoryAllowed} onClose={() => { if (!setGrant.isPending) setAccessOpen(false); }} labelledBy="boardAccessTitle" describedBy="boardAccessHelp" className="wide">
+        <div className="dialog-head"><div><h2 id="boardAccessTitle">Board access</h2><p>{project?.name}</p></div><button className="dialog-close" type="button" data-autofocus disabled={setGrant.isPending} onClick={() => setAccessOpen(false)} aria-label="Close"><Icon name="x" /></button></div>
         <div className="dialog-body people-manage-body">
           <p id="boardAccessHelp" className="people-manage-help">Choose which project members can open this board. Project roles and board access are separate. Owners always have access.</p>
           <label className="people-board-label">Board
-            <select className="control" value={accessBoard?.id ?? ''} onChange={(event) => setAccessBoardId(event.target.value)}>{boardList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            <select className="control" disabled={setGrant.isPending} value={accessBoard?.id ?? ''} onChange={(event) => setAccessBoardId(event.target.value)}>{boardList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
           </label>
+          <input className="control" aria-label="Find people" placeholder="Find by name or email" value={accessQuery} onChange={e => setAccessQuery(e.target.value)} />
           <fieldset className="people-manage-fieldset"><legend>People</legend>
             <div className="people-manage-list">
               {access.isPending && <LoadingRows label="Loading board access…" rows={3} />}
               {access.isError && <p role="alert">{describeError(access.error)}</p>}
-              {access.isSuccess && list.filter((m) => m.role !== 'owner').map((m) => {
+              {access.isSuccess && list.filter(m => m.role !== 'owner' && (nameOf(m) + ' ' + m.email).toLowerCase().includes(accessQuery.trim().toLowerCase())).map((m) => {
                 const uid = m.userId ?? m.id;
-                const granted = access.data.grants.some((g) => g.userId === uid);
+                const granted = grantedIds.has(uid);
                 return (
                   <label key={m.id} className="people-manage-person">
-                    <input type="checkbox" checked={granted} disabled={setGrant.isPending} onChange={(event) => setGrant.mutate({ userId: uid, allow: event.target.checked })} />
-                    <span><strong>{nameOf(m)}</strong><small>{ROLE_META[m.role].label}</small></span>
+                    <input type="checkbox" checked={changes[uid] ?? granted} disabled={setGrant.isPending} onChange={(event) => {
+                      const next = {...changes};
+                      if (event.target.checked === granted) delete next[uid];
+                      else next[uid] = event.target.checked;
+                      setChanges(next);
+                    }} />
+                    <span><strong>{nameOf(m)}</strong><small>{m.email} · {ROLE_META[m.role].label}</small></span>
                   </label>
                 );
               })}
               {access.isSuccess && list.filter((m) => m.role !== 'owner').length === 0 && <p>No other members yet.</p>}
             </div>
           </fieldset>
+          {Object.keys(changes).length > 100 && <p className="field-help">Save up to 100 changes at a time. The rest stay selected.</p>}
+          {!!Object.keys(changes).length && <button type="button" className="btn primary" disabled={setGrant.isPending || !access.isSuccess || !directory.isSuccess || !accessBoard}
+            onClick={() => setGrant.mutate()}>{setGrant.isPending ? 'Saving' : 'Save access'} ({Object.keys(changes).length})</button>}
           <p className="form-error" role="alert" hidden={!accessError}>{accessError}</p>
         </div>
-        <footer className="dialog-foot"><span className="spacer" /><button className="btn primary" type="button" onClick={() => setAccessOpen(false)}>Done</button></footer>
+        <footer className="dialog-foot"><span className="spacer" /><button className="btn primary" type="button" disabled={setGrant.isPending} onClick={() => setAccessOpen(false)}>{Object.keys(changes).length ? 'Discard unsaved' : 'Done'}</button></footer>
       </DialogLayer>
       <DialogLayer open={manageOpen && directoryAllowed} onClose={() => setManageOpen(false)} labelledBy="peopleManageTitle" describedBy="peopleManageHelp" className="wide">
         <div className="dialog-head"><div><h2 id="peopleManageTitle">Manage people</h2><p>{project?.name}</p></div><button className="dialog-close" type="button" data-autofocus onClick={() => setManageOpen(false)} aria-label="Close"><Icon name="x" /></button></div>

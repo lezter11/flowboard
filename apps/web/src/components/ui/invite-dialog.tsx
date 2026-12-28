@@ -11,6 +11,7 @@ import { usePollKeys } from '@/components/polling';
 import { ErrorNote } from '@/components/ui/error-note';
 import { QuotaPanel } from '@/components/ui/quota-panel';
 import { quotaAdvice } from '@/lib/quota-messages';
+import { invitationRows, inviteRows } from '@/lib/group-actions';
 import { checkInvitationEmail, emailFieldAria } from '@/lib/invite-email';
 import { invitationActions, invitationDeliveryText, invitationSessions, type InvitationOperation } from '@/lib/invitation-state';
 import type { Role } from '@/lib/roles';
@@ -65,16 +66,34 @@ export function InviteDialog({ projectId, projectName, actorRole, open, onClose,
     },
     onError: () => { if (!session.command.unresolved()) session.update({operation:null}); void queryClient.invalidateQueries({queryKey:['invitations',projectId]}); },
   });
-  const locked = operation.isPending || session.command.unresolved();
+  const locked = !!draft.batch || operation.isPending || session.command.unresolved();
   const writable = authorized && !archived && !unavailable;
   const context = {role:actorRole,projectId};
   const advice = operation.error instanceof ApiError ? quotaAdvice(operation.error,context) : null;
+  const sendBatch = async (rows: ReturnType<typeof invitationRows>, role: InviteRole) => {
+    if (!writable || !roles.includes(role) || session.get().batch?.running) return;
+    session.update({ email: '', batch: { rows, role, running: true } });
+    try {
+      await inviteRows(rows, (email, key) => api.createInvitation(projectId, {email, role}, key),
+        results => session.update({ batch: {rows: results, role, running: true} }),
+        () => live.current.open && live.current.authorized && !live.current.unavailable &&
+          live.current.actorId === actorId && live.current.projectId === projectId);
+    } finally {
+      const current = session.get().batch;
+      if (current) session.update({batch: {...current, running: false}});
+      void queryClient.invalidateQueries({queryKey:['invitations',projectId]});
+    }
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault(); if (!writable || operation.isPending) return;
     if (session.command.unresolved() && draft.operation) {operation.mutate(draft.operation);return;}
+    if (draft.batch) return;
+    if (!roles.includes(draft.role)) { setEmailError('Choose an available role.'); return; }
+    const rows = invitationRows(draft.email);
+    if (rows.length > 100) {setEmailError('Invite up to 100 people at a time.');return;}
+    if (rows.length > 1) {setEmailError(''); void sendBatch(rows, draft.role);return;}
     const email = checkInvitationEmail(draft.email);
     if (!email.ok) {setEmailError(email.message);document.getElementById('inviteEmail')?.focus();return;}
-    if (!roles.includes(draft.role)) {setEmailError('Choose a role you can invite.');return;}
     setEmailError(''); operation.mutate({action:'create',input:{email:email.value,role:draft.role}});
   };
   const copy = async (token:string) => {try {await navigator.clipboard.writeText(linkFor(token));setCopied(true);} catch {setCopyError('Could not copy. Select the link and copy it yourself.');}};
@@ -84,11 +103,19 @@ export function InviteDialog({ projectId, projectName, actorRole, open, onClose,
       {!authorized ? <p role="status">Only the project Owner and Managers can view invitations. Your unsent draft is kept in this tab.</p> : <>
         {archived && <p role="status">This project is archived. Invitation history is read only.</p>}
         <form onSubmit={submit} noValidate className="invite-form">
-          <div className="dialog-field"><label htmlFor="inviteEmail">Email address</label><input className="control" id="inviteEmail" type="email" autoComplete="off" inputMode="email" data-autofocus placeholder="name@company.com" value={draft.email} readOnly={locked || !writable} {...emailFieldAria(emailError,'inviteEmailError')} onChange={(e)=>{setEmailError('');session.update({email:e.target.value});}} />{emailError && <p id="inviteEmailError" className="field-error" role="alert">{emailError}</p>}</div>
+          <div className="dialog-field"><label htmlFor="inviteEmail">Email addresses</label><textarea className="control" id="inviteEmail" rows={2} maxLength={26000} autoComplete="off" inputMode="email" data-autofocus placeholder="Paste up to 100 addresses, one per line" value={draft.email} readOnly={locked || !writable} {...emailFieldAria(emailError,'inviteEmailError')} onChange={(e)=>{setEmailError('');session.update({email:e.target.value});}} />{emailError && <p id="inviteEmailError" className="field-error" role="alert">{emailError}</p>}</div>
           <div className="dialog-field"><label htmlFor="inviteRole">Project role</label><select className="control" id="inviteRole" value={draft.role} disabled={locked || !writable} onChange={(e)=>session.update({role:e.target.value as InviteRole})} aria-describedby="inviteRoleHelp">{!roles.includes(draft.role) && <option value={draft.role} disabled>{ROLE_LABEL[draft.role]} (Owner only)</option>}{roles.map((r)=><option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select><p id="inviteRoleHelp" className="field-help">{ROLE_HELP[draft.role]}</p></div>
-          <button className="btn primary" type="submit" disabled={locked || !writable}><Icon name="send" />Create invitation</button>
+          <button className="btn primary" type="submit" disabled={locked || !writable}><Icon name="send" />{draft.email.match(/[,;\r\n\t]/) ? 'Create invitations' : 'Create invitation'}</button>
           {!locked && !!draft.email && <button className="btn" type="button" onClick={()=>session.update({email:''})}>Discard unsent invitation</button>}
         </form>
+        {draft.batch && <section>
+          <p role="status">{draft.batch.rows.filter(row => row.status === 'Invitation created').length} of {draft.batch.rows.length} saved. Check delivery below.</p>
+          <ul className="invite-list">{draft.batch.rows.map(row => <li className="invite-row" key={row.key}>{row.email} · {row.status}</li>)}</ul>
+          {!draft.batch.running && <>
+            {draft.batch.rows.some(row => row.retry) && <button className="btn" type="button" disabled={!writable || !roles.includes(draft.batch.role)} onClick={() => void sendBatch(draft.batch!.rows, draft.batch!.role)}>Retry unfinished</button>}
+            <button className="btn" type="button" onClick={() => session.update({batch:null})}>Clear results</button>
+          </>}
+        </section>}
         {draft.operation && <p className="hint" role="status">{operation.isPending ? 'Creating the invitation…' : 'This may already be done. Try again before you start another.'} {!operation.isPending && <button className="btn sm" type="button" disabled={!authorized || archived} onClick={()=>operation.mutate(draft.operation!)}>Try again</button>}</p>}
         <p className="invite-access-note"><Icon name="lock" /><span><strong>Project access is not board access.</strong> {actorRole === 'owner' ? <>After they accept, give them boards under <Link href={`/people?project=${encodeURIComponent(projectId)}`}>People › Board access</Link>.</> : 'After they accept, the project Owner chooses which boards they can open.'} Until then they see no boards.</span></p>
         {advice ? <QuotaPanel advice={advice} role="alert" onNavigate={onClose} /> : operation.error && <ErrorNote error={operation.error} ctx={{...context,doing:'changing invitations'}} />}

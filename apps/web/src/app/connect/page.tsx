@@ -18,7 +18,7 @@ function Unavailable() {
   return <section className="connect-section" aria-labelledby="connectUnavailable">
     <h1 id="connectUnavailable">Connection request unavailable</h1>
     <p>This request expired, ended or cannot be opened. Return to your connector app and start again.</p>
-    <Link className="btn" href="/settings?tab=connections">View your connections</Link>
+    <Link className="btn" href="/settings?tab=integrations">View your connections</Link>
   </section>;
 }
 
@@ -26,6 +26,8 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
   const { refetch } = useSession();
   const [view, setView] = useState<HostedMcpAuthorizationView | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [allowChange, setAllowChange] = useState(false);
+  const [allowCreate, setAllowCreate] = useState(false);
   const [selected, setSelected] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       const next = await hostedMcpApi.authorization(requestId, cursor);
       if (!alive.current) return;
       setView(cursor && view ? mergeAuthorizationPage(view, next) : next);
-      if (!cursor) setSelected('');
+      if (!cursor) { setSelected(''); setAllowCreate(false); setAllowChange(false); }
     } catch (err) { failure(err); }
     finally { if (alive.current) setLoading(false); }
   };
@@ -76,7 +78,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
     if (!view || loading || submitting.current || (decision === 'allow' && !selected)) return;
     submitting.current = true; setBusy(true); setError(null);
     try {
-      const result = await hostedMcpApi.decide(requestId, { decision, csrfToken: view.csrfToken, ...(decision === 'allow' ? { projectId: selected } : {}) });
+      const result = await hostedMcpApi.decide(requestId, { decision, csrfToken: view.csrfToken, ...(decision === 'allow' ? { projectId: selected, allowChange: allowChange && project?.role !== 'viewer', allowCreate: allowCreate && project?.role !== 'viewer' } : {}) });
       if (!alive.current) return;
       const target = safeHostedMcpRedirect(result.redirectUrl, window.location.origin);
       if (!target) throw new ApiError(502, 'MCP_INVALID_RESPONSE', 'Unexpected completion.');
@@ -98,11 +100,15 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       <ErrorNote error={error} />
       <div className="connect-actions">
         {!unknown && <button className="btn" type="button" onClick={() => void load()} disabled={now < retryUntil}>Reload request</button>}
-        <Link className="btn" href="/settings?tab=connections">View your connections</Link>
+        <Link className="btn" href="/settings?tab=integrations">View your connections</Link>
       </div>
     </section>;
   }
   const project = view.projects.find(p => p.id === selected);
+  const readScopes = view.scopes.filter(scope => scope !== 'cards:create' && scope !== 'cards:change');
+  const canGrantWrite = !!project && project.role !== 'viewer';
+  const hasSelectedScope = readScopes.length > 0
+    || (canGrantWrite && ((view.scopes.includes('cards:create') && allowCreate) || (view.scopes.includes('cards:change') && allowChange)));
   return <>
     <section className="connect-section" data-testid="client-identity">
       <p className="eyebrow">App connection</p>
@@ -116,22 +122,34 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
         <h2>Choose its access</h2>
         <div className="field">
           <label className="field-label" htmlFor="connectionProject">Choose one project</label>
-          <select className="control" id="connectionProject" value={selected} required disabled={busy || loading} onChange={event => setSelected(event.target.value)} aria-describedby="connectionProjectHelp">
+          <select className="control" id="connectionProject" value={selected} required disabled={busy || loading} onChange={event => { setSelected(event.target.value); setAllowCreate(false); setAllowChange(false); }} aria-describedby="connectionProjectHelp">
             <option value="">Select a project</option>
             {view.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <p className="field-help" id="connectionProjectHelp">Only this project can be used. Access follows your current project role and board access.</p>
-          {project?.role === 'viewer' && <p className="field-help">Your Viewer role can read cards but cannot create them.</p>}
+          {project?.role === 'viewer' && <p className="field-help">Your Viewer role can read cards but cannot create or change them.</p>}
           {!view.projects.length && !view.nextCursor && <p role="status">No projects are available. You can deny this request and return to the connector.</p>}
           {view.nextCursor && <button className="btn sm" type="button" disabled={loading || busy} onClick={() => void load(view.nextCursor!)}>{loading ? 'Loading projects…' : 'Load more projects'}</button>}
         </div>
-        <ul className="connection-permissions" data-testid="connection-permissions">{view.scopes.map(scope => <li key={scope}>{CONNECTION_PERMISSIONS[scope]}</li>)}</ul>
+        {readScopes.length > 0 && <ul className="connection-permissions" data-testid="connection-permissions">{readScopes.map(scope => <li key={scope}>{CONNECTION_PERMISSIONS[scope]}</li>)}</ul>}
+        {(view.scopes.includes('cards:create') || view.scopes.includes('cards:change')) && <div className="connection-permission-checks">
+          {view.scopes.includes('cards:create') && <label className="connection-permission-check">
+            <input type="checkbox" checked={allowCreate && canGrantWrite} disabled={!canGrantWrite || busy || loading}
+              onChange={event => setAllowCreate(event.target.checked)} />
+            <span>Allow creating cards</span>
+          </label>}
+          {view.scopes.includes('cards:change') && <label className="connection-permission-check">
+            <input type="checkbox" checked={allowChange && canGrantWrite} disabled={!canGrantWrite || busy || loading}
+              onChange={event => setAllowChange(event.target.checked)} />
+            <span>Allow moving, commenting and assigning. Text on a card can influence Claude, including what it writes into comments.</span>
+          </label>}
+        </div>}
         <ConnectionDuration offlineAccess={view.offlineAccess} />
-        <p className="field-help">You can disconnect this app in Settings → Connections. Signing out of Flowboard does not disconnect an approved app.</p>
+        <p className="field-help">You can disconnect this app in Settings → Integrations. Signing out of Flowboard does not disconnect an approved app.</p>
       </section>
       <footer className="connect-section connect-actions">
         <button className="btn" type="button" disabled={busy || loading} onClick={() => void decide('deny')}>Deny</button>
-        <button className="btn primary" type="submit" disabled={busy || loading || !selected}>{busy ? 'Finishing…' : 'Allow connection'}</button>
+        <button className="btn primary" type="submit" disabled={busy || loading || !selected || !hasSelectedScope}>{busy ? 'Finishing…' : 'Allow connection'}</button>
         {busy && <span role="status" className="sr-only">Finishing your connection request…</span>}
       </footer>
     </form>

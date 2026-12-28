@@ -1,3 +1,4 @@
+import { allBoardGrants, allPeople } from './group-actions.ts';
 import {
   type GetSessionResponse,
   type GoogleLinkStartResponse,
@@ -443,18 +444,25 @@ export const api = {
   },
 
   async getBoardAccess(boardId: string): Promise<{ data: { grants: Array<{ userId: string }>; accessRevision: string | number; nextCursor: string | null } }> {
-    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/access`);
+    const path = `/api/v1/boards/${encodeURIComponent(boardId)}/access`;
+    type Page = {grants: {userId: string}[]; accessRevision: string; nextCursor: string | null};
+    const data = await allBoardGrants(async after => {
+      const url = after ? `${path}?after=${encodeURIComponent(after)}` : path;
+      return (await request<{data:Page}>(url)).data;
+    });
+    return { data };
   },
 
-  async setBoardGrant(boardId: string, userId: string, allow: boolean, expectedAccessRevision: string | number): Promise<void> {
-    await request<unknown>(`/api/v1/boards/${encodeURIComponent(boardId)}/grants/${encodeURIComponent(userId)}`, {
+  async setBoardGrant(boardId: string, userId: string, allow: boolean, expectedAccessRevision: string | number): Promise<boolean> {
+    const result = await request<{data:{changed:boolean}}>(`/api/v1/boards/${encodeURIComponent(boardId)}/grants/${encodeURIComponent(userId)}`, {
       method: allow ? 'PUT' : 'DELETE',
-      body: JSON.stringify({ expectedAccessRevision }),
+      body: JSON.stringify({ expectedAccessRevision: String(expectedAccessRevision) }),
     });
+    return result.data.changed;
   },
 
   async listProjectMembers(projectId: string): Promise<ProjectDirectoryResponse> {
-    return request<ProjectDirectoryResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/members?limit=100`);
+    return request<ProjectDirectoryResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/members`);
   },
 
   /** Mentions need cardId (or boardId): the server answers an empty list without one, because mentions are limited to people who can read that board. */
@@ -463,8 +471,11 @@ export const api = {
     if (purpose) q.set('purpose', purpose);
     if (opts.cardId) q.set('cardId', opts.cardId);
     if (opts.boardId) q.set('boardId', opts.boardId);
-    const qs = q.toString();
-    return request<ProjectPeopleResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/people${qs ? `?${qs}` : ''}`);
+    q.set('limit', '100');
+    return allPeople(cursor => {
+      if (cursor) q.set('cursor', cursor);
+      return request<ProjectPeopleResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/people?${q}`);
+    });
   },
 
   // Boards
@@ -494,6 +505,10 @@ export const api = {
 
   async listProjectBoards(projectId: string, options: { includeArchived?: boolean } = {}): Promise<BoardListResponse> {
     return request<BoardListResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/boards${options.includeArchived ? '?includeArchived=true' : ''}`);
+  },
+
+  async getBoardMetadata(boardId: string, signal?: AbortSignal): Promise<{ data: { id: string; name: string; structureVersion: number; columns: Array<{ id: string; name: string; category: string; position: number }> } }> {
+    return request(`/api/v1/boards/${encodeURIComponent(boardId)}/metadata`, { signal });
   },
 
   async getBoardSnapshot(boardId: string, query?: BoardSnapshotQuery, signal?: AbortSignal): Promise<BoardSnapshotResponse> {
@@ -615,8 +630,8 @@ export const api = {
   async disconnectGithub(projectId: string, connectionId: string): Promise<void> {
     await request(`/api/v1/projects/${encodeURIComponent(projectId)}/github/${encodeURIComponent(connectionId)}`, { method: 'DELETE' });
   },
-  async listCardPullRequests(cardId: string, signal?: AbortSignal): Promise<CardPullRequest[]> {
-    return (await request<{ data: CardPullRequest[] }>(`/api/v1/cards/${encodeURIComponent(cardId)}/pull-requests`, signal ? { signal } : {})).data;
+  async listCardPullRequests(cardId: string, signal?: AbortSignal): Promise<{ data: CardPullRequest[]; connected?: boolean }> {
+    return request<{ data: CardPullRequest[]; connected?: boolean }>(`/api/v1/cards/${encodeURIComponent(cardId)}/pull-requests`, signal ? { signal } : {});
   },
   async listCardActivity(cardId: string, limit = 50, cursor?: string, signal?: AbortSignal): Promise<ActivityListResponse> {
     const query = new URLSearchParams({ limit: String(limit) });
@@ -624,8 +639,13 @@ export const api = {
     return request<ActivityListResponse>(`/api/v1/cards/${encodeURIComponent(cardId)}/activity?${query}`, { signal });
   },
 
-  async listMyTasks(projectId: string, options: Partial<Pick<MyTasksQuery,'due'|'priority'|'cursor'|'limit'>> & {signal?:AbortSignal} = {}): Promise<{ data: Array<CardSummary & { projectName?: string; boardName?: string; columnTitle?: string }>; nextCursor:string|null; asOfDate:string; timezone:string }> {
-    const query = new URLSearchParams({projectId,limit:String(options.limit??50)});
+  async listMyTasks(projectId: string | null, options: Partial<Pick<MyTasksQuery,'due'|'priority'|'cursor'|'limit'>> & {signal?:AbortSignal; timezone?:string} = {}): Promise<{ data: Array<CardSummary & { projectName?: string; boardName?: string; columnTitle?: string }>; nextCursor:string|null; asOfDate:string; timezone:string }> {
+    const query = new URLSearchParams({limit:String(options.limit??50)});
+    if (projectId) query.set('projectId',projectId);
+    if (options.timezone) {
+      query.set('scope','work');
+      query.set('timezone',options.timezone);
+    }
     for(const field of ['due','priority','cursor'] as const) if(options[field]) query.set(field,options[field]!);
     return request(`/api/v1/me/tasks?${query}`,{signal:options.signal});
   },

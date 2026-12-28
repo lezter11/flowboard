@@ -19,6 +19,7 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
   const mounted=[...new Set(f.app.routes.filter(r=>r.method!=='ALL').map(r=>r.method+' '+normalize(r.path)))].sort();
   const documented=OPENAPI_ROUTES.map(key).sort();assert.equal(new Set(documented).size,documented.length);assert.deepEqual(documented,mounted,'Every explicit mounted operation needs an auth cell; no phantom/missing route');
   const patAllowed=new Map(PERSONAL_ACCESS_TOKEN_ROUTES.map(r=>[r.method+' '+normalize(r.path),r.scope]));
+  const patCanCall=(op:(typeof OPENAPI_ROUTES)[number])=>{const scope=patAllowed.get(key(op));return scope!==undefined&&f.pat.tokenDetails.scopes.includes(scope);};
   assert.deepEqual(OPENAPI_ROUTES.filter(r=>r.patScope).map(r=>key(r)+' '+r.patScope).sort(),PERSONAL_ACCESS_TOKEN_ROUTES.map(r=>r.method+' '+normalize(r.path)+' '+r.scope).sort());
   result.inventory=OPENAPI_ROUTES.map(op=>({operation:key(op),auth:op.auth,minimumRole:op.minimumRole,patScope:op.patScope??null}));
   const cookie=(actor:string)=>`flowboard_session=${f.actors[actor]!.session.id}`;
@@ -39,7 +40,7 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
     // Only GitHub's signature has authority here. Being signed in as the Owner adds nothing.
     ...(op.auth==='github-signature'?[{name:'anonymous_wrong_signature',expected:401,headers:{}},{name:'owner_cookie_wrong_signature',expected:401,headers:{Cookie:cookie('owner')}}]:[]),
     ...(op.auth==='admin-secret'?[{name:'anonymous_admin',expected:403,headers:{}},{name:'expired_session_admin',expected:403,headers:{Cookie:cookie('expired')}}]:[]),
-    {name:'valid_pat_with_owner_cookie',expected:patAllowed.has(key(op))?(op.method==='POST'?201:200):403,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.pat.token}},
+    {name:'valid_pat_with_owner_cookie',expected:patCanCall(op)?(op.method==='POST'?201:200):403,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.pat.token}},
     {name:'expired_pat_with_owner_cookie',expected:401,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.expiredPat.token}},
   ];
   for(const op of OPENAPI_ROUTES){
@@ -61,11 +62,11 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
         if(op.path==='/mcp'){assert.equal(parsed?.jsonrpc,'2.0');assert.equal(typeof parsed?.error?.code,'number');if(response.status===401)assert.match(response.headers.get('www-authenticate')??'',/resource_metadata=/);}
         else{
           if(variant.name==='expired_pat_with_owner_cookie')assert.equal(parsed?.error?.code,'UNAUTHORIZED');
-          if(variant.name==='valid_pat_with_owner_cookie')assert.equal(parsed?.error?.code,'TOKEN_OPERATION_FORBIDDEN');
+          if(variant.name==='valid_pat_with_owner_cookie')assert.equal(parsed?.error?.code,patAllowed.has(key(op))?'TOKEN_SCOPE_REQUIRED':'TOKEN_OPERATION_FORBIDDEN');
         }
       }else if(variant.expected===204){assert.equal(text,'');if(op.path==='/mcp'){assert.equal(response.headers.get('set-cookie'),null);assert.equal(response.headers.get('access-control-allow-credentials'),null);assert.match(response.headers.get('allow')??'',/POST/);}else assert.match(response.headers.get('set-cookie')??'',/flowboard_session=;/);assert.equal(hasData,false);assert.deepEqual(effects,[]);
       }else if(op.path==='/mcp'){
-        assert.equal(parsed.jsonrpc,'2.0');assert.equal(parsed.result.tools.length,5);assert.equal(hasData,false);assert.deepEqual(effects,[]);
+        assert.equal(parsed.jsonrpc,'2.0');assert.equal(parsed.result.tools.length,10);assert.deepEqual(parsed.result.tools.map((tool:{name:string})=>tool.name).sort(),['flowboard_assign_card','flowboard_comment_on_card','flowboard_create_card','flowboard_get_board_columns','flowboard_get_card','flowboard_list_boards','flowboard_list_my_cards','flowboard_list_projects','flowboard_move_card','flowboard_search_cards']);assert.equal(hasData,false);assert.deepEqual(effects,[]);
       }else{
         assert.equal(hasData,true,`${key(op)} allowed PAT must have a real successful response`);
         if(op.method==='POST'){

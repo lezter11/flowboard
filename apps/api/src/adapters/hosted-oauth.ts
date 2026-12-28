@@ -28,10 +28,10 @@ export const hashHostedSecret = (raw:string) => crypto.createHash('sha256').upda
 export const newHostedSecret = () => crypto.randomBytes(32).toString('base64url');
 const id = (prefix:string) => `${prefix}_${crypto.randomUUID()}`;
 export const HOSTED_SCOPES: readonly string[] = [...TOKEN_SCOPES,'offline_access'];
-export const HOSTED_DEFAULT_SCOPES: TokenScope[] = ['projects:read','boards:read','cards:read','cards:create'];
+export const HOSTED_DEFAULT_SCOPES: TokenScope[] = ['projects:read','boards:read','cards:read','cards:create','cards:change'];
 export function parseHostedScopes(raw:string|undefined):string[] {
   const scopes=raw===undefined?[...HOSTED_DEFAULT_SCOPES,'offline_access']:raw.split(' ');
-  if (!scopes.length || scopes.length>5 || new Set(scopes).size!==scopes.length || scopes.some(x=>!HOSTED_SCOPES.includes(x)) || !scopes.some(x=>x!=='offline_access')) throw new HostedOAuthError('invalid_scope');
+  if (!scopes.length || scopes.length>6 || new Set(scopes).size!==scopes.length || scopes.some(x=>!HOSTED_SCOPES.includes(x)) || !scopes.some(x=>x!=='offline_access')) throw new HostedOAuthError('invalid_scope');
   return scopes;
 }
 async function transaction<T>(pool:pg.Pool, work:(client:pg.PoolClient)=>Promise<T>):Promise<T> {
@@ -40,16 +40,36 @@ async function transaction<T>(pool:pg.Pool, work:(client:pg.PoolClient)=>Promise
   catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
 }
 
+/** Shared eligibility predicate so registration cleanup, capacity eviction and scheduled cleanup match. */
+export function unusedOAuthClientPredicate(alias: 'c' | 'old'): string {
+  return `NOT EXISTS (SELECT 1 FROM mcp_oauth_connections g WHERE g.client_id = ${alias}.client_id)
+      AND NOT EXISTS (SELECT 1 FROM mcp_oauth_authorization_codes a WHERE a.client_id = ${alias}.client_id)
+      AND NOT EXISTS (
+        SELECT 1 FROM mcp_oauth_authorization_requests r
+        WHERE r.client_id = ${alias}.client_id AND r.decided_at IS NULL AND r.expires_at > clock_timestamp()
+      )`;
+}
+
 export async function registerHostedClient(pool:pg.Pool, clientName:string, redirectUri:string):Promise<string> {
   return transaction(pool,async client=>{
     await client.query("SELECT pg_advisory_xact_lock(hashtext('hosted-oauth-registration'))");
     await client.query(`DELETE FROM mcp_oauth_clients c WHERE c.client_id IN (
       SELECT old.client_id FROM mcp_oauth_clients old WHERE old.expires_at<=clock_timestamp()
-      AND NOT EXISTS(SELECT 1 FROM mcp_oauth_connections g WHERE g.client_id=old.client_id AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp())
-      AND NOT EXISTS(SELECT 1 FROM mcp_oauth_authorization_requests r WHERE r.client_id=old.client_id AND r.decided_at IS NULL AND r.expires_at>clock_timestamp())
-      ORDER BY old.expires_at LIMIT 100)`);
+      AND ${unusedOAuthClientPredicate('old')}
+      ORDER BY old.expires_at ASC, old.client_id ASC LIMIT 100)`);
     const count=await client.query<{count:string}>('SELECT count(*)::text AS count FROM mcp_oauth_clients');
-    if(Number(count.rows[0]!.count)>=1000)throw new HostedOAuthError('temporarily_unavailable',503);
+    let total=Number(count.rows[0]!.count);
+    // Dynamic clients persist beyond the originating IP window. When full, evict oldest unused registrations older than 1 hour.
+    if(total>=5000){
+      const evicted=await client.query(`DELETE FROM mcp_oauth_clients c WHERE c.client_id IN (
+        SELECT old.client_id FROM mcp_oauth_clients old
+        WHERE old.created_at<=clock_timestamp()-INTERVAL '1 hour'
+        AND ${unusedOAuthClientPredicate('old')}
+        ORDER BY old.created_at ASC, old.client_id ASC
+        LIMIT $1)`,[Math.min(total-5000+1,100)]);
+      total-=evicted.rowCount??0;
+      if(total>=5000)throw new HostedOAuthError('temporarily_unavailable',503);
+    }
     const clientId=id('mcp_client');
     await client.query('INSERT INTO mcp_oauth_clients(client_id,client_name,redirect_uri) VALUES($1,$2,$3)',[clientId,clientName,redirectUri]);
     return clientId;
@@ -59,7 +79,7 @@ export async function registerHostedClient(pool:pg.Pool, clientName:string, redi
 /** Untrusted metadata is fetched only from Anthropic's fixed HTTPS origin; redirects are never followed. */
 export async function resolveHostedClient(pool:Database,clientId:string,fetcher:typeof fetch=fetch):Promise<{name:string;redirectUri:string}> {
   if(clientId.startsWith('mcp_client_')){
-    const r=await pool.query<{client_name:string;redirect_uri:string}>('SELECT client_name,redirect_uri FROM mcp_oauth_clients WHERE client_id=$1 AND expires_at>clock_timestamp()',[clientId]);
+    const r=await pool.query<{client_name:string;redirect_uri:string}>('SELECT client_name,redirect_uri FROM mcp_oauth_clients WHERE client_id=$1 AND expires_at>clock_timestamp() FOR SHARE',[clientId]);
     if(!r.rows[0])throw new HostedOAuthError('invalid_client');
     return {name:r.rows[0].client_name,redirectUri:r.rows[0].redirect_uri};
   }
@@ -79,6 +99,24 @@ export async function resolveHostedClient(pool:Database,clientId:string,fetcher:
   return {name:value.client_name,redirectUri:HOSTED_CLAUDE_CALLBACK};
 }
 
+// Registration takes the exclusive counterpart. Its eligibility queries run
+// after the wait, in fresh READ COMMITTED snapshots that include pending starts.
+export async function beginHostedAuthorization(pool: pg.Pool, input: Omit<AuthorizationInput, 'clientName'>) {
+  async function start(db: Database) {
+    const client = await resolveHostedClient(db, input.clientId);
+    if (input.redirectUri !== HOSTED_CLAUDE_CALLBACK || input.redirectUri !== client.redirectUri) {
+      throw new HostedOAuthError('invalid_request');
+    }
+    return startHostedAuthorization(db, { ...input, clientName: client.name });
+  }
+  // Remote metadata lookup must never occupy the registry lock.
+  if (!input.clientId.startsWith('mcp_client_')) return start(pool);
+  return transaction(pool, async client => {
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('hosted-oauth-registration'))");
+    return start(client);
+  });
+}
+
 interface AuthorizationInput {clientId:string;clientName:string;redirectUri:string;resource:string;scopes:string[];state:string|null;codeChallenge:string;}
 export async function startHostedAuthorization(pool:Database,input:AuthorizationInput):Promise<{requestId:string;browserBinding:string}> {
   const requestId=newHostedSecret(), browserBinding=newHostedSecret();
@@ -93,12 +131,17 @@ async function pendingRequest(client:Database,requestId:string,binding:string):P
   const row=r.rows[0];if(!row || !row.valid || row.decided_at || row.browser_binding_hash!==hashHostedSecret(binding))throw new HostedOAuthError('invalid_request',404);
   return row;
 }
+async function lockActiveUser(client:Database,userId:string):Promise<boolean>{
+  const r=await client.query("SELECT 1 FROM users WHERE id=$1 AND (to_jsonb(users)->>'suspended_at') IS NULL FOR KEY SHARE",[userId]);
+  return r.rowCount===1;
+}
 async function lockSession(client:Database,userId:string,sessionHash:string):Promise<void>{
   const r=await client.query('SELECT id FROM sessions WHERE id=$1 AND user_id=$2 AND expires_at>clock_timestamp() FOR SHARE',[sessionHash,userId]);
   if(!r.rowCount)throw new HostedOAuthError('login_required',401);
 }
 export async function describeHostedAuthorization(pool:pg.Pool,input:{requestId:string;binding:string;userId:string;sessionHash:string;projectCursor?:string}) {
   return transaction(pool,async client=>{
+    if(!await lockActiveUser(client,input.userId))throw new HostedOAuthError('login_required',401);
     const row=await pendingRequest(client,input.requestId,input.binding);await lockSession(client,input.userId,input.sessionHash);
     if((row.user_id && row.user_id!==input.userId)||(row.session_hash&&row.session_hash!==input.sessionHash))throw new HostedOAuthError('invalid_request',403);
     const csrfToken=newHostedSecret();
@@ -116,14 +159,21 @@ export async function describeHostedAuthorization(pool:pg.Pool,input:{requestId:
     return {requestId:input.requestId,client:{name:row.client_name,origin:row.client_id.startsWith('https:')?new URL(row.client_id).origin:new URL(row.redirect_uri).origin,redirectOrigin:new URL(row.redirect_uri).origin,verified:false as const},scopes:row.scopes.filter((s):s is TokenScope=>TOKEN_SCOPES.includes(s as TokenScope)),offlineAccess,accessTokenLifetimeSeconds:900 as const,connectionLifetimeDays:30 as const,refreshTokenIdleDays:offlineAccess?7 as const:null,expiresAt:row.expires_at.toISOString(),csrfToken,projects:page,nextCursor};
   });
 }
+export function approvedHostedScopes(requested: string[], allowCreate = false, allowChange = false): string[] {
+  const approved = requested.filter(scope => (scope !== 'cards:create' || allowCreate) && (scope !== 'cards:change' || allowChange));
+  if (!approved.some(scope => scope !== 'offline_access')) throw new HostedOAuthError('invalid_scope');
+  return approved;
+}
+
 async function lockActiveProject(client:pg.ClientBase,projectId:string,userId:string):Promise<void>{
   await lockProjectBoardReadScope(client,projectId,userId);
   const project=await client.query('SELECT id FROM projects WHERE id=$1 AND NOT archived FOR SHARE',[projectId]);
   if(!project.rowCount)throw new HostedOAuthError('access_denied',403);
 }
-export async function decideHostedAuthorization(pool:pg.Pool,input:{requestId:string;binding:string;userId:string;sessionHash:string;googleEmailSession:boolean;csrfToken:string;decision:'allow'|'deny';projectId?:string;issuer:string}):Promise<string>{
+export async function decideHostedAuthorization(pool:pg.Pool,input:{requestId:string;binding:string;userId:string;sessionHash:string;googleEmailSession:boolean;csrfToken:string;decision:'allow'|'deny';allowChange?:boolean;allowCreate?:boolean;projectId?:string;issuer:string}):Promise<string>{
   return transaction(pool,async client=>{
-    if(input.googleEmailSession && !await lockUnconfirmedGoogleAccount(client,input.userId))throw new HostedOAuthError('login_required',401);
+    // Lock users before pendingRequest/sessions to match account removal order and block suspended accounts.
+    if(input.googleEmailSession ? !await lockUnconfirmedGoogleAccount(client,input.userId) : !await lockActiveUser(client,input.userId))throw new HostedOAuthError('login_required',401);
     const row=await pendingRequest(client,input.requestId,input.binding);await lockSession(client,input.userId,input.sessionHash);
     if(row.user_id!==input.userId||row.session_hash!==input.sessionHash||!row.csrf_hash||row.csrf_hash!==hashHostedSecret(input.csrfToken))throw new HostedOAuthError('access_denied',403);
     const redirect=new URL(row.redirect_uri);redirect.searchParams.set('iss',input.issuer);if(row.state!==null)redirect.searchParams.set('state',row.state);
@@ -133,8 +183,17 @@ export async function decideHostedAuthorization(pool:pg.Pool,input:{requestId:st
     await lockActiveProject(client,input.projectId,input.userId);
     const count=await client.query<{count:string}>('SELECT count(*)::text AS count FROM mcp_oauth_connections WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()',[input.userId]);
     if(Number(count.rows[0]!.count)>=20)throw new HostedOAuthError('connection_limit_reached',409);
+    let canWrite = false;
+    if ((input.allowCreate && row.scopes.includes('cards:create')) || (input.allowChange && row.scopes.includes('cards:change'))) {
+      const writer = await client.query(`SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id
+        WHERE p.id=$1 AND (w.owner_id=$2 OR EXISTS (
+          SELECT 1 FROM project_memberships WHERE project_id=p.id AND user_id=$2
+          AND status='active' AND role IN ('manager','member')))`, [input.projectId, input.userId]);
+      canWrite = writer.rowCount === 1;
+    }
+    const scopes = approvedHostedScopes(row.scopes, canWrite && input.allowCreate, canWrite && input.allowChange);
     const connectionId=id('mcp_connection'),rawCode=newHostedSecret();
-    await client.query('INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes,issued_from_google_email_session) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[connectionId,input.userId,input.projectId,row.client_id,row.client_name,row.resource,row.scopes,input.googleEmailSession]);
+    await client.query('INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes,issued_from_google_email_session) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[connectionId,input.userId,input.projectId,row.client_id,row.client_name,row.resource,scopes,input.googleEmailSession]);
     await client.query('INSERT INTO mcp_oauth_authorization_codes(id,code_hash,request_id,connection_id,client_id,redirect_uri,resource,code_challenge) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id('mcp_code'),hashHostedSecret(rawCode),row.id,connectionId,row.client_id,row.redirect_uri,row.resource,row.code_challenge]);
     await client.query("UPDATE mcp_oauth_authorization_requests SET decided_at=clock_timestamp(),state=NULL,session_hash=NULL,csrf_hash=NULL,browser_binding_hash=repeat('0',64) WHERE id=$1",[row.id]);
     redirect.searchParams.set('code',rawCode);return redirect.href;
@@ -164,10 +223,11 @@ async function issueTokens(client:pg.ClientBase,connection:ConnectionRow,parentI
 export async function exchangeHostedCode(pool:pg.Pool,input:{code:string;clientId:string;redirectUri:string;resource:string;verifier:string}):Promise<HostedTokenResult>{
   if(!/^[A-Za-z0-9_-]{43}$/.test(input.code)||! /^[A-Za-z0-9._~-]{43,128}$/.test(input.verifier))return {error:'invalid_grant'};
   return transaction(pool,async client=>{
-    const lookup=await client.query<{connection_id:string}>('SELECT connection_id FROM mcp_oauth_authorization_codes WHERE code_hash=$1',[hashHostedSecret(input.code)]);if(!lookup.rows[0])return {error:'invalid_grant'};
+    const lookup=await client.query<{connection_id:string;user_id:string}>('SELECT c.connection_id,g.user_id FROM mcp_oauth_authorization_codes c JOIN mcp_oauth_connections g ON g.id=c.connection_id WHERE c.code_hash=$1',[hashHostedSecret(input.code)]);if(!lookup.rows[0])return {error:'invalid_grant'};
+    if(!await lockActiveUser(client,lookup.rows[0].user_id))return {error:'invalid_grant'};
     const connection=await lockConnection(client,lookup.rows[0].connection_id,'UPDATE');
     const result=await client.query<{id:string;client_id:string;redirect_uri:string;resource:string;code_challenge:string;consumed_at:Date|null;valid:boolean}>('SELECT *,expires_at>clock_timestamp() AS valid FROM mcp_oauth_authorization_codes WHERE code_hash=$1 FOR UPDATE',[hashHostedSecret(input.code)]);const code=result.rows[0];
-    if(!connection?.valid||!code||code.client_id!==input.clientId||code.redirect_uri!==input.redirectUri||code.resource!==input.resource||connection.resource!==input.resource||code.code_challenge!==crypto.createHash('sha256').update(input.verifier).digest('base64url'))return {error:'invalid_grant'};
+    if(!connection?.valid||connection.user_id!==lookup.rows[0].user_id||!code||code.client_id!==input.clientId||code.redirect_uri!==input.redirectUri||code.resource!==input.resource||connection.resource!==input.resource||code.code_challenge!==crypto.createHash('sha256').update(input.verifier).digest('base64url'))return {error:'invalid_grant'};
     if(code.consumed_at){await revokeConnection(client,connection.id,'authorization_code_reuse');return {error:'invalid_grant'};}
     if(!code.valid)return {error:'invalid_grant'};
     try{await lockActiveProject(client,connection.project_id,connection.user_id);}catch(e){if(e instanceof HttpError||e instanceof HostedOAuthError)return {error:'invalid_grant'};throw e;}
@@ -177,10 +237,11 @@ export async function exchangeHostedCode(pool:pg.Pool,input:{code:string;clientI
 export async function refreshHostedTokens(pool:pg.Pool,input:{refreshToken:string;clientId:string;resource:string;scopes?:string[]}):Promise<HostedTokenResult>{
   if(!/^flw_mcp_refresh_[a-f0-9]{64}$/.test(input.refreshToken))return {error:'invalid_grant'};
   return transaction(pool,async client=>{
-    const lookup=await client.query<{connection_id:string}>('SELECT connection_id FROM mcp_oauth_refresh_tokens WHERE token_hash=$1',[hashHostedSecret(input.refreshToken)]);if(!lookup.rows[0])return {error:'invalid_grant'};
+    const lookup=await client.query<{connection_id:string;user_id:string}>('SELECT r.connection_id,g.user_id FROM mcp_oauth_refresh_tokens r JOIN mcp_oauth_connections g ON g.id=r.connection_id WHERE r.token_hash=$1',[hashHostedSecret(input.refreshToken)]);if(!lookup.rows[0])return {error:'invalid_grant'};
+    if(!await lockActiveUser(client,lookup.rows[0].user_id))return {error:'invalid_grant'};
     const connection=await lockConnection(client,lookup.rows[0].connection_id,'UPDATE');
     const result=await client.query<{id:string;consumed_at:Date|null;revoked_at:Date|null;valid:boolean}>('SELECT *,expires_at>clock_timestamp() AS valid FROM mcp_oauth_refresh_tokens WHERE token_hash=$1 FOR UPDATE',[hashHostedSecret(input.refreshToken)]);const token=result.rows[0];
-    if(!connection?.valid||!token||connection.client_id!==input.clientId||connection.resource!==input.resource)return {error:'invalid_grant'};
+    if(!connection?.valid||connection.user_id!==lookup.rows[0].user_id||!token||connection.client_id!==input.clientId||connection.resource!==input.resource)return {error:'invalid_grant'};
     if(token.consumed_at){await revokeConnection(client,connection.id,'refresh_token_reuse');return {error:'invalid_grant'};}
     if(!token.valid||token.revoked_at)return {error:'invalid_grant'};
     if(input.scopes && (input.scopes.length!==connection.scopes.length||input.scopes.some(s=>!connection.scopes.includes(s))))throw new HostedOAuthError('invalid_scope');
@@ -191,14 +252,16 @@ export async function refreshHostedTokens(pool:pg.Pool,input:{refreshToken:strin
 export async function verifyHostedAccessToken(pool:Database,rawToken:string,resource:string):Promise<HostedOAuthPrincipal|null>{
   if(!/^flw_mcp_access_[a-f0-9]{64}$/.test(rawToken))return null;
   const result=await pool.query<{id:string;connection_id:string;user_id:string;project_id:string;scopes:TokenScope[];resource:string;email:string;display_name:string;avatar_url:string|null}>(`SELECT a.id,a.connection_id,g.user_id,g.project_id,a.scopes,a.resource,u.email,u.display_name,u.avatar_url
-    FROM mcp_oauth_access_tokens a JOIN mcp_oauth_connections g ON g.id=a.connection_id JOIN users u ON u.id=g.user_id
+    FROM mcp_oauth_access_tokens a JOIN mcp_oauth_connections g ON g.id=a.connection_id JOIN users u ON u.id=g.user_id AND (to_jsonb(u)->>'suspended_at') IS NULL
     WHERE a.token_hash=$1 AND a.resource=$2 AND g.resource=$2 AND a.revoked_at IS NULL AND a.expires_at>clock_timestamp() AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`,[hashHostedSecret(rawToken),resource]);
   const r=result.rows[0];if(!r)return null;return {actor:{id:r.user_id,email:r.email,displayName:r.display_name,avatarUrl:r.avatar_url},connectionId:r.connection_id,accessTokenId:r.id,projectId:r.project_id,scopes:r.scopes,resource:r.resource};
 }
-export async function lockHostedOAuthCredential(client:pg.ClientBase,input:{connectionId:string;accessTokenId:string;userId:string;projectId:string;requiredScope:TokenScope;resource:string}):Promise<void>{
+export async function lockHostedOAuthCredential(client:pg.ClientBase,input:{connectionId:string;accessTokenId:string;userId:string;projectId:string;requiredScope:TokenScope;resource:string;hideProjectMismatch?:boolean}):Promise<void>{
+  if(!await lockActiveUser(client,input.userId))throw HttpError.unauthorized('Invalid, expired or revoked MCP credential.');
   const connection=await lockConnection(client,input.connectionId,'SHARE');
   if(!connection?.valid||connection.user_id!==input.userId)throw HttpError.unauthorized('Invalid, expired or revoked MCP credential.');
-  if(connection.project_id!==input.projectId||connection.resource!==input.resource)throw HttpError.forbidden('MCP connection is restricted to another project or resource.');
+  if(connection.project_id!==input.projectId)throw input.hideProjectMismatch?HttpError.notFound('Card not found.','NOT_FOUND'):HttpError.forbidden('MCP connection is restricted to another project or resource.');
+  if(connection.resource!==input.resource)throw HttpError.forbidden('MCP connection is restricted to another project or resource.');
   const result=await client.query<{scopes:TokenScope[];resource:string;valid:boolean}>(`SELECT scopes,resource,revoked_at IS NULL AND expires_at>clock_timestamp() AS valid FROM mcp_oauth_access_tokens WHERE id=$1 AND connection_id=$2 FOR SHARE`,[input.accessTokenId,input.connectionId]);
   const row=result.rows[0];if(!row?.valid||row.resource!==input.resource)throw HttpError.unauthorized('Invalid, expired or revoked MCP credential.');
   if(!row.scopes.includes(input.requiredScope)||!connection.scopes.includes(input.requiredScope))throw HttpError.forbidden('MCP credential lacks the required scope.');

@@ -92,7 +92,10 @@ test('generated cookie resource mutation isolation with genuine authorized contr
     assert.deepEqual(token.scope.split(' ').sort(),oauth.scopes.split(' ').sort());
     assert.equal(Object.hasOwn(token,'data'),false);result.controls.push({operation:'POST /api/v1/mcp/oauth/token',actor:'public_matching_pkce_client_without_cookie',expected:200,actual:200,passed:true});
     const tools=await f.app.request(oauth.origin+oauth.root,{method:'POST',headers:{Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream','Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
-    assert.equal(tools.status,200);assert.equal((await tools.json()as any).result.tools.length,5);
+    assert.equal(tools.status,200);
+    const toolList=(await tools.json()as any).result.tools;
+    assert.equal(toolList.length,10);
+    assert.deepEqual(toolList.map((tool:{name:string})=>tool.name).sort(),['flowboard_assign_card','flowboard_comment_on_card','flowboard_create_card','flowboard_get_board_columns','flowboard_get_card','flowboard_list_boards','flowboard_list_my_cards','flowboard_list_projects','flowboard_move_card','flowboard_search_cards']);
 
     const revoke=(clientId:string)=>f.app.request(oauth.origin+oauth.root+'/oauth/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:oauth.accessToken,client_id:clientId})});
     await checked('POST /api/v1/mcp/oauth/revoke','wrong_client_nondisclosing',200,()=>revoke(client.client_id));

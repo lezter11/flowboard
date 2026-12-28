@@ -6,7 +6,7 @@ const callback = z.literal('https://claude.ai/api/mcp/auth_callback');
 const text = (max: number) => z.string().min(1).max(max).regex(/^[^\u0000-\u001f\u007f]+$/);
 const url = z.string().url();
 const scope = text(256);
-const scopes = z.array(z.enum(['projects:read','boards:read','cards:read','cards:create']));
+const scopes = z.array(z.enum(['projects:read','boards:read','cards:read','cards:create','cards:change']));
 const rpcId = z.union([z.string(), z.number()]);
 const bindings: Record<string, SchemaBinding> = {};
 function bind(name: string, schema: z.ZodType, source: string, notes?: string) {
@@ -30,7 +30,7 @@ bind('HostedOAuthTokenResponse', z.object({access_token:z.string().regex(/^flw_m
 bind('HostedOAuthError', z.object({error:z.string().min(1)}).strict(), oauth, 'Unwrapped OAuth error, including consent/session errors raised as HostedOAuthError. Global failures can retain the separately documented API/Worker error shapes.');
 bind('HostedMcpAuthorizationQuery', z.object({projectCursor:text(4096).optional()}), oauth);
 bind('HostedMcpResourceMetadata', z.object({resource:url,resource_name:z.literal('Flowboard'),authorization_servers:z.tuple([url]),bearer_methods_supported:z.tuple([z.literal('header')]),scopes_supported:scopes}).strict(), app, 'Issuer and resource come only from validated APP_ORIGIN, never request Host or forwarded headers.');
-bind('HostedOAuthServerMetadata', z.object({issuer:url,authorization_endpoint:url,token_endpoint:url,registration_endpoint:url,revocation_endpoint:url,response_types_supported:z.tuple([z.literal('code')]),grant_types_supported:z.tuple([z.literal('authorization_code'),z.literal('refresh_token')]),token_endpoint_auth_methods_supported:z.tuple([z.literal('none')]),code_challenge_methods_supported:z.tuple([z.literal('S256')]),authorization_response_iss_parameter_supported:z.literal(true),client_id_metadata_document_supported:z.literal(true),scopes_supported:z.array(z.enum(['projects:read','boards:read','cards:read','cards:create','offline_access']))}).strict(), app);
+bind('HostedOAuthServerMetadata', z.object({issuer:url,authorization_endpoint:url,token_endpoint:url,registration_endpoint:url,revocation_endpoint:url,response_types_supported:z.tuple([z.literal('code')]),grant_types_supported:z.tuple([z.literal('authorization_code'),z.literal('refresh_token')]),token_endpoint_auth_methods_supported:z.tuple([z.literal('none')]),code_challenge_methods_supported:z.tuple([z.literal('S256')]),authorization_response_iss_parameter_supported:z.literal(true),client_id_metadata_document_supported:z.literal(true),scopes_supported:z.array(z.enum(['projects:read','boards:read','cards:read','cards:create','cards:change','offline_access']))}).strict(), app);
 bind('HostedMcpMessageInput', z.object({jsonrpc:z.literal('2.0'),id:rpcId.optional(),method:z.string(),params:z.unknown().optional()}).passthrough(), mcp,
   'One JSON-RPC request or notification; no batches, max128KiB and depth32. Method-specific params are intentionally unknown here and validated by the installed MCP SDK and tool contracts; this is not an unrestricted fallback for a missing schema. SDK accepts supported protocol versions including2025-11-25.');
 const rpcError = z.object({jsonrpc:z.literal('2.0'),id:rpcId.nullable(),error:z.object({code:z.number().int(),message:z.string(),data:z.unknown().optional()}).passthrough()}).passthrough();

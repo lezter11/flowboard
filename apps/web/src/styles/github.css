@@ -26,3 +26,7 @@
 .github-facts small { color: var(--muted); font-size: 12px; }
 @media (max-width: 480px) { .github-facts > div { grid-template-columns: 1fr; gap: 2px; } }
 @media (pointer: coarse) { .github-panel :is(.btn, .control, summary) { min-height: 44px; } }
+
+.card-pull-chip { display: inline-flex; align-items: center; gap: 4px; grid-column: 1; margin: 3px 0; justify-self: start; vertical-align: middle; }
+.card-pull-chip .icon { width: 13px; height: 13px; }
+.card-pull-error .btn { min-height: 44px; }

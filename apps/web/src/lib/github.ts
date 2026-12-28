@@ -36,6 +36,6 @@ export async function withNewSecret<T extends { connection: GithubConnection }>(
   await client.cancelQueries({ queryKey });
   const data = await load();
   await client.cancelQueries({ queryKey });
-  client.setQueryData<GithubIntegration>(queryKey, { available: true, connection: data.connection });
+  client.setQueryData<GithubIntegration>(queryKey, (previous) => ({ ...previous, available: true, connection: data.connection }));
   return data;
 }

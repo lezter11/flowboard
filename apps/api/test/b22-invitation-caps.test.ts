@@ -155,7 +155,7 @@ test('B-22 resend spends the inviter buckets: a burst of resends is refused with
   const created = await invite(app, cookie, projectId, `burst.${crypto.randomUUID()}@flowboard.example`);
   const invitationId = ((await created.json()) as any).data.id as string;
   const codes: number[] = [];
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 105; i++) {
     const res = await app.request(`${ORIGIN}/api/v1/projects/${projectId}/invitations/${invitationId}/resend`, {
       method: 'POST',
       headers: headers(cookie, { 'idempotency-key': `b22-r-${crypto.randomUUID()}` }),
@@ -289,3 +289,77 @@ test('B-22 races: accept and resend of the same invitation never deadlock (F-04)
   const statuses = (await Promise.all(jobs)).map((r) => r.status);
   assert.equal(statuses.filter((s) => s >= 500).length, 0, `no deadlock: ${statuses.join(',')}`);
 });
+
+
+test('the 600th seat is reserved, the 601st refused, and the directory includes the owner', async () => {
+  const app = appWith({});
+  const {cookie, projectId} = await ownerWithProject(app, 'shared-office');
+  await pool.query(`WITH added AS (
+    INSERT INTO users(id, email, display_name, created_at, updated_at)
+    SELECT $1::text||'_seat_'||i, $1::text||'.seat.'||i||'@flowboard.example', 'Seat '||i, now(), now()
+    FROM generate_series(1,599) i RETURNING id
+  ) INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+    SELECT 'pm_'||a.id,p.id,p.workspace_id,a.id,'member','active',now(),now()
+    FROM added a CROSS JOIN projects p WHERE p.id=$1`, [projectId]);
+  const directory = await app.request(`${ORIGIN}/api/v1/projects/${projectId}/members?limit=100`, {headers:{cookie}});
+  assert.equal(directory.status, 200);
+  assert.equal((await directory.json() as any).data.length, 600);
+  assert.equal((await invite(app, cookie, projectId, 'seat600@flowboard.example')).status, 201);
+  const denied = await invite(app, cookie, projectId, 'seat601@flowboard.example');
+  assert.equal(denied.status, 409);
+  assert.equal((await denied.json() as any).error.details.limit, 600);
+});
+
+import { waitForBlockedQuery } from './support/lock-wait.ts';
+import { lockProjectQuota } from '../src/adapters/quotas.ts';
+
+for (const action of ['accept', 'leave']) {
+  for (const accountFirst of [true, false]) {
+    test(`${action} and account suspension, ${accountFirst ? 'account' : 'request'} locks first`, async () => {
+      const app = appWith({});
+      const { cookie, projectId } = await ownerWithProject(app, 'lock-' + action);
+      const email = `lock.${crypto.randomUUID()}@flowboard.example`;
+      const created = await invite(app, cookie, projectId, email);
+      assert.equal(created.status, 201);
+      const { data } = await created.json() as any;
+      const user = await createDevUserAndSession(email, 'Race Member', pool);
+      const session = `flowboard_session=${user.session.id}`;
+      if (action === 'leave') assert.equal((await acceptWith(app, session, data.token)).status, 200);
+      const account = await pool.connect();
+      try {
+        await account.query('BEGIN');
+        if (accountFirst) {
+          await account.query('UPDATE users SET suspended_at=now() WHERE id=$1', [user.user.id]);
+        } else {
+          await lockProjectQuota(account, projectId);
+        }
+        const request = action === 'accept' ? acceptWith(app, session, data.token) :
+          app.request(`${ORIGIN}/api/v1/projects/${projectId}/leave`, {
+            method: 'POST', headers: headers(session, { 'idempotency-key': crypto.randomUUID() }),
+          });
+        if (accountFirst) {
+          await waitForBlockedQuery(account, '%FROM users%FOR SHARE%');
+          await account.query("SET LOCAL lock_timeout='1s'");
+          await lockProjectQuota(account, projectId);
+          await account.query('SELECT id FROM project_invitations WHERE id=$1 FOR UPDATE NOWAIT', [data.id]);
+          await account.query('SELECT id FROM project_memberships WHERE project_id=$1 AND user_id=$2 FOR UPDATE NOWAIT', [projectId,user.user.id]);
+          await account.query('COMMIT');
+          assert.equal((await request).status, 401);
+        } else {
+          await waitForBlockedQuery(account, '%pg_advisory_xact_lock%');
+          // A user-first request must already hold SHARE while waiting for quota.
+          await account.query('SAVEPOINT probe');
+          await assert.rejects(account.query('SELECT id FROM users WHERE id=$1 FOR UPDATE NOWAIT', [user.user.id]), { code: '55P03' });
+          await account.query('ROLLBACK TO probe');
+          await account.query('COMMIT');
+          assert.equal((await request).status, 200);
+        }
+        const membership = await pool.query("SELECT 1 FROM project_memberships WHERE project_id=$1 AND user_id=$2 AND status='active'", [projectId,user.user.id]);
+        assert.equal(membership.rowCount, Number((action === 'leave') === accountFirst));
+      } finally {
+        await account.query('ROLLBACK');
+        account.release();
+      }
+    });
+  }
+}

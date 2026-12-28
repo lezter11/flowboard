@@ -91,6 +91,19 @@ test('expired registration cleanup retains live connections and active authoriza
   const result=await cleanupExpiredHostedOAuth(pool);assert.equal(result.clientsDeleted,1);assert.equal((await pool.query('SELECT client_id FROM mcp_oauth_clients WHERE client_id=$1',[clientId])).rowCount,1);
   await pool.query('TRUNCATE mcp_oauth_authorization_requests,mcp_oauth_connections CASCADE');await pending();assert.equal((await cleanupExpiredHostedOAuth(pool)).clientsDeleted,0);
 });
+test('expired registration cleanup matches registration rule by retaining revoked connections within retention and codes',async()=>{
+  const revoked=await family();
+  await pool.query("UPDATE mcp_oauth_connections SET revoked_at=clock_timestamp()-INTERVAL '1 day' WHERE id=$1",[revoked.principal.connectionId]);
+  await pool.query("UPDATE mcp_oauth_clients SET expires_at=clock_timestamp()-INTERVAL '1 day' WHERE client_id=$1",[clientId]);
+  assert.equal((await cleanupExpiredHostedOAuth(pool)).clientsDeleted,0);
+  assert.equal((await pool.query('SELECT client_id FROM mcp_oauth_clients WHERE client_id=$1',[clientId])).rowCount,1);
+  // Once the terminal connection ages past retention and cascades its code, the client can be removed.
+  await oldConnection(revoked.principal.connectionId);
+  const purged=await cleanupExpiredHostedOAuth(pool);
+  assert.equal(purged.connectionsDeleted,1);
+  assert.equal(purged.clientsDeleted,1);
+  assert.equal((await pool.query('SELECT client_id FROM mcp_oauth_clients WHERE client_id=$1',[clientId])).rowCount,0);
+});
 test('actual Worker schedule performs OAuth cleanup without a browser request',async()=>{
   const old=await family();await oldConnection(old.principal.connectionId);await expireRequest(old.requestId);await worker.scheduled({},scheduledBindings());assert.equal((await pool.query('SELECT id FROM mcp_oauth_connections')).rowCount,0);assert.equal((await pool.query('SELECT id FROM mcp_oauth_authorization_requests')).rowCount,0);
 });

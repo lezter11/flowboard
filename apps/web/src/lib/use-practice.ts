@@ -51,7 +51,7 @@ export function usePractice(actor: string) {
     const { step, projectId, boardId, readOnly } = run;
     const inProject = !projectId || readOnly || params.get('project') === projectId;
     if ((step === 'inbox' && path === '/inbox') ||
-        (step === 'tasks' && path === '/my-tasks' && inProject) ||
+        (step === 'tasks' && path === '/my-tasks') ||
         (step === 'activity' && path === '/activity' && inProject) ||
         (step === 'calendar' && path === '/board' && params.get('view') === 'calendar' && (readOnly || params.get('id') === boardId))) {
       save(advance(run));

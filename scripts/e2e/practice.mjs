@@ -75,7 +75,7 @@ export async function practiceFlow({ browser, api, expect, output }) {
       await skip();
       await at('connections');
       // This server has no connector address configured, so the copy button stays off: connecting is optional.
-      await open('Connections');
+      await open('Integrations');
       await expect(page.getByRole('button', { name: 'Copy Flowboard URL' })).toBeDisabled();
       await skip();
       await at('import');
@@ -90,7 +90,7 @@ export async function practiceFlow({ browser, api, expect, output }) {
       await at('inbox');
       await open('Inbox');
       await at('tasks');
-      await open('My tasks');
+      await open('My work');
       await at('activity');
       await open('Activity');
       await at('search');

@@ -1,5 +1,7 @@
+import { lockMachineWrite } from './machine-write.ts';
 import { Hono } from 'hono';
 import {
+  MACHINE_COMMENT_MAX_LENGTH,
   idempotencyKeySchema,
   postCommentInputSchema,
   editCommentInputSchema,
@@ -17,9 +19,21 @@ import {
   editComment,
   deleteComment,
 } from '../../adapters/comments.ts';
-import { HttpError } from '../errors.ts';
+import { HttpError, validationError } from '../errors.ts';
 import { authMiddleware } from '../middleware/auth.ts';
 import { acquireWriteGrantLock, acquireWritableProjectContextLock } from '../../adapters/rbac.ts';
+
+/** Keep card-scoped 404 responses identical across missing, cross-project and ungranted boards. */
+async function withCardNotFound<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) {
+      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    }
+    throw error;
+  }
+}
 
 export const commentsRoutes = new Hono();
 
@@ -41,7 +55,8 @@ commentsRoutes.get('/cards/:cardId/comments', authMiddleware, async (c) => {
       'SELECT board_id FROM cards WHERE id = $1', [cardId],
     );
     if (!cardContext.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    await lockBoardAccess(client, cardContext.rows[0].board_id, actor.id);
+    const boardId = cardContext.rows[0].board_id;
+    await withCardNotFound(() => lockBoardAccess(client, boardId, actor.id));
     const query = parseOrThrow(commentsQuerySchema, queryParams);
     const result = await listCardComments(client, cardId, actor.id, query);
     await client.query('COMMIT');
@@ -73,6 +88,17 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
 
   const rawBody = await c.req.json();
   const body = parseOrThrow(postCommentInputSchema, rawBody);
+  if (c.get('authType') === 'token') {
+    if (body.mentions?.length) {
+      throw HttpError.forbidden('Use a plain-text comment.');
+    }
+    if (body.body.length > MACHINE_COMMENT_MAX_LENGTH) {
+      throw validationError(
+        `Comments created with an API token or app connection cannot exceed ${MACHINE_COMMENT_MAX_LENGTH} characters.`,
+        { issues: [{ path: 'body', message: `Comment body cannot exceed ${MACHINE_COMMENT_MAX_LENGTH} characters` }] },
+      );
+    }
+  }
 
   const pool = getPool();
   const client = await pool.connect();
@@ -94,30 +120,32 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
 
     const projectId = cardRes.rows[0].project_id;
     const boardId = cardRes.rows[0].board_id;
+    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:change', { hideProjectMismatch: true });
     const methodPath = `/api/v1/cards/${cardId}/comments`;
-    await acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId);
-    await acquireWritableProjectContextLock(client, projectId, boardId);
+    await withCardNotFound(() => acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId));
+    await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
     const cardRow = await client.query<{ state: string }>(
       `SELECT state FROM cards WHERE id = $1 FOR SHARE`,
       [cardId],
     );
-    if (cardRow.rows[0]?.state === 'trashed') {
+    // Tokens and app connections cannot read a trashed card, so they are told the same here.
+    if (cardRow.rows[0]?.state === 'trashed' && c.get('authType') !== 'token') {
       throw HttpError.badRequest('CARD_IS_TRASHED', 'Cannot comment on a trashed card.');
     }
     if (cardRow.rows[0]?.state !== 'active') {
       throw HttpError.notFound('Card not found.', 'NOT_FOUND');
     }
 
-    const replay = await checkOrReplayProjectWriteReceipt(
+    const replay = await withCardNotFound(() => checkOrReplayProjectWriteReceipt(
       client,
       actor.id,
       projectId,
       'member',
-      idempotencyKey,
+      receiptKey,
       methodPath,
       body,
       boardId,
-    );
+    ));
 
     if (replay) {
       await client.query('ROLLBACK');
@@ -127,15 +155,15 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
       );
     }
 
-    const comment = await postComment(client, cardId, body, actor.id);
+    const comment = await postComment(client, cardId, body, actor.id, source);
 
-    const responsePayload = { data: comment };
+    const responsePayload = { data: c.get('authType') === 'token' ? { id: comment.id, version: comment.version } : comment };
     const saved = await saveReceipt(
       client,
       actor.id,
       'project',
       projectId,
-      idempotencyKey,
+      receiptKey,
       methodPath,
       body,
       201,

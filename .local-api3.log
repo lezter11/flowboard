@@ -1,0 +1,40 @@
+✔ omission grants reads only, creation needs explicit approval and a matching request (1.715ms)
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+{"level":"error","event":"request_failed","requestId":"2f10b885-8f70-4633-b90b-410cc0021b57","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"29e78608-d80a-4ef1-9507-e379bf19705a","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"2636df2f-ccd2-4742-a22b-e6ceee8ad7a0","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_window_refused","bucket":"auth"}
+{"level":"error","event":"request_failed","requestId":"36985c39-ecce-4ba0-b9f8-23699bf862af","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"rate_limit_store_error","bucket":"auth","errorClass":"Error"}
+{"level":"error","event":"request_failed","requestId":"742f70db-328e-4bee-bd53-549d9b6882fe","status":503,"method":"GET","route":"/api/v1/auth/google","errorClass":"answered","at":[]}
+{"level":"error","event":"request_failed","requestId":"42329038-8af5-4d32-95b2-dcf1c8d0ec80","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"f973698b-7440-47b6-a446-c1e76ca18a85","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+✔ soft limit: a refused general write returns 429 TOO_MANY_REQUESTS with Retry-After 60 (27.232833ms)
+✔ soft limit: a throwing binding fails open and logs the error class only (4.124ms)
+✔ limits: health probes are never counted by either limiter (1.319666ms)
+✔ limits: the key is the Cloudflare client IP and ignores spoofable forwarding headers (2.803541ms)
+✔ limits: reads outside Google sign-in are not counted (0.981875ms)
+✔ buckets: each sensitive route family maps to its bucket and nothing else (0.155458ms)
+✔ window: a count over the limit returns 429 with Retry-After from the counter (1.039291ms)
+✔ window: a count within the limit reaches the route (0.538916ms)
+✔ window: the invitation route counts in the invite bucket with its 60-second window (0.688708ms)
+✔ window: when the counter throws, the request fails closed with 503 and the route is not reached (0.999292ms)
+✔ window: no database pool on a Worker fails closed; on Node a request without a client address is not counted (4.860042ms)
+✔ window: on the Worker a missing client address uses the shared fallback key and logs it without a value (0.870416ms)
+✔ soft binding: on the Worker an absent binding is logged loudly and the request still passes (0.444458ms)
+✔ soft binding: the default resolver reads the Cloudflare binding from the Worker environment (0.447667ms)
+✔ binding status: booleans for the Cloudflare binding the runtime can see (0.668958ms)
+✔ admin status route reports the binding and needs the admin secret (1.346167ms)
+✔ config: wrangler declares only the two soft bindings, with the documented limits, in production and UAT (0.381ms)
+✔ one office and shared Claude servers have room for 500 people while actor limits stay lower (0.055417ms)
+✔ 600 seats and 600 pending invitations retain independent overrides (0.178458ms)
+✔ a shared office can upload and import per person, even after a colleague hits their limit (6.748542ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 427.136792

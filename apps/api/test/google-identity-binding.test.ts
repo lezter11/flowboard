@@ -133,6 +133,10 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
       { version: '0035', name: '0035_job_runs.sql' },
       { version: '0036', name: '0036_sample_projects.sql' },
       { version: '0037', name: '0037_pinned_boards.sql' },
+      { version: '0038', name: '0038_account_suspension.sql' },
+      { version: '0039', name: '0039_card_search.sql' },
+      { version: '0040', name: '0040_mcp_card_changes.sql' },
+      { version: '0041', name: '0041_my_work_and_card_key_indexes.sql' },
     ]);
     assert.deepEqual((await runMigrations(pool)).applied, []);
     const row = (await pool.query('SELECT google_issuer, google_subject, google_email_conflict FROM users WHERE id = $1', [legacy.user.id])).rows[0];
@@ -259,7 +263,7 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
       assert.equal(view.status, 200);
       const { data } = await view.json() as { data: { csrfToken: string } };
       return () => request(`/authorization-requests/${id}/decision`, { method: 'POST', headers,
-        body: JSON.stringify({ decision: 'allow', projectId: 'prj', csrfToken: data.csrfToken }) });
+        body: JSON.stringify({ decision: 'allow', allowCreate: true, projectId: 'prj', csrfToken: data.csrfToken }) });
     }
     async function approve(token: string) {
       const reply = await (await prepareConsent(token))();

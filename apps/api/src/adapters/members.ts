@@ -16,6 +16,24 @@ function isPool(target: pg.Pool | pg.ClientBase): target is pg.Pool {
   return typeof (target as pg.Pool).connect === 'function' && typeof (target as pg.Pool).totalCount === 'number';
 }
 
+/**
+ * Lock the target user row before acquiring any project_memberships lock,
+ * matching scripts/lib/account-removal.mjs (users before memberships).
+ * Returns the trimmed email only when the account has no Google email conflict.
+ */
+export async function lockMemberUser(
+  client: pg.ClientBase,
+  userId: string,
+): Promise<string | null> {
+  const user = await client.query<{ email: string; google_email_conflict: boolean }>(
+    'SELECT BTRIM(email) AS email, google_email_conflict FROM users WHERE id = $1 FOR SHARE',
+    [userId],
+  );
+  const row = user.rows[0];
+  if (!row || row.google_email_conflict || !row.email) return null;
+  return row.email;
+}
+
 export async function updateProjectMember(
   clientOrPool: pg.Pool | pg.ClientBase,
   actor: SessionActor,
@@ -25,6 +43,7 @@ export async function updateProjectMember(
   newStatus: ProjectMemberStatus,
   expectedVersion: number,
   limits: Limits = { ...DEFAULT_LIMITS },
+  lockedTargetEmail?: string | null,
 ): Promise<ProjectMember> {
   const pool = clientOrPool ?? getPool();
   let poolClient: pg.PoolClient | undefined;
@@ -44,6 +63,11 @@ export async function updateProjectMember(
 
     // Quota locks precede all authorization, membership and receipt row locks.
     await lockProjectQuota(client, projectId);
+
+    // Lock users before memberships to match account removal order and prevent deadlocks.
+    const targetEmail = lockedTargetEmail !== undefined
+      ? lockedTargetEmail
+      : await lockMemberUser(client, targetUserId);
 
     // 1. Acquire write grant lock on actor (checks workspace ownership or holds FOR SHARE on actor's membership)
     const grant = await acquireWriteGrantLock(client, projectId, actor.id, 'manager');
@@ -154,7 +178,7 @@ export async function updateProjectMember(
     }
 
     if (newStatus === 'removed') {
-      await revokeMemberInvitations(client, projectId, targetUserId, targetMember.workspace_id, actor.id);
+      await revokeMemberInvitations(client, projectId, targetEmail, targetMember.workspace_id, actor.id);
     }
 
     // Project-scope events: only owner and managers read them in the Activity page. Recorded only
@@ -214,6 +238,7 @@ export async function removeProjectMember(
   actor: SessionActor,
   projectId: string,
   targetUserId: string,
+  lockedTargetEmail?: string | null,
 ): Promise<{ success: boolean; membership: ProjectMember }> {
   const pool = clientOrPool ?? getPool();
   let poolClient: pg.PoolClient | undefined;
@@ -233,6 +258,11 @@ export async function removeProjectMember(
 
     // Quota locks precede all authorization, membership and receipt row locks.
     await lockProjectQuota(client, projectId);
+
+    // Lock users before memberships to match account removal order and prevent deadlocks.
+    const targetEmail = lockedTargetEmail !== undefined
+      ? lockedTargetEmail
+      : await lockMemberUser(client, targetUserId);
 
     // 1. Acquire write grant lock on actor (checks workspace ownership or holds FOR SHARE on actor's membership)
     const grant = await acquireWriteGrantLock(client, projectId, actor.id, 'manager');
@@ -315,7 +345,7 @@ export async function removeProjectMember(
       throw HttpError.notFound('Member not found.', 'NOT_FOUND');
     }
 
-    await revokeMemberInvitations(client, projectId, targetUserId, targetMember.workspace_id, actor.id);
+    await revokeMemberInvitations(client, projectId, targetEmail, targetMember.workspace_id, actor.id);
 
     const updated = updateRes.rows[0]!;
     await recordActivity(client, {
@@ -357,13 +387,8 @@ export async function removeProjectMember(
 
 /** Removal through either endpoint invalidates old invitations in the same transaction. */
 async function revokeMemberInvitations(
-  client: pg.ClientBase, projectId: string, targetUserId: string, workspaceId: string, actorId: string,
+  client: pg.ClientBase, projectId: string, email: string | null, workspaceId: string, actorId: string,
 ): Promise<void> {
-  const user = await client.query<{ email: string }>(
-    'SELECT BTRIM(email) AS email FROM users WHERE id = $1 AND NOT google_email_conflict FOR SHARE',
-    [targetUserId],
-  );
-  const email = user.rows[0]?.email;
   if (!email) return;
   const revoked = await client.query<{ id: string; role: ProjectRole }>(
     `UPDATE project_invitations SET status = 'revoked', updated_at = NOW()

@@ -25,9 +25,13 @@ test('Move stays on the card while the board updates, but does nothing', () => {
   assert.match(card, /if \(!moveLocked\) onMove/);
 });
 
-test('What’s new does not claim that Claude can set an assignee', () => {
+test('What’s new matches Claude card creation and single-person assign_card support', () => {
   const notes = read('components/settings/release-notes-panel.tsx');
   const schema = readFileSync(new URL('../../../packages/mcp/src/schemas.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(schema, /assignee/i);
-  assert.match(notes, /Claude cannot assign people yet/);
+  const createShape = /export const createCardShape = \{[\s\S]*?\n\};/.exec(schema)?.[0] ?? '';
+  assert.ok(createShape.length > 0);
+  assert.doesNotMatch(createShape, /assign/i);
+  assert.match(schema, /assign_card:\s*z\.object\(\{\s*\.\.\.writeShape,\s*expectedVersion,\s*userId:\s*idSchema,\s*assigned:\s*z\.boolean\(\)\s*\}\)\.strict\(\)/);
+  assert.match(notes, /When you allow moving, commenting and assigning, Claude can also move cards, add plain-text comments \(up to 2,000 characters\), and assign or unassign one person on cards you can edit\./);
+  assert.doesNotMatch(notes, /Claude cannot assign people yet/);
 });

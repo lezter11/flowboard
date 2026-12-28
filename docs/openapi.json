@@ -3,7 +3,7 @@
   "info": {
     "title": "Flowboard API",
     "version": "0.3.0",
-    "description": "Current mounted Node/Worker HTTP operations. Project membership plus board grants protect board-derived data; six PAT bearer capabilities are an explicit subset of session authority. Hosted MCP uses separate OAuth-only authority on its exact transport path, with standard unwrapped OAuth and JSON-RPC wire formats."
+    "description": "Current mounted Node/Worker HTTP operations. Project membership plus board grants protect board-derived data; ten PAT bearer capabilities are an explicit subset of session authority. Hosted MCP uses separate OAuth-only authority on its exact transport path, with standard unwrapped OAuth and JSON-RPC wire formats."
   },
   "servers": [
     {
@@ -3198,11 +3198,14 @@
       },
       "patch": {
         "operationId": "patch_api_v1_cards_cardId",
-        "summary": "Save card fields or change duplicate resolution as Owner or Project Manager",
-        "description": "Save card fields or change duplicate resolution as Owner or Project Manager",
+        "summary": "Bearer callers may only set one assignment with userId, assigned and expectedVersion. Sessions may edit fields or resolve duplicates with the required role.",
+        "description": "Bearer callers (cards:change) must send MachineAssignmentInput (userId, assigned, expectedVersion) and receive { data: { id, version } } or MinimalReplayResponse on replay. Session callers send UpdateCardInput and receive CardPatchResponse or MinimalReplayResponse on replay.",
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "personalAccessToken": []
           }
         ],
         "parameters": [
@@ -3227,7 +3230,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Save card fields or change duplicate resolution as Owner or Project Manager",
+            "description": "Bearer callers may only set one assignment with userId, assigned and expectedVersion. Sessions may edit fields or resolve duplicates with the required role.",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -3296,7 +3299,8 @@
         "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
         "x-runtime-source": "apps/api/src/http/routes/cards.ts",
         "x-lifecycle": "active",
-        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations.",
+        "x-required-token-scope": "cards:change",
+        "x-token-project-binding": "A project-limited PAT cannot read/write another project; current project/board grants remain mandatory.",
         "x-replay-schema": "MinimalReplayResponse",
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
@@ -3499,10 +3503,13 @@
       "post": {
         "operationId": "post_api_v1_cards_cardId_comments",
         "summary": "Post comment with validated UTF-16 mention spans",
-        "description": "Post comment with validated UTF-16 mention spans",
+        "description": "Session callers may post up to 10,000 characters with optional validated UTF-16 mention spans. Bearer callers (cards:change) are limited to plain-text comments of at most 2,000 characters with no mentions.",
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "personalAccessToken": []
           }
         ],
         "parameters": [
@@ -3596,7 +3603,8 @@
         "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
         "x-runtime-source": "apps/api/src/http/routes/comments.ts",
         "x-lifecycle": "active",
-        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations.",
+        "x-required-token-scope": "cards:change",
+        "x-token-project-binding": "A project-limited PAT cannot read/write another project; current project/board grants remain mandatory.",
         "x-replay-schema": "MinimalReplayResponse",
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
@@ -3899,6 +3907,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "personalAccessToken": []
           }
         ],
         "parameters": [
@@ -3992,7 +4003,8 @@
         "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
         "x-runtime-source": "apps/api/src/http/routes/cards.ts",
         "x-lifecycle": "active",
-        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations.",
+        "x-required-token-scope": "cards:change",
+        "x-token-project-binding": "A project-limited PAT cannot read/write another project; current project/board grants remain mandatory.",
         "x-replay-schema": "MinimalReplayResponse",
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
@@ -7729,18 +7741,21 @@
     "/api/v1/me/tasks": {
       "get": {
         "operationId": "get_api_v1_me_tasks",
-        "summary": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
-        "description": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
+        "summary": "Read own assignments by project or use scope=work and timezone for open cards across readable boards",
+        "description": "Read own assignments by project or use scope=work and timezone for open cards across readable boards",
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "personalAccessToken": []
           }
         ],
         "parameters": [
           {
             "name": "projectId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1
@@ -7804,11 +7819,30 @@
               "minimum": 1,
               "maximum": 100
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "work"
+            }
+          },
+          {
+            "name": "timezone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
+            "description": "Read own assignments by project or use scope=work and timezone for open cards across readable boards",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -7860,7 +7894,8 @@
         "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
         "x-runtime-source": "apps/api/src/http/routes/cards.ts",
         "x-lifecycle": "active",
-        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+        "x-required-token-scope": "cards:read",
+        "x-token-project-binding": "A project-limited PAT cannot read/write another project; current project/board grants remain mandatory."
       }
     },
     "/api/v1/notifications": {
@@ -12355,8 +12390,8 @@
     "/api/v1/workspaces/{workspaceId}/my-tasks": {
       "get": {
         "operationId": "get_api_v1_workspaces_workspaceId_my_tasks",
-        "summary": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
-        "description": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
+        "summary": "Read own assignments in one required project",
+        "description": "Read own assignments in one required project",
         "security": [
           {
             "sessionCookie": []
@@ -12434,7 +12469,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation",
+            "description": "Read own assignments in one required project",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -14926,6 +14961,30 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "pullRequest": {
+                        "type": "object",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "draft",
+                              "merged",
+                              "closed"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      },
                       "id": {
                         "type": "string",
                         "minLength": 1
@@ -15391,6 +15450,30 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "pullRequest": {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "draft",
+                                  "merged",
+                                  "closed"
+                                ]
+                              },
+                              "count": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "count"
+                            ],
+                            "additionalProperties": false
+                          },
                           "id": {
                             "type": "string",
                             "minLength": 1
@@ -16412,6 +16495,30 @@
             "items": {
               "type": "object",
               "properties": {
+                "pullRequest": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1
@@ -17214,6 +17321,9 @@
               ],
               "additionalProperties": false
             }
+          },
+          "connected": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -17732,6 +17842,30 @@
             "items": {
               "type": "object",
               "properties": {
+                "pullRequest": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1
@@ -17939,6 +18073,30 @@
       "CardSummary": {
         "type": "object",
         "properties": {
+          "pullRequest": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "draft",
+                  "merged",
+                  "closed"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "state",
+              "count"
+            ],
+            "additionalProperties": false
+          },
           "id": {
             "type": "string",
             "minLength": 1
@@ -18357,6 +18515,30 @@
             "items": {
               "type": "object",
               "properties": {
+                "pullRequest": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1
@@ -19439,6 +19621,7 @@
                       "type": "string",
                       "enum": [
                         "cards:create",
+                        "cards:change",
                         "cards:read",
                         "boards:read",
                         "projects:read"
@@ -19737,6 +19920,7 @@
               "type": "string",
               "enum": [
                 "cards:create",
+                "cards:change",
                 "cards:read",
                 "boards:read",
                 "projects:read"
@@ -19752,12 +19936,13 @@
             "default": 30,
             "type": "integer",
             "minimum": 1,
-            "maximum": 365
+            "maximum": 90
           }
         },
         "required": [
           "name",
-          "scopes"
+          "scopes",
+          "projectId"
         ],
         "additionalProperties": false,
         "x-zod-source": "packages/contracts/src/index.ts:createTokenInputSchema",
@@ -21012,6 +21197,9 @@
           "available": {
             "type": "boolean"
           },
+          "exampleCardKey": {
+            "type": "string"
+          },
           "connection": {
             "anyOf": [
               {
@@ -21129,6 +21317,9 @@
             "properties": {
               "available": {
                 "type": "boolean"
+              },
+              "exampleCardKey": {
+                "type": "string"
               },
               "connection": {
                 "anyOf": [
@@ -21654,12 +21845,13 @@
               },
               "scopes": {
                 "minItems": 1,
-                "maxItems": 4,
+                "maxItems": 5,
                 "type": "array",
                 "items": {
                   "type": "string",
                   "enum": [
                     "cards:create",
+                    "cards:change",
                     "cards:read",
                     "boards:read",
                     "projects:read"
@@ -21798,12 +21990,13 @@
           },
           "scopes": {
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 5,
             "type": "array",
             "items": {
               "type": "string",
               "enum": [
                 "cards:create",
+                "cards:change",
                 "cards:read",
                 "boards:read",
                 "projects:read"
@@ -21889,12 +22082,13 @@
                 },
                 "scopes": {
                   "minItems": 1,
-                  "maxItems": 4,
+                  "maxItems": 5,
                   "type": "array",
                   "items": {
                     "type": "string",
                     "enum": [
                       "cards:create",
+                      "cards:change",
                       "cards:read",
                       "boards:read",
                       "projects:read"
@@ -21957,6 +22151,12 @@
               "allow",
               "deny"
             ]
+          },
+          "allowChange": {
+            "type": "boolean"
+          },
+          "allowCreate": {
+            "type": "boolean"
           },
           "projectId": {
             "type": "string",
@@ -22115,7 +22315,8 @@
                 "projects:read",
                 "boards:read",
                 "cards:read",
-                "cards:create"
+                "cards:create",
+                "cards:change"
               ]
             }
           }
@@ -22206,6 +22407,7 @@
         "type": "string",
         "enum": [
           "cards:create",
+          "cards:change",
           "cards:read",
           "boards:read",
           "projects:read"
@@ -22528,6 +22730,7 @@
                 "boards:read",
                 "cards:read",
                 "cards:create",
+                "cards:change",
                 "offline_access"
               ]
             }
@@ -26423,6 +26626,31 @@
         "x-zod-source": "packages/contracts/src/index.ts:logoutResponseSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
+      "MachineAssignmentInput": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
+          },
+          "assigned": {
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "userId",
+          "assigned",
+          "expectedVersion"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "apps/api/src/http/routes/cards.ts",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
       "MarkAllReadResponse": {
         "type": "object",
         "properties": {
@@ -26824,13 +27052,20 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "scope": {
+            "type": "string",
+            "const": "work"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
-        "required": [
-          "projectId"
-        ],
         "additionalProperties": false,
-        "x-zod-source": "packages/contracts/src/index.ts:myTasksQuerySchema",
+        "x-zod-source": "apps/api/src/http/routes/cards.ts:GET me/tasks",
+        "description": "Provide projectId alone for legacy assignments or scope=work and timezone for open assignments with an optional projectId.",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "MyTasksResponse": {
@@ -26841,6 +27076,30 @@
             "items": {
               "type": "object",
               "properties": {
+                "pullRequest": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1
@@ -26997,6 +27256,30 @@
       "MyTaskSummary": {
         "type": "object",
         "properties": {
+          "pullRequest": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "draft",
+                  "merged",
+                  "closed"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "state",
+              "count"
+            ],
+            "additionalProperties": false
+          },
           "id": {
             "type": "string",
             "minLength": 1
@@ -27123,6 +27406,61 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "packages/contracts/src/index.ts:myTaskSummarySchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "MyWorkQuery": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "due": {
+            "type": "string",
+            "enum": [
+              "overdue",
+              "today",
+              "upcoming",
+              "none"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "scope": {
+            "type": "string",
+            "const": "work"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "scope",
+          "timezone"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:myWorkQuerySchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "Notification": {
@@ -31914,6 +32252,7 @@
                     "type": "string",
                     "enum": [
                       "cards:create",
+                      "cards:change",
                       "cards:read",
                       "boards:read",
                       "projects:read"
@@ -31967,6 +32306,7 @@
         "type": "string",
         "enum": [
           "cards:create",
+          "cards:change",
           "cards:read",
           "boards:read",
           "projects:read"
@@ -31992,6 +32332,7 @@
               "type": "string",
               "enum": [
                 "cards:create",
+                "cards:change",
                 "cards:read",
                 "boards:read",
                 "projects:read"

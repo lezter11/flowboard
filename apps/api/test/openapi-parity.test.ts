@@ -16,7 +16,7 @@ test('OpenAPI parity: every explicit mounted method/path and alias exists exactl
   assert.deepEqual(documented, mounted);
 });
 
-test('OpenAPI parity: exactly the six mounted PAT capabilities advertise bearer authority', () => {
+test('OpenAPI parity: exactly the ten mounted PAT capabilities advertise bearer authority', () => {
   const actual = PERSONAL_ACCESS_TOKEN_ROUTES.map((r) => `${r.method} ${normalized(r.path)} ${r.scope}`).sort();
   const documented = OPENAPI_ROUTES.filter((r) => 'patScope' in r)
     .map((r) => `${r.method} ${fullPath(r)} ${'patScope' in r ? r.patScope : ''}`).sort();

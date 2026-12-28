@@ -122,7 +122,7 @@ const releases: readonly Release[] = [
       },
       {
         title: 'Create cards from Claude',
-        instructions: 'Open Settings → Connections and follow the steps to connect Claude. In Claude, name the target board and column and give the card a title. Add a priority, due date, or description when needed. Claude cannot assign people yet: open the card in Flowboard to choose an assignee.',
+        instructions: 'Open Settings → Integrations and follow the steps to connect Claude. In Claude, name the target board and column and give the card a title. Add a priority, due date, or description when needed. When you allow moving, commenting and assigning, Claude can also move cards, add plain-text comments (up to 2,000 characters), and assign or unassign one person on cards you can edit.',
       },
       {
         title: 'Images, comments, and activity',

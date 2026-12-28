@@ -13,7 +13,7 @@ const project = z.object({
 export const hostedMcpAuthorizationViewSchema = z.object({ data: z.object({
   requestId: opaqueId,
   client: z.object({ name: z.string().min(1).max(120), origin: z.string().url(), redirectOrigin: z.string().url(), verified: z.literal(false) }).strict(),
-  scopes: z.array(hostedMcpScopeSchema).min(1).max(4),
+  scopes: z.array(hostedMcpScopeSchema).min(1).max(5),
   offlineAccess: z.boolean(),
   accessTokenLifetimeSeconds: z.literal(900),
   connectionLifetimeDays: z.literal(30),
@@ -25,7 +25,7 @@ export const hostedMcpAuthorizationViewSchema = z.object({ data: z.object({
 }).strict() }).strict();
 
 export const hostedMcpDecisionInputSchema = z.object({
-  decision: z.enum(['allow', 'deny']), projectId: z.string().min(1).max(200).optional(), csrfToken: csrf,
+  decision: z.enum(['allow', 'deny']), allowChange: z.boolean().optional(), allowCreate: z.boolean().optional(), projectId: z.string().min(1).max(200).optional(), csrfToken: csrf,
 }).strict().refine(value => value.decision !== 'allow' || !!value.projectId, { message: 'Choose a project before allowing access.', path: ['projectId'] });
 
 export const hostedMcpDecisionResponseSchema = z.object({ data: z.object({
@@ -36,7 +36,7 @@ export const hostedMcpConnectionSchema = z.object({
   id: opaqueId,
   clientName: z.string().min(1).max(120), clientOrigin: z.string().url(), redirectOrigin: z.string().url(),
   projectId: z.string().min(1).max(200), projectName: z.string().min(1).max(200),
-  scopes: z.array(hostedMcpScopeSchema).min(1).max(4),
+  scopes: z.array(hostedMcpScopeSchema).min(1).max(5),
   offlineAccess: z.boolean(),
   createdAt: utcIsoTimestampSchema, expiresAt: utcIsoTimestampSchema,
   lastUsedAt: utcIsoTimestampSchema.nullable(), revokedAt: utcIsoTimestampSchema.nullable(),

@@ -1,10 +1,12 @@
+import { fixedWindow } from './support/fixed-window.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/http/app.ts';
 import { RATE_LIMIT_BINDINGS, type RateLimitBinding, type WindowBucket, type WindowCounter } from '../src/services/rate-limit.ts';
-import { windowBucketsFor } from '../src/services/rate-limit.ts';
+import { limitPerson } from '../src/http/middleware/rate-limit.ts';
+import { WINDOW_BUCKETS, windowBucketsFor } from '../src/services/rate-limit.ts';
 
 const CLIENT = { 'cf-connecting-ip': '203.0.113.7' };
 
@@ -69,7 +71,7 @@ test('soft limit: a throwing binding fails open and logs the error class only', 
 
 test('limits: health probes are never counted by either limiter', async () => {
   const soft = fakeSoft(() => false);
-  const window = fakeWindow(999);
+  const window = fakeWindow(99999);
   const app = createApp(async () => {}, { rateLimiter: soft.resolve, windowCounter: window.resolve });
   for (const path of ['/health/live', '/health/ready']) {
     const res = await app.request(path, { headers: CLIENT });
@@ -89,7 +91,7 @@ test('limits: the key is the Cloudflare client IP and ignores spoofable forwardi
 });
 
 test('limits: reads outside Google sign-in are not counted', async () => {
-  const window = fakeWindow(999);
+  const window = fakeWindow(99999);
   const soft = fakeSoft(() => false);
   const app = createApp(async () => {}, { rateLimiter: soft.resolve, windowCounter: window.resolve });
   const res = await app.request('/api/v1/session', { headers: CLIENT });
@@ -101,7 +103,7 @@ test('limits: reads outside Google sign-in are not counted', async () => {
 test('buckets: each sensitive route family maps to its bucket and nothing else', () => {
   const cases: Array<[string, string, WindowBucket[]]> = [
     ['GET', '/api/v1/auth/google', ['auth']],
-    ['GET', '/api/v1/auth/google/callback', ['auth']],
+    ['GET', '/api/v1/auth/google/callback', ['auth-callback']],
     ['POST', '/api/v1/auth/google/link', ['auth']],
     ['POST', '/api/v1/projects/p1/invitations', ['invite']],
     ['POST', '/api/v1/boards/b1/imports', ['import']],
@@ -109,8 +111,8 @@ test('buckets: each sensitive route family maps to its bucket and nothing else',
     ['POST', '/api/v1/card-imports/i1/commit', ['import']],
     ['POST', '/api/v1/imports/i1/commit', ['import']],
     ['POST', '/api/v1/cards/c1/image-uploads', ['upload']],
-    ['POST', '/api/v1/image-uploads/u1/finalize', ['upload']],
-    ['PUT', '/api/v1/image-uploads/u1/content', []],
+    ['POST', '/api/v1/image-uploads/u1/finalize', ['upload-finalize']],
+    ['PUT', '/api/v1/image-uploads/u1/content', ['upload-content']],
     ['PATCH', '/api/v1/cards/c1', []],
     ['GET', '/api/v1/session', []],
     ['GET', '/health/live', []],
@@ -121,7 +123,7 @@ test('buckets: each sensitive route family maps to its bucket and nothing else',
 });
 
 test('window: a count over the limit returns 429 with Retry-After from the counter', async () => {
-  const window = fakeWindow(11, 17);
+  const window = fakeWindow(2001, 17);
   const app = createApp(async () => {}, { ...allowAll, windowCounter: window.resolve });
   const res = await app.request('/api/v1/auth/google', { headers: CLIENT, redirect: 'manual' });
   assert.equal(res.status, 429);
@@ -133,7 +135,7 @@ test('window: a count over the limit returns 429 with Retry-After from the count
 });
 
 test('window: a count within the limit reaches the route', async () => {
-  const window = fakeWindow(10);
+  const window = fakeWindow(600);
   const app = createApp(async () => {}, { ...allowAll, windowCounter: window.resolve });
   const res = await app.request('/api/v1/auth/google', { headers: CLIENT, redirect: 'manual' });
   assert.notEqual(res.status, 429);
@@ -178,7 +180,7 @@ test('window: no database pool on a Worker fails closed; on Node a request witho
   const denied = await worker.request('/api/v1/auth/google', { headers: CLIENT, redirect: 'manual' });
   assert.equal(denied.status, 503);
 
-  const counted = fakeWindow(999);
+  const counted = fakeWindow(99999);
   const node = createApp(async () => {}, { rateLimiter: fakeSoft().resolve, windowCounter: counted.resolve });
   const unlimited = await node.request('/api/v1/auth/google', { redirect: 'manual' });
   assert.notEqual(unlimited.status, 429);
@@ -253,8 +255,155 @@ test('config: wrangler declares only the two soft bindings, with the documented 
   };
   for (const [environment, limiters] of Object.entries({ production: config.ratelimits, uat: config.env.uat.ratelimits })) {
     assert.deepEqual(limiters.map((l) => l.name), Object.keys(RATE_LIMIT_BINDINGS), environment);
-    assert.deepEqual(limiters.map((l) => l.simple), [{ limit: 60, period: 60 }, { limit: 300, period: 60 }], environment);
+    assert.deepEqual(limiters.map((l) => l.simple), [{ limit: 6000, period: 60 }, { limit: 300, period: 60 }], environment);
   }
   const namespaces = [...config.ratelimits, ...config.env.uat.ratelimits].map((l) => l.namespace_id);
   assert.equal(new Set(namespaces).size, namespaces.length);
+});
+
+// The per-address numbers only stop floods. They allow for 500 people at a busy but real pace, not every
+// person at their personal maximum at once; the per-person limits do the everyday work.
+test('one office and shared Claude servers have room for 500 people while actor limits stay lower', () => {
+  for (const name of ['auth','auth-callback','mcp-oauth-token','mcp-oauth-authorize',
+    'mcp-oauth-consent','mcp-oauth-revoke','mcp-oauth-register-hour'] as const) {
+    assert.ok(WINDOW_BUCKETS[name].limit >= 500, name);
+  }
+  assert.ok(WINDOW_BUCKETS['mcp-oauth-register'].limit >= 60);
+  assert.ok(RATE_LIMIT_BINDINGS.FB_RL_WRITES.limit >= 500 * 12);
+  for (const [action, person] of [['import','person-import'],['upload','person-upload']] as const) {
+    assert.ok(WINDOW_BUCKETS[action].limit >= 500 && WINDOW_BUCKETS[action].limit > WINDOW_BUCKETS[person].limit);
+  }
+  assert.ok(WINDOW_BUCKETS['mcp-protocol-user'].limit < 20 * WINDOW_BUCKETS['mcp-protocol'].limit);
+  assert.ok(WINDOW_BUCKETS['mcp-create-user'].limit < 20 * WINDOW_BUCKETS['mcp-create'].limit);
+  assert.ok(WINDOW_BUCKETS['invite-inviter-hour'].limit >= 600);
+  assert.ok(WINDOW_BUCKETS['invite-project-hour'].limit >= 600);
+});
+
+test('600 seats and 600 pending invitations retain independent overrides', async () => {
+  const {limitsFromEnv} = await import('../src/services/limits.ts');
+  const limits = limitsFromEnv({});
+  assert.equal(limits.membersPerProject, 600);
+  assert.equal(limits.pendingInvitesPerProject, 600);
+  assert.equal(limitsFromEnv({FB_LIMIT_MEMBERS_PER_PROJECT:'40'}).membersPerProject, 40);
+});
+
+test('a shared office can upload and import per person, even after a colleague hits their limit', async () => {
+  for (const [path, action] of [['/api/v1/cards/c/image-uploads','person-upload'],['/api/v1/image-uploads/u/finalize','person-upload-finalize'],
+    ['/api/v1/image-uploads/u/content','person-upload-content'],['/api/v1/boards/b/imports','person-import']] as const) {
+    const counts = new Map<string, number>();
+    const personCounter: WindowCounter = {
+      async consume(bucket, person) {
+        const key = bucket + ':' + person;
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        return {count, retryAfterSeconds: 30};
+      },
+    };
+    const write = async (id: string) => {
+      const state: Record<string, unknown> = {actor:{id}, personCounter};
+      const context = {req:{path, method:path.endsWith('/content') ? 'PUT' : 'POST'}, get:(key:string)=>state[key],
+        set:(key:string, value:unknown)=>{state[key]=value;}};
+      await limitPerson(context as unknown as Parameters<typeof limitPerson>[0]);
+      await limitPerson(context as unknown as Parameters<typeof limitPerson>[0]);
+    };
+    for (let index = 0; index < WINDOW_BUCKETS[action].limit; index++) await write('heavy');
+    await assert.rejects(write('heavy'),{ status:429 });
+    for (let index = 0; index < 500; index++) await write('person-' + index);
+    assert.equal(counts.get(action + ':person-499'), 1);
+    assert.equal(counts.get('person-write:person-499'), 1);
+  }
+});
+
+test('buckets: invitation resend shares the fail-closed invite IP bucket', () => {
+  assert.deepEqual(windowBucketsFor('POST', '/api/v1/projects/p1/invitations/inv1/resend'), ['invite']);
+});
+
+test('the shared PUT ceiling refuses content before authentication or buffering', async () => {
+  const ip = fakeWindow(WINDOW_BUCKETS['upload-content'].limit + 1);
+  const app = createApp(undefined, { ...allowAll, windowCounter: ip.resolve });
+  const request = new Request('http://localhost/api/v1/image-uploads/u/content', {
+    method: 'PUT', headers: CLIENT, body: new Uint8Array([1, 2, 3]),
+  });
+  const response = await app.fetch(request);
+  assert.equal(response.status, 429);
+  assert.equal(request.bodyUsed, false);
+  assert.deepEqual(ip.calls, [{ bucket: 'upload-content', key: CLIENT['cf-connecting-ip'], windowSeconds: 60 }]);
+});
+
+test('two full batches fit independently in each upload phase', () => {
+  for (const bucket of ['upload', 'upload-content', 'upload-finalize'] as const) {
+    assert.ok(WINDOW_BUCKETS[`person-${bucket}`].limit >= 20);
+    assert.equal(WINDOW_BUCKETS[bucket].limit, 1200);
+  }
+});
+
+test('the same actor cannot buffer a 21st PUT even when changing IP or upload id', async () => {
+  // Only session lookup is available. A small body reaches the missing storage check,
+  // while a rate-limited body must never be read.
+  const pool = { query: async (sql: string) => {
+    assert.match(sql, /FROM sessions s/);
+    return { rows: [{ session_id: 'session', user_id: 'actor', email: 'actor@example.test',
+      display_name: 'Test Actor', expires_at: new Date(Date.now() + 60000), session_created_at: new Date() }] };
+  } } as unknown as import('pg').Pool;
+  const clock = fixedWindow();
+  const app = createApp(undefined, { ...clock, pool });
+  const put = (address: string, id: string) => new Request('http://localhost/api/v1/image-uploads/' + id + '/content', {
+    method: 'PUT', headers: { 'cf-connecting-ip': address, cookie: 'flowboard_session=synthetic',
+      'content-type': 'application/octet-stream' },
+    body: new Uint8Array([1]),
+  });
+  for (let i = 0; i < 20; i++) {
+    const request = put('192.0.2.10', 'same');
+    const response = await app.fetch(request);
+    assert.equal(response.status, 503, await response.clone().text());
+    assert.equal(request.bodyUsed, true);
+    assert.equal(((await response.json()) as any).error.code, 'CONFIG_ERROR');
+  }
+  const next = put('192.0.2.11', 'other');
+  assert.equal((await app.fetch(next)).status, 429);
+  assert.equal(next.bodyUsed, false);
+  clock.advanceMinute();
+  assert.equal((await app.fetch(put('192.0.2.11', 'other'))).status, 503);
+});
+
+test('limitPerson checks everyday write limit before sensitive import/upload quotas and still fails closed', async () => {
+  for (const [path, action] of [
+    ['/api/v1/boards/b/imports', 'person-import'],
+    ['/api/v1/cards/c/image-uploads', 'person-upload'],
+    ['/api/v1/image-uploads/u/content', 'person-upload-content'],
+    ['/api/v1/image-uploads/u/finalize', 'person-upload-finalize'],
+  ] as const) {
+    const order: string[] = [];
+    const overWriteCounter: WindowCounter = {
+      async consume(bucket) {
+        order.push(bucket);
+        return { count: bucket === 'person-write' ? WINDOW_BUCKETS['person-write'].limit + 1 : 1, retryAfterSeconds: 30 };
+      },
+    };
+    const state1: Record<string, unknown> = { actor: { id: 'actor-1' }, personCounter: overWriteCounter };
+    const ctx1 = { req: { path, method: path.endsWith('/content') ? 'PUT' : 'POST' }, get: (k: string) => state1[k], set: (k: string, v: unknown) => { state1[k] = v; } };
+    await assert.rejects(limitPerson(ctx1 as unknown as Parameters<typeof limitPerson>[0]), { status: 429 });
+    assert.deepEqual(order, ['person-write']);
+
+    // Even when person-write fails open, sensitive counter outage must still fail closed with 503.
+    const logged: string[] = [];
+    const original = console.error;
+    console.error = (line: string) => logged.push(line);
+    try {
+      const failingOrder: string[] = [];
+      const failingCounter: WindowCounter = {
+        async consume(bucket) {
+          failingOrder.push(bucket);
+          throw new Error('db down');
+        },
+      };
+      const state2: Record<string, unknown> = { actor: { id: 'actor-2' }, personCounter: failingCounter };
+      const ctx2 = { req: { path, method: path.endsWith('/content') ? 'PUT' : 'POST' }, get: (k: string) => state2[k], set: (k: string, v: unknown) => { state2[k] = v; } };
+      await assert.rejects(limitPerson(ctx2 as unknown as Parameters<typeof limitPerson>[0]), { status: 503, code: 'SERVICE_UNAVAILABLE' });
+      assert.deepEqual(failingOrder, ['person-write', action]);
+    } finally {
+      console.error = original;
+    }
+    assert.deepEqual(logged.map((line) => JSON.parse(line).event), ['person_limit_error', 'rate_limit_store_error']);
+  }
 });

@@ -1,0 +1,85 @@
+{"level":"error","event":"request_failed","requestId":"cca46464-ea32-478e-a081-e3c0c28c9e5c","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"5e95e848-e9c9-46bf-9199-57ae5f8cc440","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"a8bcd1da-1d28-435b-8a1d-abb0883870ea","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"1e852427-f63a-4231-935e-9b96b17efbd2","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"d6a3e5b4-fa4e-41cd-950f-07dc25b7dac7","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"7a8e0fa5-bf14-4de2-b95b-045606dae4cf","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+✔ cookie-authenticated state changes require a same-site Origin or Referer (61.53975ms)
+✔ Pages-proxied requests keep the user-facing URL, so same-origin Origin passes without CORS_ORIGIN (3.605916ms)
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+{"level":"error","event":"request_failed","requestId":"ed55a13b-1a96-4ad1-a4d4-cec35beb8ff4","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"23eb0d23-4333-4549-8382-8dfa9df5a038","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"8fe16946-05c4-43f4-9ab5-e03dc46b83ec","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_window_refused","bucket":"auth"}
+{"level":"error","event":"request_failed","requestId":"2f7caaca-156d-4a58-b54a-92650e0a29b6","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"rate_limit_store_error","bucket":"auth","errorClass":"Error"}
+{"level":"error","event":"request_failed","requestId":"509a930e-deeb-4cbb-8f37-16b17a761d90","status":503,"method":"GET","route":"/api/v1/auth/google","errorClass":"answered","at":[]}
+{"level":"error","event":"request_failed","requestId":"ab746195-698a-496b-9d3d-716769f21af3","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"c7597d26-cfc8-4080-981b-b4353ab070b2","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+✔ soft limit: a refused general write returns 429 TOO_MANY_REQUESTS with Retry-After 60 (32.302792ms)
+✔ soft limit: a throwing binding fails open and logs the error class only (2.713708ms)
+✔ limits: health probes are never counted by either limiter (0.867ms)
+✔ limits: the key is the Cloudflare client IP and ignores spoofable forwarding headers (2.14775ms)
+✔ limits: reads outside Google sign-in are not counted (0.983542ms)
+✔ buckets: each sensitive route family maps to its bucket and nothing else (0.115333ms)
+✔ window: a count over the limit returns 429 with Retry-After from the counter (0.695292ms)
+✔ window: a count within the limit reaches the route (0.512375ms)
+✔ window: the invitation route counts in the invite bucket with its 60-second window (1.5345ms)
+✔ window: when the counter throws, the request fails closed with 503 and the route is not reached (4.4535ms)
+✔ window: no database pool on a Worker fails closed; on Node a request without a client address is not counted (6.505667ms)
+✔ window: on the Worker a missing client address uses the shared fallback key and logs it without a value (5.376083ms)
+✔ soft binding: on the Worker an absent binding is logged loudly and the request still passes (3.526917ms)
+✔ soft binding: the default resolver reads the Cloudflare binding from the Worker environment (4.031666ms)
+✔ binding status: booleans for the Cloudflare binding the runtime can see (1.69625ms)
+✔ admin status route reports the binding and needs the admin secret (3.76175ms)
+✔ config: wrangler declares only the two soft bindings, with the documented limits, in production and UAT (0.589333ms)
+✔ one office and shared Claude servers have room for 500 people while actor limits stay lower (0.081333ms)
+✔ 600 seats and 600 pending invitations retain independent overrides (0.228375ms)
+✔ a shared office can upload and import per person, even after a colleague hits their limit (4.92275ms)
+▶ mounted protocol, discovery and wildcard middleware preserve exact path boundaries without database work
+  ✔ decoded exact MCP GET /api/v1/mcp challenges OAuth (43.990958ms)
+  ✔ decoded exact MCP POST /api/v1/mcp challenges OAuth (1.661917ms)
+  ✔ decoded exact MCP DELETE /api/v1/mcp challenges OAuth (0.634583ms)
+  ✔ decoded exact MCP PATCH /api/v1/mcp challenges OAuth (0.557333ms)
+  ✔ decoded exact MCP PUT /api/v1/mcp challenges OAuth (0.873875ms)
+  ✔ decoded exact MCP GET /api/v1/%6dcp challenges OAuth (0.607708ms)
+  ✔ HEAD keeps the protocol challenge with an empty response body (0.8595ms)
+  ✔ exact MCP preflight retains its protocol policy (0.663584ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/ (2.145375ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp// (0.682375ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp%2F (0.487375ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/unknown (0.5245ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/% (0.488416ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/%ZZ (2.590709ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/connections (11.976666ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/authorization-requests/% (4.174292ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/authorization-requests/%ZZ (6.709458ms)
+  ✔ resource discovery: /.well-known/oauth-protected-resource (5.238416ms)
+  ✔ resource discovery: /.well-known/oauth-protected-resource/api/v1/mcp (0.4745ms)
+  ✔ resource discovery: /.well-known/%6fauth-protected-resource (0.337167ms)
+  ✔ discovery lookalike is absent: /.well-known/oauth-protected-resource/api/v1/mcp/ (0.407875ms)
+  ✔ discovery lookalike is absent: /.well-known/oauth-authorization-server/ (0.438959ms)
+  ✔ wildcard bearer denial: /health/live (0.45775ms)
+  ✔ wildcard bearer denial: /health/live/ (0.649042ms)
+  ✔ wildcard bearer denial: /api/v1/unknown (0.291ms)
+  ✔ wildcard bearer denial: /api/v1/mcp/ (0.218958ms)
+  ✔ wildcard bearer denial: /api/v1/boards/%ZZ/columns/%2F/placement (0.304792ms)
+✔ mounted protocol, discovery and wildcard middleware preserve exact path boundaries without database work (94.37775ms)
+﹣ mounted nested board/column parameters preserve decoded ancestry and real PostgreSQL authorization (0.058083ms) # Set isolated identity-extra PostgreSQL URL
+﹣ FND04/UX05 actual Node and workerd protocol, caps,1000-card samples and SQL deadline validation (0.268667ms) # Set isolated identity-extra URL
+﹣ FND04 genuine PostgreSQL slow query records HTTP deadline without assuming cancellation (0.0445ms) # SKIP
+﹣ FND04 actual unavailable-DB and Worker missing-binding health/privacy controls (0.034083ms) # SKIP
+✔ rejects open-redirect and scheme payloads (1.325208ms)
+✔ rejects unknown paths and prefix lookalikes (0.137417ms)
+✔ rejects overlong input and non-string values (0.088459ms)
+✔ accepts allowlisted app paths, with a query in the allowed characters (0.163625ms)
+✔ consent resume requires its exact route and one bounded opaque request (0.291875ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 55
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 3103.383875

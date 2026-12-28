@@ -18,10 +18,10 @@ const lessons = {
   due: ['Set a due date', 'Open the card, choose a due date and save changes. You’ll see it on the calendar.'],
   move: ['Move your card', 'Choose Move card and pick another column, or drag the card across the board.'],
   invite: ['Choose a teammate’s role', 'Open People → Invite people and choose a role. Sending an invitation sends a real email. You can skip this step.'],
-  connections: ['Try an AI app', 'In Settings → Connections, copy the Flowboard URL. An AI app can find and create cards in a project you approve. Connecting is optional.'],
+  connections: ['Try an AI app', 'In Settings → Integrations, copy the Flowboard URL. An AI app can find and create cards in a project you approve. Connecting is optional.'],
   import: ['Import three sample cards', 'Download the file, then open Import. Pick the file, press Check file, look at the preview and confirm. Nothing is added before you confirm.'],
   inbox: ['Check your Inbox', 'Open Inbox to catch up on mentions, assignments and due dates.'],
-  tasks: ['Find your work', 'Open My tasks to see cards assigned to you across boards.'],
+  tasks: ['Find your work', 'Open My work to see cards assigned to you across boards.'],
   activity: ['See what changed', 'Open Activity to see who changed what in the project.'],
   search: ['Find a card', 'Open Search and type at least two letters of a card, board or project name.'],
   calendar: ['Plan by date', 'On a board, choose Calendar to see cards by due date. On a phone, open View first.'],
@@ -51,8 +51,8 @@ export function PracticePanel({ run }: { run: Practice }) {
   const board = encodeURIComponent(boardId);
   const routes: Record<string, string> = {
     board: '/project?id=' + project, invite: '/people?project=' + project,
-    connections: '/settings?tab=connections', import: '/import?project=' + project + '&board=' + board,
-    inbox: '/inbox', tasks: '/my-tasks?project=' + project, activity: '/activity?project=' + project,
+    connections: '/settings?tab=integrations', import: '/import?project=' + project + '&board=' + board,
+    inbox: '/inbox', tasks: '/my-tasks', activity: '/activity?project=' + project,
     calendar: board ? '/board?id=' + board : '',
   };
   const destination = step === 'finish' || step === 'search' ? '' : routes[step] ?? (board ? '/board?id=' + board : '');
@@ -177,6 +177,6 @@ export function PracticePanel({ run }: { run: Practice }) {
 }
 
 function titleFor(step: string) {
-  return ({ invite: 'People', connections: 'Connections', import: 'Import', inbox: 'Inbox', tasks: 'My tasks',
+  return ({ invite: 'People', connections: 'Integrations', import: 'Import', inbox: 'Inbox', tasks: 'My work',
     activity: 'Activity', calendar: 'board' } as Record<string, string>)[step];
 }

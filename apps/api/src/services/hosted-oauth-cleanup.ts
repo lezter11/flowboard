@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { unusedOAuthClientPredicate } from '../adapters/hosted-oauth.ts';
 
 export const HOSTED_OAUTH_IDENTITY_RETENTION_DAYS = 7;
 export const HOSTED_OAUTH_CLEANUP_BATCH_SIZE = 25;
@@ -64,17 +65,8 @@ const DELETE_CLIENTS = `
   WITH candidates AS (
     SELECT c.client_id FROM mcp_oauth_clients c
     WHERE c.expires_at <= clock_timestamp()
-      AND NOT EXISTS (
-        SELECT 1 FROM mcp_oauth_connections g
-        WHERE g.client_id = c.client_id AND g.revoked_at IS NULL
-          AND g.expires_at > clock_timestamp()
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM mcp_oauth_authorization_requests r
-        WHERE r.client_id = c.client_id AND r.decided_at IS NULL
-          AND r.expires_at > clock_timestamp()
-      )
-    ORDER BY c.expires_at, c.client_id
+      AND ${unusedOAuthClientPredicate('c')}
+    ORDER BY c.expires_at ASC, c.client_id ASC
     LIMIT $1 FOR UPDATE OF c SKIP LOCKED
   )
   DELETE FROM mcp_oauth_clients c USING candidates d WHERE c.client_id = d.client_id`;
@@ -100,6 +92,7 @@ export async function cleanupExpiredHostedOAuth(
     const connections = await client.query(DELETE_CONNECTIONS, [limit, HOSTED_OAUTH_IDENTITY_RETENTION_DAYS]);
     const requests = await client.query(DELETE_ORPHAN_REQUESTS, [limit]);
     const redactions = await client.query(REDACT_REQUESTS, [limit]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('hosted-oauth-registration'))");
     const clients = await client.query(DELETE_CLIENTS, [limit]);
     await client.query('COMMIT');
     return {

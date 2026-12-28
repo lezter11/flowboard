@@ -9,7 +9,7 @@ import { consumeWindow } from '../../adapters/rate-limit-postgres.ts';
 import { clientKey,UNKNOWN_CLIENT_KEY,WINDOW_BUCKETS,type WindowBucket } from '../../services/rate-limit.ts';
 import { getHostedMcpConfig,HOSTED_CLAUDE_CALLBACK,HOSTED_MCP_PATH,HOSTED_OAUTH_PATH } from '../../services/hosted-mcp-config.ts';
 import {
-  HostedOAuthError,registerHostedClient,resolveHostedClient,parseHostedScopes,startHostedAuthorization,
+  HostedOAuthError,registerHostedClient,beginHostedAuthorization,parseHostedScopes,
   describeHostedAuthorization,decideHostedAuthorization,exchangeHostedCode,refreshHostedTokens,
   revokeHostedToken,listHostedConnections,disconnectHostedConnection,
 } from '../../adapters/hosted-oauth.ts';
@@ -85,8 +85,7 @@ export function createHostedOAuthRoutes(options:HostedOAuthRouteOptions={}){
     if(one(query,'response_type',32)!=='code'||one(query,'code_challenge_method',16)!=='S256'||resource!==config.resource||one(query,'response_mode',32,false)!==undefined)throw new HostedOAuthError('invalid_request');
     const codeChallenge=one(query,'code_challenge',128)!;if(!/^[A-Za-z0-9_-]{43}$/.test(codeChallenge))throw new HostedOAuthError('invalid_request');
     const scopes=parseHostedScopes(one(query,'scope',256,false)),state=one(query,'state',1024,false)??null;
-    const client=await resolveHostedClient(getPool(c),clientId);if(redirectUri!==HOSTED_CLAUDE_CALLBACK||redirectUri!==client.redirectUri)throw new HostedOAuthError('invalid_request');
-    const pending=await startHostedAuthorization(getPool(c),{clientId,clientName:client.name,redirectUri,resource,scopes,state,codeChallenge});
+    const pending=await beginHostedAuthorization(getPool(c),{clientId,redirectUri,resource,scopes,state,codeChallenge});
     setCookie(c,BINDING_COOKIE,pending.browserBinding,{secure:config.origin.startsWith('https:'),httpOnly:true,sameSite:'Lax',path:'/',maxAge:600});
     return c.redirect(`${config.origin}/connect?request=${pending.requestId}`,302);
   });
@@ -100,7 +99,7 @@ export function createHostedOAuthRoutes(options:HostedOAuthRouteOptions={}){
     const config=getHostedMcpConfig(c,options.publicOrigin);sameOrigin(c,config.origin);const actor=await session(c);
     await enforceRate(c,['mcp-oauth-consent']);await enforceRate(c,['mcp-oauth-consent-user'],actor.user.id);
     const parsed=hostedMcpDecisionInputSchema.safeParse(await body(c,'json'));if(!parsed.success)throw new HostedOAuthError('invalid_request');const input=parsed.data;
-    const redirectUrl=await decideHostedAuthorization(getPool(c),{requestId:c.req.param('requestId'),binding:getCookie(c,BINDING_COOKIE)??'',userId:actor.user.id,sessionHash:actor.session.id,googleEmailSession:actor.googleEmailSession,csrfToken:input.csrfToken,decision:input.decision,...(input.projectId?{projectId:input.projectId}:{}),issuer:config.issuer});
+    const redirectUrl=await decideHostedAuthorization(getPool(c),{requestId:c.req.param('requestId'),binding:getCookie(c,BINDING_COOKIE)??'',userId:actor.user.id,sessionHash:actor.session.id,googleEmailSession:actor.googleEmailSession,csrfToken:input.csrfToken,decision:input.decision,allowCreate:input.allowCreate===true,allowChange:input.allowChange===true,...(input.projectId?{projectId:input.projectId}:{}),issuer:config.issuer});
     return c.json(hostedMcpDecisionResponseSchema.parse({data:{redirectUrl}}));
   });
   routes.post(`${HOSTED_OAUTH_PATH}/token`,async c=>{

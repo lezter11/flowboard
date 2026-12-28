@@ -6,7 +6,7 @@ import {
 } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
 import { checkOrReplayReceipt, saveReceipt } from '../../adapters/idempotency.ts';
-import { updateProjectMember, removeProjectMember } from '../../adapters/members.ts';
+import { lockMemberUser, updateProjectMember, removeProjectMember } from '../../adapters/members.ts';
 import { HttpError } from '../errors.ts';
 import { authMiddleware } from '../middleware/auth.ts';
 import { acquireWriteGrantLock, acquireWritableProjectContextLock } from '../../adapters/rbac.ts';
@@ -23,6 +23,8 @@ async function authorizeMemberMutation(
   newRole?: string,
   newStatus?: string,
 ) {
+  // Lock users before memberships to match account removal order and prevent deadlocks.
+  const targetEmail = await lockMemberUser(client, targetUserId);
   const grant = await acquireWriteGrantLock(client, projectId, actorId, 'manager');
   const target = await client.query<{ role: string }>(
     `SELECT role FROM project_memberships WHERE project_id = $1 AND user_id = $2 FOR UPDATE`,
@@ -49,7 +51,7 @@ async function authorizeMemberMutation(
   if (newRole !== undefined && (newStatus !== 'removed' || newRole !== target.rows[0].role)) {
     await acquireWritableProjectContextLock(client, projectId);
   }
-  return { removalOnly: newStatus === 'removed' && newRole === target.rows[0].role };
+  return { removalOnly: newStatus === 'removed' && newRole === target.rows[0].role, targetEmail };
 }
 
 // PATCH /api/v1/projects/:projectId/members/:userId (mounted under /api/v1)
@@ -114,6 +116,7 @@ membersRoutes.patch('/projects/:projectId/members/:userId', authMiddleware, asyn
       body.status,
       body.expectedVersion,
       limitsOf(c),
+      authorization.targetEmail,
     );
 
     const responsePayload = { data: membership };
@@ -170,7 +173,7 @@ membersRoutes.delete('/projects/:projectId/members/:userId', authMiddleware, asy
   try {
     await client.query('BEGIN');
     await lockProjectQuota(client, projectId);
-    await authorizeMemberMutation(client, projectId, actor.id, userId);
+    const authorization = await authorizeMemberMutation(client, projectId, actor.id, userId);
 
     const methodPath = `/api/v1/projects/${projectId}/members/${userId}`;
     const replay = await checkOrReplayReceipt(
@@ -191,7 +194,7 @@ membersRoutes.delete('/projects/:projectId/members/:userId', authMiddleware, asy
       );
     }
 
-    await removeProjectMember(client, actor, projectId, userId);
+    await removeProjectMember(client, actor, projectId, userId, authorization.targetEmail);
 
     const responsePayload = { data: { success: true } };
     const saved = await saveReceipt(

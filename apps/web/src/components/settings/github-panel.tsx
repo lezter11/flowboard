@@ -81,7 +81,7 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
     await api.disconnectGithub(projectId, connection.id);
     if (!alive.current) return;
     setShown(null); setAsking(null); setNotice('GitHub is disconnected.');
-    queryClient.setQueryData<GithubIntegration>(queryKey, { available: true, connection: null });
+    queryClient.setQueryData<GithubIntegration>(queryKey, (previous) => ({ ...previous, available: true, connection: null }));
     requestAnimationFrame(() => heading.current?.focus());
   });
 
@@ -94,7 +94,11 @@ export function GithubPanel({ projectId, projectName, actorId, archived }: { pro
     <section className="github-panel" id="github" aria-labelledby={`${id}-title`} aria-busy={query.isFetching}>
       <div>
         <h3 className="settings-section-title" id={`${id}-title`} ref={heading} tabIndex={-1}>GitHub</h3>
-        <p className="settings-section-sub">Show pull requests on cards. Put a card’s key, like WEB-101, in the branch name, title or description of a pull request.</p>
+        {query.isSuccess && !unavailable && <p className="settings-section-sub" role="status">
+          {projectName} · {connection ? 'Connected' : 'Not connected'}
+          {connection?.lastDelivery && ' · Last message ' + timestamp(connection.lastDelivery.at)}
+        </p>}
+        <p className="settings-section-sub">Show pull requests on cards. Put a card’s key{query.data?.exampleCardKey ? ` (for example, ${query.data.exampleCardKey})` : ''} in the branch name, title or description of a pull request.</p>
       </div>
       {notice && <p role="status">{notice}</p>}
       {query.isPending && <p role="status">Loading…</p>}

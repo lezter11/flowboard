@@ -47,6 +47,7 @@ export type GithubConnection = z.infer<typeof githubConnectionSchema>;
 /** available is false until the server is ready for this feature. It is a calm state, not an error. */
 export const githubIntegrationSchema = z.object({
   available: z.boolean(),
+  exampleCardKey: z.string().optional(),
   connection: githubConnectionSchema.nullable(),
 }).strict();
 export type GithubIntegration = z.infer<typeof githubIntegrationSchema>;
@@ -74,7 +75,7 @@ export const cardPullRequestSchema = z.object({
   updatedAt: utcIsoTimestampSchema,
 }).strict();
 export type CardPullRequest = z.infer<typeof cardPullRequestSchema>;
-export const cardPullRequestsResponseSchema = createDataEnvelopeSchema(z.array(cardPullRequestSchema).max(MAX_CARD_PULL_REQUESTS));
+export const cardPullRequestsResponseSchema = createDataEnvelopeSchema(z.array(cardPullRequestSchema).max(MAX_CARD_PULL_REQUESTS)).extend({ connected: z.boolean().optional() });
 
 export const githubWebhookResponseSchema = createDataEnvelopeSchema(z.object({
   result: z.enum(['pong', 'processed', 'duplicate', 'ignored']),

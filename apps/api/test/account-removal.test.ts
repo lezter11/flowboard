@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { saveUserName, updateUserProfile } from '../src/adapters/session.ts';
@@ -92,7 +93,7 @@ test('removing an account leaves the work, and no trace of the person', async (t
   await f.pool.query("UPDATE users SET display_name='Orla Finch' WHERE id=$1", [viewer.id]);
   try {
     await holder.query('BEGIN'); await holder.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [viewer.id]);
-    const names = [saveUserName(viewer.id, 'Orla', 'Finch', slow), updateUserProfile(viewer.id, { displayName: 'Orla Finch' }, f.pool), createPersonalAccessToken(f.pool, { userId: viewer.id, name: 'Late', scopes: ['projects:read'], expiresInDays: 1 })].map((change) => assert.rejects(change, /authentication session/));
+    const names = [saveUserName(viewer.id, 'Orla', 'Finch', slow), updateUserProfile(viewer.id, { displayName: 'Orla Finch' }, f.pool), createPersonalAccessToken(f.pool, { userId: viewer.id, name: 'Late', projectId: 'prj', scopes: ['projects:read'], expiresInDays: 1 })].map((change) => assert.rejects(change, /authentication session/));
     await new Promise((resolve) => setTimeout(resolve, 200));
     await holder.query("UPDATE users SET display_name='Deleted person', email='deleted-x@deleted.invalid' WHERE id=$1", [viewer.id]);
     await holder.query('COMMIT'); await Promise.all(names);
@@ -103,4 +104,158 @@ test('removing an account leaves the work, and no trace of the person', async (t
   const jammed = { query: async (sql: string) => { if (sql === 'BEGIN') tries += 1; if (/FROM users/.test(sql)) throw Object.assign(new Error('deadlock'), { code: '40P01' }); return { rows: [] }; } };
   await assert.rejects(removeAccount(jammed, 'x@y.example'), { code: '40P01' });
   assert.equal(tries, 3, 'tried again twice, then said so');
+});
+
+
+test('suspension requires an eligible successor, ends access and preserves history', async t => {
+  const fixture = await lifecycleFixture(t);
+  const {pool, actors} = fixture;
+  const client = await pool.connect();
+  const owner = actors.owner!.user;
+  const manager = actors.manager!.user;
+  try {
+    const preview = await accountSummary(client, owner.email);
+    assert.ok(preview.owned.some((p: {id:string}) => p.id === 'prj'));
+    await assert.rejects(removeAccount(client, owner.email, {suspend:true, preview}), /still owns/);
+    await assert.rejects(removeAccount(client, owner.email, {suspend:true, preview, successor:actors.viewer!.user}), /must manage/);
+    assert.equal((await fixture.request('GET','/session','owner')).status, 200);
+    await removeAccount(client, owner.email, {suspend:true, preview, successor:manager});
+    assert.equal((await fixture.request('GET','/session','owner')).status, 401);
+    const saved = (await pool.query('SELECT display_name,email,suspended_at FROM users WHERE id=$1',[owner.id])).rows[0];
+    assert.equal(saved.display_name, owner.displayName);
+    assert.equal(saved.email, owner.email);
+    assert.ok(saved.suspended_at);
+    assert.equal((await pool.query("SELECT owner_id FROM workspaces WHERE id='ws'")).rows[0].owner_id,manager.id);
+    assert.equal((await fixture.request('GET','/boards/brd','manager')).status,200);
+  } finally { client.release(); }
+});
+
+test('suspending or removing an account preserves settled invitation outbox rows', async t => {
+  const f = await lifecycleFixture(t);
+  const { pool, actors } = f;
+  const client = await pool.connect();
+  const owner = actors.owner!.user;
+  const member = actors.member!.user;
+  const viewer = actors.viewer!.user;
+  try {
+    for (const [id, email] of [['inv_del', member.email], ['inv_fail', member.email], ['inv_pend', member.email], ['inv_proc', member.email], ['inv_v_del', viewer.email], ['inv_v_pend', viewer.email]] as const) {
+      await pool.query(
+        `INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at)
+         VALUES($1,'prj','ws',$2,'member',$3,$4,'pending',NOW()+INTERVAL '1 day',NOW(),NOW())`,
+        [id, email, `hash_${id}`, owner.id],
+      );
+    }
+    const oldSettled = new Date('2026-01-15T00:00:00.000Z');
+    await pool.query(
+      `INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,settled_at,created_at) VALUES
+       ('out_del','ws','prj','invitation.created',$1,'delivered',0,NOW(),$5,$5),
+       ('out_fail','ws','prj','invitation.created',$2,'failed',1,NOW(),$5,$5),
+       ('out_pend','ws','prj','invitation.created',$3,'pending',0,NOW()+INTERVAL '1 hour',NULL,NOW()),
+       ('out_proc','ws','prj','invitation.created',$4,'processing',0,NOW()+INTERVAL '1 hour',NULL,NOW()),
+       ('out_v_del','ws','prj','invitation.created',$6,'delivered',0,NOW(),$5,$5),
+       ('out_v_pend','ws','prj','invitation.created',$7,'pending',0,NOW()+INTERVAL '1 hour',NULL,NOW())`,
+      [
+        JSON.stringify({ invitationId: 'inv_del', providerMessageId: 'msg-123' }),
+        JSON.stringify({ invitationId: 'inv_fail' }),
+        JSON.stringify({ invitationId: 'inv_pend', email: member.email, token: 'secret-pend' }),
+        JSON.stringify({ invitationId: 'inv_proc', email: member.email, token: 'secret-proc' }),
+        oldSettled.toISOString(),
+        JSON.stringify({ invitationId: 'inv_v_del', providerMessageId: 'msg-v-1' }),
+        JSON.stringify({ invitationId: 'inv_v_pend', email: viewer.email, token: 'secret-v-pend' }),
+      ],
+    );
+
+    await removeAccount(client, member.email, { suspend: true });
+    const afterSuspend = new Map((await pool.query(
+      "SELECT id, status, payload, settled_at FROM outbox WHERE id IN ('out_del','out_fail','out_pend','out_proc')",
+    )).rows.map((row) => [row.id, row]));
+    assert.equal(afterSuspend.get('out_del').status, 'delivered');
+    assert.deepEqual(afterSuspend.get('out_del').payload, { invitationId: 'inv_del', providerMessageId: 'msg-123' });
+    assert.equal(new Date(afterSuspend.get('out_del').settled_at).getTime(), oldSettled.getTime());
+    assert.equal(afterSuspend.get('out_fail').status, 'failed');
+    assert.deepEqual(afterSuspend.get('out_fail').payload, { invitationId: 'inv_fail' });
+    assert.equal(new Date(afterSuspend.get('out_fail').settled_at).getTime(), oldSettled.getTime());
+    assert.equal(afterSuspend.get('out_pend').status, 'failed');
+    assert.deepEqual(afterSuspend.get('out_pend').payload, { invitationId: 'inv_pend' });
+    assert.equal(afterSuspend.get('out_proc').status, 'failed');
+    assert.deepEqual(afterSuspend.get('out_proc').payload, { invitationId: 'inv_proc' });
+
+    await removeAccount(client, viewer.email);
+    const afterRemove = new Map((await pool.query(
+      "SELECT id, status, payload, settled_at FROM outbox WHERE id IN ('out_v_del','out_v_pend')",
+    )).rows.map((row) => [row.id, row]));
+    assert.equal(afterRemove.get('out_v_del').status, 'delivered');
+    assert.deepEqual(afterRemove.get('out_v_del').payload, { invitationId: 'inv_v_del', providerMessageId: 'msg-v-1' });
+    assert.equal(new Date(afterRemove.get('out_v_del').settled_at).getTime(), oldSettled.getTime());
+    assert.equal(afterRemove.get('out_v_pend').status, 'failed');
+    assert.deepEqual(afterRemove.get('out_v_pend').payload, { invitationId: 'inv_v_pend' });
+  } finally { client.release(); }
+});
+
+test('account removal respects env limits, ignores sample projects, disconnects only secret_set_by hooks, and audits changes', async t => {
+  const f = await lifecycleFixture(t);
+  const { pool, actors } = f;
+  const client = await pool.connect();
+  const owner = actors.owner!.user;
+  const manager = actors.manager!.user;
+  const member = actors.member!.user;
+  const outsider = actors.outsider!.user;
+  try {
+    // Sample projects owned by member and outsider must not block suspension or permanent removal.
+    await pool.query("INSERT INTO workspaces(id,name,timezone,owner_id,created_at,updated_at) VALUES('ws_mem','Member','UTC',$1,NOW(),NOW()),('ws_out','Outsider','UTC',$2,NOW(),NOW())", [member.id, outsider.id]);
+    await pool.query("INSERT INTO projects(id,workspace_id,name,is_sample,created_at,updated_at) VALUES('smp_mem','ws_mem','Sample M',TRUE,NOW(),NOW()),('smp_out','ws_out','Sample O',TRUE,NOW(),NOW())");
+    const memberSummary = await accountSummary(client, member.email);
+    assert.deepEqual(memberSummary.owned, []);
+    assert.equal(memberSummary.samples.length, 1);
+    await removeAccount(client, member.email, { suspend: true, preview: memberSummary });
+    await removeAccount(client, outsider.email);
+
+    // Owner owns 4 real projects managed by manager.
+    for (const [id, name] of [['prj2', 'Second'], ['prj3', 'Third'], ['prj4', 'Fourth']] as const) {
+      await pool.query('INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES($1,$2,$3,NOW(),NOW())', [id, 'ws', name]);
+      await pool.query("INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at) VALUES($1,$2,'ws',$3,'manager','active',NOW(),NOW())", [`pm_mgr_${id}`, id, manager.id]);
+    }
+    const hookOwnSecret = `ghc_${crypto.randomUUID()}`;
+    const hookRotated = `ghc_${crypto.randomUUID()}`;
+    const salt = 'a'.repeat(64);
+    const keyId = 'b'.repeat(16);
+    await pool.query(
+      `INSERT INTO project_github_connections(id,workspace_id,project_id,secret_salt,secret_key_id,secret_set_by,created_by)
+       VALUES($1,'ws','prj',$3,$4,$5,$5),($2,'ws','prj2',$3,$4,$6,$5)`,
+      [hookOwnSecret, hookRotated, salt, keyId, owner.id, manager.id],
+    );
+
+    const preview = await accountSummary(client, owner.email);
+    assert.deepEqual(preview.hooks.map((h: { id: string }) => h.id), [hookOwnSecret]);
+    assert.deepEqual(preview.otherHooks.map((h: { id: string }) => h.id), [hookRotated]);
+
+    await assert.rejects(
+      removeAccount(client, owner.email, { suspend: true, preview, successor: manager, env: { FB_LIMIT_OWNED_PROJECTS: '3', FB_LIMIT_OWNED_PROJECTS_TOTAL: '20' } }),
+      /\(3 active, 20 total\)/,
+    );
+    await removeAccount(client, owner.email, { suspend: true, preview, successor: manager, env: { FB_LIMIT_OWNED_PROJECTS: '4', FB_LIMIT_OWNED_PROJECTS_TOTAL: '20' } });
+
+    const hooks = new Map((await pool.query('SELECT id, status, secret_salt, secret_key_id FROM project_github_connections')).rows.map((r) => [r.id, r]));
+    assert.equal(hooks.get(hookOwnSecret).status, 'disconnected');
+    assert.equal(hooks.get(hookOwnSecret).secret_salt, null);
+    assert.equal(hooks.get(hookOwnSecret).secret_key_id, null);
+    assert.equal(hooks.get(hookRotated).status, 'active');
+
+    const transfers = (await pool.query("SELECT project_id, actor_id, visibility_scope, safe_changes FROM activity_log WHERE action='project_ownership_transferred' ORDER BY project_id")).rows;
+    assert.deepEqual(transfers.map((r) => r.project_id), ['prj', 'prj2', 'prj3', 'prj4']);
+    for (const row of transfers) {
+      assert.equal(row.actor_id, manager.id);
+      assert.equal(row.visibility_scope, 'project');
+      assert.equal(row.safe_changes.fromOwnerId, owner.id);
+      assert.equal(row.safe_changes.toOwnerId, manager.id);
+      assert.equal(row.safe_changes.reason, 'account_suspended');
+    }
+    const disconnects = (await pool.query("SELECT project_id, actor_id, visibility_scope, safe_changes FROM activity_log WHERE action='github_disconnected'")).rows;
+    assert.equal(disconnects.length, 1);
+    assert.equal(disconnects[0].project_id, 'prj');
+    assert.equal(disconnects[0].actor_id, owner.id);
+    assert.equal(disconnects[0].visibility_scope, 'project');
+    assert.equal(disconnects[0].safe_changes.connectionId, hookOwnSecret);
+    assert.equal(disconnects[0].safe_changes.reason, 'account_suspended');
+  } finally { client.release(); }
 });

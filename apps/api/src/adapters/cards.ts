@@ -512,6 +512,7 @@ export async function updateCard(
   input: UpdateCardInput,
   actorId: string,
   lockedAssignees?: LockedAssignees,
+  source?: ActivitySource,
 ): Promise<Card> {
   const accessCard = await client.query<{ project_id: string; board_id: string }>(
     'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
@@ -693,6 +694,7 @@ export async function updateCard(
       cardId,
       actorId,
       action: 'card_updated',
+      source,
       safeChanges: changes,
     });
   }
@@ -704,6 +706,117 @@ export async function updateCard(
     commentCounts.get(cardId) ?? 0,
     imageCounts.get(cardId) ?? 0,
   );
+}
+
+/**
+ * Single-person assignment delta for machine credentials (cards:change).
+ * Avoids copying or revalidating unrelated existing assignees and enforces the
+ * 20-assignee cap only on net additions. Call inside a transaction that holds
+ * the actor write grant lock, target lock (when assigned is true), and board
+ * write context lock in standard order.
+ */
+export async function updateCardAssignment(
+  client: pg.ClientBase,
+  cardId: string,
+  expectedContext: { projectId: string; boardId: string },
+  input: { userId: string; assigned: boolean; expectedVersion: number },
+  actorId: string,
+  lockedTarget: LockedAssignees | undefined,
+  source: ActivitySource | undefined,
+): Promise<{ id: string; version: number }> {
+  const cardRes = await client.query<{
+    id: string;
+    workspace_id: string;
+    project_id: string;
+    board_id: string;
+    column_id: string;
+    title: string;
+    version: number;
+    state: CardState;
+  }>(
+    `SELECT id, workspace_id, project_id, board_id, column_id, title, version, state
+     FROM cards
+     WHERE id = $1
+     FOR UPDATE`,
+    [cardId],
+  );
+  const card = cardRes.rows[0];
+  if (!card || card.state !== 'active' || card.project_id !== expectedContext.projectId || card.board_id !== expectedContext.boardId) {
+    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  }
+  if (card.version !== input.expectedVersion) {
+    throw HttpError.conflict('STALE_VERSION', 'Stale card version.', {
+      currentVersion: card.version,
+      expectedVersion: input.expectedVersion,
+    });
+  }
+
+  const changes: Record<string, { added: string[]; removed: string[] }> = {};
+  if (input.assigned) {
+    validateLockedAssignees(lockedTarget!, client, card.project_id, card.board_id, [input.userId]);
+    const current = await client.query<{ count: number; present: boolean }>(
+      `SELECT COUNT(*)::int AS count, COALESCE(bool_or(user_id = $2), FALSE) AS present
+       FROM card_assignees WHERE card_id = $1`,
+      [cardId, input.userId],
+    );
+    const { count = 0, present = false } = current.rows[0] ?? {};
+    if (!present) {
+      if (count >= 20) {
+        throw validationError('At most 20 assignees can be assigned.', {
+          issues: [{ path: 'assigneeIds', message: 'At most 20 assignees can be assigned' }],
+        });
+      }
+      const inserted = await client.query(
+        `INSERT INTO card_assignees (card_id, user_id, workspace_id, project_id, created_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (card_id, user_id) DO NOTHING`,
+        [cardId, input.userId, card.workspace_id, card.project_id],
+      );
+      if (inserted.rowCount) {
+        changes.assignees = { added: [input.userId], removed: [] };
+        await notifyAssigned(client, card, actorId, [input.userId]);
+      }
+    }
+  } else {
+    const deleted = await client.query(
+      'DELETE FROM card_assignees WHERE card_id = $1 AND user_id = $2',
+      [cardId, input.userId],
+    );
+    if (deleted.rowCount) {
+      changes.assignees = { added: [], removed: [input.userId] };
+      await settleUnassigned(client, cardId, [input.userId]);
+    }
+  }
+
+  // Skip version and snapshot churn on true no-ops while keeping lock, eligibility and OCC checks above.
+  if (Object.keys(changes).length === 0) {
+    return { id: card.id, version: card.version };
+  }
+
+  const updateRes = await client.query<{ id: string; version: number }>(
+    `UPDATE cards
+     SET version = version + 1, updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, version`,
+    [cardId],
+  );
+  await client.query(
+    `UPDATE boards
+     SET snapshot_version = snapshot_version + 1, updated_at = NOW()
+     WHERE id = $1`,
+    [card.board_id],
+  );
+  await recordActivity(client, {
+    workspaceId: card.workspace_id,
+    projectId: card.project_id,
+    boardId: card.board_id,
+    cardId,
+    actorId,
+    action: 'card_updated',
+    source,
+    safeChanges: changes,
+  });
+  return updateRes.rows[0]!;
 }
 
 /** The caller holds the board write lock and has verified the card version. */
@@ -781,6 +894,7 @@ export async function moveCard(
   input: MoveCardInput,
   actorId: string,
   metadata?: { undoOfActivityId: string },
+  source?: ActivitySource,
 ): Promise<Card> {
   const accessCard = await client.query<{ project_id: string; board_id: string }>(
     'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
@@ -881,6 +995,11 @@ export async function moveCard(
     [input.toColumnId,cardId,[input.previousCardId,input.nextCardId].filter(Boolean)])).rows;
   let calculatedPosition:number;
   const invalid=(message:string,path='previousCardId')=>validationError(message,{issues:[{path,message}]});
+  // Machine clients have column metadata but no board snapshot. Resolve the
+  // default append under the board lock, after both version checks.
+  if (source && source.type !== 'session' && input.previousCardId === null && input.nextCardId === null) {
+    input = { ...input, previousCardId: (await readEdge(true))?.id ?? null };
+  }
   if(input.previousCardId===null && input.nextCardId===null){
     if(await readEdge(false))throw invalid('Neighbors cannot both be null in a non-empty column.');
     calculatedPosition=1000;
@@ -967,6 +1086,7 @@ export async function moveCard(
     cardId,
     actorId,
     action: 'card_moved',
+    source,
     safeChanges: moveChanges,
   });
 
@@ -1194,26 +1314,52 @@ export async function searchProjectCards(
 export async function getMyTasks(
   poolOrClient: pg.Pool | pg.ClientBase,
   actorId: string,
-  options: Omit<MyTasksQuery, 'limit'> & { limit?: number | undefined; authorizedBoardIds?: string[] | null },
+  options: Omit<MyTasksQuery, 'limit' | 'projectId'> & { projectId?: string | undefined; scope?: 'work'; timezone?: string; limit?: number | undefined; authorizedBoardIds?: string[] | null },
 ): Promise<{ data: (CardSummary & { projectName?: string; boardName?: string; columnTitle?: string })[]; nextCursor: string | null; asOfDate: string; timezone: string }> {
   const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
 
-  const project = await poolOrClient.query<{ timezone: string; archived: boolean }>(
-    `SELECT w.timezone,p.archived FROM projects p JOIN workspaces w ON w.id=p.workspace_id
-     WHERE p.id=$1 AND (w.owner_id=$2 OR EXISTS (SELECT 1 FROM project_memberships pm
-       WHERE pm.project_id=p.id AND pm.user_id=$2 AND pm.status='active'))`, [options.projectId, actorId]);
-  if (!project.rows[0] || project.rows[0].archived) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
-  const today = getWorkspaceToday(project.rows[0].timezone);
-  const visible = await poolOrClient.query(
-    `SELECT b.id,b.snapshot_version,b.access_revision::text,b.archived FROM boards b
-     JOIN workspaces w ON w.id=b.workspace_id WHERE b.project_id=$1 AND
-     (w.owner_id=$2 OR EXISTS (SELECT 1 FROM project_memberships pm JOIN board_grants bg
-       ON bg.project_id=pm.project_id AND bg.user_id=pm.user_id
-       WHERE pm.project_id=b.project_id AND pm.user_id=$2 AND pm.status='active' AND bg.board_id=b.id))
-     ORDER BY b.id`, [options.projectId, actorId]);
+  const work = options.scope === 'work';
+  let timezone = options.timezone;
+  if (!work || options.projectId) {
+    const project = await poolOrClient.query<{ timezone: string; archived: boolean }>(
+      `SELECT w.timezone,p.archived FROM projects p JOIN workspaces w ON w.id=p.workspace_id
+       WHERE p.id=$1 AND (w.owner_id=$2 OR EXISTS (SELECT 1 FROM project_memberships pm
+         WHERE pm.project_id=p.id AND pm.user_id=$2 AND pm.status='active'))`, [options.projectId, actorId]);
+    if (!project.rows[0] || project.rows[0].archived) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+    if (!work) timezone = project.rows[0].timezone;
+  }
+  if (!timezone) throw HttpError.badRequest('Missing time zone.');
+  const today = getWorkspaceToday(timezone);
+  // Compute a fixed-size, order-independent digest over active readable boards.
+  // My work excludes snapshot_version so unrelated card/PR updates do not churn cursors.
+  const digestKey = `b.id || ':' || b.access_revision::text || CASE WHEN $3 THEN ':' || b.snapshot_version::text ELSE '' END`;
+  const revisionParams: unknown[] = [options.projectId ?? null, actorId, !work, options.workspaceId ?? null];
+  const visible = await poolOrClient.query<{
+    board_count: string; h1: string; h2: string; h3: string; h4: string;
+  }>(
+    `SELECT
+       COUNT(*)::text AS board_count,
+       COALESCE(BIT_XOR(hashtextextended(${digestKey}, 0)), 0)::text AS h1,
+       COALESCE(BIT_XOR(hashtextextended(${digestKey}, 1)), 0)::text AS h2,
+       COALESCE(SUM(hashtextextended(${digestKey}, 2)::numeric), 0)::text AS h3,
+       COALESCE(SUM(hashtextextended(${digestKey}, 3)::numeric), 0)::text AS h4
+     FROM boards b
+     JOIN projects p ON p.id = b.project_id AND p.workspace_id = b.workspace_id
+     JOIN workspaces w ON w.id = b.workspace_id
+     WHERE ($1::text IS NULL OR b.project_id = $1)
+       AND ($4::text IS NULL OR w.id = $4)
+       AND p.archived = FALSE AND b.archived = FALSE
+       ${options.authorizedBoardIds ? 'AND b.id = ANY($5::text[])' : ''}
+       AND (w.owner_id = $2 OR EXISTS (
+         SELECT 1 FROM project_memberships pm JOIN board_grants bg
+           ON bg.project_id = pm.project_id AND bg.user_id = pm.user_id
+         WHERE pm.project_id = b.project_id AND pm.user_id = $2 AND pm.status = 'active' AND bg.board_id = b.id
+       ))`,
+    options.authorizedBoardIds ? [...revisionParams, options.authorizedBoardIds] : revisionParams,
+  );
   const context = crypto.createHash('sha256').update(JSON.stringify([
-    actorId,options.projectId,options.workspaceId??'',options.due??'',options.priority??'',limit,today,project.rows[0].timezone,
-    options.authorizedBoardIds??null,visible.rows,
+    actorId, options.projectId, options.workspaceId ?? '', options.due ?? '', options.priority ?? '', limit, today, timezone, work,
+    options.authorizedBoardIds ?? null, visible.rows,
   ])).digest('hex');
   let after: { due: string | null; id: string } | undefined;
   if (options.cursor) {
@@ -1224,20 +1370,24 @@ export async function getMyTasks(
       after={due:value.due,id:value.id};
     } catch { throw HttpError.conflict('Stale or malformed pagination cursor.', 'STALE_CURSOR'); }
   }
+  if (options.authorizedBoardIds?.length === 0) {
+    return { data: [], nextCursor: null, asOfDate: today, timezone };
+  }
 
   const conditions = [
     `c.state = 'active' AND c.duplicate_of_card_id IS NULL`,
     `p.archived = FALSE AND b.archived = FALSE`,
     `ca.user_id = $1`,
-    `c.project_id = $2`,
+    ...(options.projectId ? [`c.project_id = $2`, `ca.project_id = $2`] : [`($2::text IS NULL OR c.project_id = $2)`]),
     `(w.owner_id = $1 OR pm.id IS NOT NULL)`,
     `(w.owner_id = $1 OR EXISTS (
        SELECT 1 FROM board_grants bg WHERE bg.board_id = c.board_id
          AND bg.project_id = c.project_id AND bg.user_id = $1))`,
   ];
-  const params: unknown[] = [actorId, options.projectId];
+  const params: unknown[] = [actorId, options.projectId ?? null];
   let pIdx = 3;
 
+  if (work) conditions.push("col.category <> 'done'");
   if (options.authorizedBoardIds) {
     conditions.push(`c.board_id = ANY($${pIdx++}::text[])`);
     params.push(options.authorizedBoardIds);
@@ -1253,7 +1403,7 @@ export async function getMyTasks(
   else if (options.due) {
     const operator = options.due==='overdue'?'<':options.due==='today'?'=':'>';
     conditions.push(`c.due_date ${operator} $${pIdx++}::date`);params.push(today);
-    if (options.due==='overdue') conditions.push("col.category <> 'done'");
+    if (!work && options.due==='overdue') conditions.push("col.category <> 'done'");
   }
   if (after) {
     if (after.due===null) { conditions.push(`c.due_date IS NULL AND c.id>$${pIdx++}`);params.push(after.id); }
@@ -1287,10 +1437,10 @@ export async function getMyTasks(
        p.name AS project_name, b.name AS board_name, col.name AS column_title,
        p.key_prefix || '-' || c.card_number::text AS card_key
      FROM cards c
-     JOIN card_assignees ca ON ca.card_id = c.id
+     JOIN card_assignees ca ON ca.card_id = c.id AND ca.project_id = c.project_id
      JOIN projects p ON c.project_id = p.id
-     JOIN boards b ON c.board_id = b.id
-     JOIN columns col ON c.column_id = col.id AND col.deleted_at IS NULL
+     JOIN boards b ON c.board_id = b.id AND b.project_id=p.id AND b.workspace_id=p.workspace_id
+     JOIN columns col ON c.column_id = col.id AND col.board_id=b.id AND col.deleted_at IS NULL
      JOIN workspaces w ON p.workspace_id = w.id
      LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = $1 AND pm.status = 'active'
      WHERE ${conditions.join(' AND ')}
@@ -1300,6 +1450,36 @@ export async function getMyTasks(
   );
 
   const pageRows=res.rows.slice(0,limit);
+  // Lock and recheck the page before reading counts or other assignees by card ID.
+  // A grant removed while selecting this page must fail closed before enrichment.
+  const returnedBoardIds=[...new Set(pageRows.map(row=>row.board_id))];
+  if(returnedBoardIds.length) {
+    if (work && !options.projectId) {
+      await poolOrClient.query(
+        `SELECT w.id FROM workspaces w JOIN boards b ON b.workspace_id=w.id
+         WHERE b.id=ANY($1::text[]) ORDER BY w.id,b.id FOR SHARE OF w`, [returnedBoardIds]);
+      await poolOrClient.query(
+        `SELECT pm.id FROM project_memberships pm JOIN boards b ON b.project_id=pm.project_id
+         JOIN board_grants bg ON bg.board_id=b.id AND bg.project_id=b.project_id AND bg.user_id=pm.user_id
+         WHERE b.id=ANY($1::text[]) AND pm.user_id=$2 AND pm.status='active'
+         ORDER BY pm.project_id,b.id FOR SHARE OF pm,bg`, [returnedBoardIds,actorId]);
+    }
+    const allowed = await poolOrClient.query<{ id: string }>(
+      `SELECT b.id FROM boards b JOIN projects p ON p.id = b.project_id
+         JOIN workspaces w ON w.id = p.workspace_id
+         WHERE b.id = ANY($1::text[]) AND ($3::text IS NULL OR b.project_id=$3) AND p.archived=FALSE AND b.archived=FALSE
+         AND (w.owner_id = $2 OR EXISTS (
+           SELECT 1 FROM project_memberships pm JOIN board_grants bg
+             ON bg.project_id = p.id AND bg.board_id = b.id AND bg.user_id = pm.user_id
+           WHERE pm.project_id = p.id AND pm.user_id = $2 AND pm.status = 'active'))
+         ORDER BY p.id, b.id FOR SHARE OF p, b`,
+      [returnedBoardIds, actorId, options.projectId ?? null],
+    );
+    if (allowed.rows.length!==returnedBoardIds.length) {
+      throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+    }
+  }
+
   const cardIds = pageRows.map((r) => r.id);
   const { commentCounts, imageCounts, assigneesMap } = await fetchCardCounts(poolOrClient, cardIds);
 
@@ -1316,27 +1496,8 @@ export async function getMyTasks(
     columnTitle: r.column_title,
   }));
 
-  // Reauthorize the bounded returned board set in one query after enrichment.
-  // Mounted callers retain read authorization locks through response assembly.
-  const returnedBoardIds=[...new Set(pageRows.map(row=>row.board_id))];
-  if(returnedBoardIds.length) {
-    const allowed = await poolOrClient.query<{ id: string }>(
-      `SELECT b.id FROM boards b JOIN projects p ON p.id = b.project_id
-         JOIN workspaces w ON w.id = p.workspace_id
-         WHERE b.id = ANY($1::text[]) AND b.project_id=$3 AND p.archived=FALSE AND b.archived=FALSE
-         AND (w.owner_id = $2 OR EXISTS (
-           SELECT 1 FROM project_memberships pm JOIN board_grants bg
-             ON bg.project_id = p.id AND bg.board_id = b.id AND bg.user_id = pm.user_id
-           WHERE pm.project_id = p.id AND pm.user_id = $2 AND pm.status = 'active'))`,
-      [returnedBoardIds, actorId, options.projectId],
-    );
-    if (allowed.rows.length!==returnedBoardIds.length) {
-      throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-    }
-  }
-
   const last=pageRows.at(-1);
   const nextCursor=res.rows.length>limit && last
     ? Buffer.from(JSON.stringify({v:1,context,due:last.due_date,id:last.id})).toString('base64url') : null;
-  return { data: summaries, nextCursor, asOfDate: today, timezone: project.rows[0].timezone };
+  return { data: summaries, nextCursor, asOfDate: today, timezone };
 }

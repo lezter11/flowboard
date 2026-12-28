@@ -1,0 +1,181 @@
+✔ B-15 structure: nested tables, 600px cap, preheader, lockup, and the fingerprint (2.828958ms)
+✔ B-15 email: the intro, column, card and steps follow the approved preview (0.141125ms)
+✔ B-15 email: inline styles only, dark mode in one style block, no script, no web font (10.668583ms)
+✔ B-15 dark mode: every dark class in the style block uses the dark palette (0.197458ms)
+✔ B-15 email: one primary button to the accept link, and a plain fallback link under it (0.722125ms)
+✔ B-15 email footer: states why the person received it, in both parts (0.135375ms)
+✔ B-15 cards for all three roles: role chip, description, abilities, due date, and card key (0.371958ms)
+✔ B-15 card key and initials: from the invitation id tail and the recipient local part only (0.100542ms)
+✔ B-15 the token appears only inside the accept link, never in the card key or initials (0.152875ms)
+✔ B-12 escaping: names with markup become text, and no raw < from a name reaches the HTML (0.331542ms)
+✔ B-12 subject: names only, one line, bounded, no header injection (0.203625ms)
+✔ B-15 colours: every text and fill pair meets WCAG AA in both themes, and every graphic meets 3:1 (0.520416ms)
+✔ B-15 colours: the dark theme is the approved palette (0.068958ms)
+✔ B-12 escapeHtml: the five characters (0.055208ms)
+✔ B-15 due date: a real UTC day only, and no due chip without one (0.1165ms)
+✔ B-15 plain text mirrors the card: column, card, steps, abilities, footer (0.124833ms)
+✔ Web Crypto cursor round-trips exact fields including Unicode and deterministic canonical serialization (13.427167ms)
+✔ rejects altered token, altered scope and another key (9.680167ms)
+✔ rejects missing and weak keys before issuing or verifying tokens (0.552292ms)
+✔ rejects malformed, overlong, noncanonical and invalid signed payloads (3.009ms)
+✔ CORS: credentialed access is limited to localhost and CORS_ORIGIN (24.524709ms)
+✔ session cookies stay SameSite=Lax and are Secure off localhost (0.295833ms)
+✔ ERR-R1 S13 and ERR-R1b: every error code the API throws is in the shared catalog (28.80325ms)
+ℹ scan found 131 codes, 0 unresolved identifiers
+✔ ERR-R1 S13: every catalog entry that carries details has a details schema (0.088583ms)
+✔ an unexpected error is logged once with the reference the person sees, and nothing private (19.392417ms)
+✔ refusals are not logged as failures; timeouts and unavailable answers are (7.074542ms)
+✔ a route keeps plain words only (0.105708ms)
+✔ only slow requests are logged, files get longer, and nothing private is written (3.8925ms)
+✔ a 5xx that a route or a check answers itself is logged once with the same reference, and waiting before the route counts (1107.326292ms)
+{"event":"google_callback_failed","code":"OAUTH_ERROR","stage":"browser-session","category":"http"}
+{"event":"google_callback_failed","code":"OAUTH_ERROR","stage":"browser-session","category":"http"}
+{"event":"google_callback_failed","code":"OAUTH_ERROR","stage":"browser-session","category":"http"}
+{"event":"google_callback_failed","code":"OAUTH_ERROR","stage":"browser-session","category":"http"}
+✔ Google denial retains a validated consent continuation only with matching OAuth state (8.34025ms)
+✔ failed callback cannot reflect an unbound or offsite continuation (0.676917ms)
+✔ hosted transport initializes without a session, accepts initialized notification and lists exactly five tools (190.562416ms)
+✔ tool calls validate input and unexpected operation errors cannot disclose secrets (5.52275ms)
+✔ independent concurrent requests can reuse a JSON-RPC ID without sharing actor operations (24.899458ms)
+✔ transport rejects unsupported methods; preflight belongs to the outer origin/auth boundary (10.440458ms)
+✔ POST negotiates real accepted media types and rejects lookalikes, wildcards and q=0 (1.942291ms)
+✔ malformed JSON, batches, excessive nesting and invalid content types cannot dispatch tools (9.173791ms)
+✔ both declared and streamed bodies are bounded; maximum escaped descriptions remain accepted (1.403125ms)
+✔ transport waits for underlying tool work before returning and preserves static errors (10.458ms)
+✔ an already-aborted unfinished body cancels promptly and never dispatches a tool (3.066375ms)
+✔ oversize declared body returns413 even when source cancellation never settles (0.242417ms)
+✔ oversize streamed body returns413 even when source cancellation never settles (0.143416ms)
+✔ XML native scans: permitted scalar boundaries survive UTF8 and both UTF16 byte orders (2.239709ms)
+✔ XML native scans: forbidden scalars and malformed surrogate encodings fail before structural mutation (0.5675ms)
+✔ XML native scans: segment cap is exact in UTF16 units and rejects before the following delimiter increments the budget (244.316166ms)
+✔ XML native scans: shared markup and scalar/XXE/deadline precedence stay exact (0.2645ms)
+✔ XML text: repeated escaped ampersands retain every original character (2.372458ms)
+✔ XML text: native ampersand decoding never rescans decoded entity-like text (0.161541ms)
+✔ XML text: malformed references among escaped ampersands remain rejected (67.7ms)
+{"level":"error","event":"request_failed","requestId":"req_safe_masking_check","status":500,"method":"GET","route":"/api/v1/crash-with-secrets","errorClass":"Error","at":["anonymous observability.test.ts:178:15","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11","dispatch compose.js:35:17","anonymous compose.js:35:40"]}
+▶ FND-04: Observability, Correlation, Limits & Safe Error Baseline
+  ▶ 1. Correlation Middleware & Request IDs
+    ✔ generates a valid UUID request ID when x-request-id header is absent (10.265875ms)
+    ✔ propagates incoming valid ASCII x-request-id header faithfully (1.04075ms)
+    ✔ replaces invalid x-request-id (<8 chars, spaces, non-allowed chars, >64 chars) with a safe UUID (1.363625ms)
+    ✔ guarantees x-request-id header is attached on both success and error responses (0.9955ms)
+  ✔ 1. Correlation Middleware & Request IDs (13.943459ms)
+  ▶ 2. Server-Timing Header
+    ✔ measures request duration and attaches Server-Timing: app;dur=<ms> header on 200 OK (0.561833ms)
+    ✔ attaches Server-Timing header on 404 and error responses (0.47925ms)
+  ✔ 2. Server-Timing Header (1.093292ms)
+  ▶ 3. Not Found Handler (404)
+    ✔ returns standard error envelope with NOT_FOUND code and no-store cache header (1.110791ms)
+  ✔ 3. Not Found Handler (404) (1.165375ms)
+  ▶ 4. Validation Error Formatting (400 and 422)
+    ✔ returns 400 MALFORMED_REQUEST when request body contains invalid JSON syntax (4.763833ms)
+    ✔ returns 422 VALIDATION_ERROR with structured issues when @flowboard/contracts validation fails (1.271333ms)
+  ✔ 4. Validation Error Formatting (400 and 422) (6.085625ms)
+  ▶ 5. Safe 500 Handler & Sensitive Internal Error Masking
+    ✔ masks unhandled errors and NEVER leaks database credentials, connection strings, or SQL internals (1.239667ms)
+  ✔ 5. Safe 500 Handler & Sensitive Internal Error Masking (1.266ms)
+  ▶ 6. Body Size Limits (413 PAYLOAD_TOO_LARGE)
+    ✔ rejects request bodies larger than configured limit with 413 PAYLOAD_TOO_LARGE (0.673792ms)
+    ✔ enforces default 1 MiB (1,048,576 bytes) limit on standard app (0.447542ms)
+  ✔ 6. Body Size Limits (413 PAYLOAD_TOO_LARGE) (1.153542ms)
+{"level":"error","event":"request_failed","requestId":"28fcae65-7882-480c-ab47-c062681f8e39","status":504,"method":"GET","route":"/api/v1/slow-handler","errorClass":"HttpError","code":"DEADLINE_EXCEEDED","at":["anonymous limits.ts:57:11","Timeout.<anonymous> index.js:31:46","listOnTimeout timers:605:17","process.processTimers timers:541:7"]}
+{"level":"error","event":"request_failed","requestId":"97c1537a-8fa0-430a-b362-0138e0c8b252","status":503,"method":"GET","route":"/api/v1/db-down","errorClass":"HttpError","code":"DATABASE_UNAVAILABLE","at":["serviceUnavailable errors.ts:233:10","anonymous observability.test.ts:389:15","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11","dispatch compose.js:35:17"]}
+  ▶ 7. Request Deadline / Timeout Middleware (504 DEADLINE_EXCEEDED)
+    ✔ aborts long-running requests exceeding deadline with HTTP 504 DEADLINE_EXCEEDED (53.916292ms)
+    ✔ allows fast requests within deadline to succeed normally (0.516833ms)
+  ✔ 7. Request Deadline / Timeout Middleware (504 DEADLINE_EXCEEDED) (54.477791ms)
+  ▶ 8. Custom HTTP Errors and Status Mappings
+    ✔ maps 401 UNAUTHORIZED correctly (0.425375ms)
+    ✔ maps 403 FORBIDDEN correctly (0.345458ms)
+    ✔ maps 409 CONFLICT with domain-specific codes (STALE_VERSION, STALE_CURSOR) (0.423333ms)
+    ✔ maps 410 RESTORE_WINDOW_EXPIRED with details (0.349125ms)
+    ✔ maps 429 RATE_LIMITED and attaches Retry-After: 60 header (0.378541ms)
+    ✔ uses the actual retry interval and the same code for a Hono 429 (0.45975ms)
+    ✔ maps 503 SERVICE_UNAVAILABLE / DATABASE_UNAVAILABLE safely (0.434459ms)
+  ✔ 8. Custom HTTP Errors and Status Mappings (2.877958ms)
+✔ FND-04: Observability, Correlation, Limits & Safe Error Baseline (82.317667ms)
+{"level":"error","event":"request_failed","requestId":"74e0eba4-f5b0-4848-b0e8-5226909668fe","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"6d8f3061-822d-4727-b8eb-e1c7920d7b82","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"0cc3a784-8f68-4773-b7eb-b9abb8bdc0df","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"8275e7f8-6fc3-450e-9243-fbd32378702f","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"faec8a3e-85fe-412c-95e2-c3069daf6e5b","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"159ae081-cd52-425e-87cb-082f607fda5c","status":500,"method":"POST","route":"/api/v1/session/logout","errorClass":"Error","at":["getPool postgres.ts:43:26","getSessionWithUser session.ts:177:32","optionalAuthMiddleware auth.ts:113:31","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+✔ cookie-authenticated state changes require a same-site Origin or Referer (16.918417ms)
+✔ Pages-proxied requests keep the user-facing URL, so same-origin Origin passes without CORS_ORIGIN (1.639209ms)
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+{"level":"error","event":"request_failed","requestId":"0747d5bd-8f33-4a67-b959-13caea7ef6e6","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"12bee484-8068-4bf1-af02-e7247f3a5600","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"883e274f-7994-4cbd-9d95-43ac084cf667","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_window_refused","bucket":"auth"}
+{"level":"error","event":"request_failed","requestId":"b16d2188-1e7b-4edb-87e4-898f38aff442","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"rate_limit_store_error","bucket":"auth","errorClass":"Error"}
+{"level":"error","event":"request_failed","requestId":"f46e2949-4cd3-469d-a86d-2581f1836131","status":503,"method":"GET","route":"/api/v1/auth/google","errorClass":"answered","at":[]}
+{"level":"error","event":"request_failed","requestId":"feeb7806-8b90-4cad-bf20-c9a5bf209777","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"error","event":"request_failed","requestId":"7312050a-8159-4bd7-bfe7-89208ee9cb5a","status":500,"method":"GET","route":"/api/v1/auth/google","errorClass":"HttpError","code":"INTERNAL_ERROR","at":["HttpError.internal errors.ts:114:12","beginGoogleOAuth google-auth.ts:74:34","startGoogleSignIn google-auth.ts:101:54","dispatch compose.js:35:17","anonymous compose.js:35:40","anonymous app.ts:238:11"]}
+{"level":"warn","event":"rate_limit_refused","binding":"FB_RL_WRITES"}
+✔ soft limit: a refused general write returns 429 TOO_MANY_REQUESTS with Retry-After 60 (15.463791ms)
+✔ soft limit: a throwing binding fails open and logs the error class only (2.253209ms)
+✔ limits: health probes are never counted by either limiter (0.782625ms)
+✔ limits: the key is the Cloudflare client IP and ignores spoofable forwarding headers (1.127ms)
+✔ limits: reads outside Google sign-in are not counted (0.443916ms)
+✔ buckets: each sensitive route family maps to its bucket and nothing else (0.085417ms)
+✔ window: a count over the limit returns 429 with Retry-After from the counter (0.481875ms)
+✔ window: a count within the limit reaches the route (0.469584ms)
+✔ window: the invitation route counts in the invite bucket with its 60-second window (0.548333ms)
+✔ window: when the counter throws, the request fails closed with 503 and the route is not reached (0.561667ms)
+✔ window: no database pool on a Worker fails closed; on Node a request without a client address is not counted (0.842958ms)
+✔ window: on the Worker a missing client address uses the shared fallback key and logs it without a value (0.431083ms)
+✔ soft binding: on the Worker an absent binding is logged loudly and the request still passes (0.36225ms)
+✔ soft binding: the default resolver reads the Cloudflare binding from the Worker environment (0.431625ms)
+✔ binding status: booleans for the Cloudflare binding the runtime can see (0.156583ms)
+✔ admin status route reports the binding and needs the admin secret (0.765459ms)
+✔ config: wrangler declares only the two soft bindings, with the documented limits, in production and UAT (4.08025ms)
+✔ one office and shared Claude servers have room for 500 people while actor limits stay lower (0.059625ms)
+✔ 600 seats and 600 pending invitations retain independent overrides (0.186542ms)
+✔ a shared office can upload and import per person, even after a colleague hits their limit (3.414667ms)
+▶ mounted protocol, discovery and wildcard middleware preserve exact path boundaries without database work
+  ✔ decoded exact MCP GET /api/v1/mcp challenges OAuth (8.505667ms)
+  ✔ decoded exact MCP POST /api/v1/mcp challenges OAuth (0.436375ms)
+  ✔ decoded exact MCP DELETE /api/v1/mcp challenges OAuth (0.344291ms)
+  ✔ decoded exact MCP PATCH /api/v1/mcp challenges OAuth (0.255083ms)
+  ✔ decoded exact MCP PUT /api/v1/mcp challenges OAuth (0.247709ms)
+  ✔ decoded exact MCP GET /api/v1/%6dcp challenges OAuth (0.232083ms)
+  ✔ HEAD keeps the protocol challenge with an empty response body (0.331042ms)
+  ✔ exact MCP preflight retains its protocol policy (0.260958ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/ (0.774792ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp// (0.878083ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp%2F (0.57175ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/unknown (0.480292ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/% (0.6975ms)
+  ✔ MCP lookalike is not protocol: /api/v1/mcp/%ZZ (0.256458ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/connections (0.29925ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/authorization-requests/% (0.203416ms)
+  ✔ MCP child keeps browser authentication: /api/v1/mcp/authorization-requests/%ZZ (0.171417ms)
+  ✔ resource discovery: /.well-known/oauth-protected-resource (0.427541ms)
+  ✔ resource discovery: /.well-known/oauth-protected-resource/api/v1/mcp (0.12225ms)
+  ✔ resource discovery: /.well-known/%6fauth-protected-resource (0.116083ms)
+  ✔ discovery lookalike is absent: /.well-known/oauth-protected-resource/api/v1/mcp/ (0.159084ms)
+  ✔ discovery lookalike is absent: /.well-known/oauth-authorization-server/ (0.096459ms)
+  ✔ wildcard bearer denial: /health/live (0.23175ms)
+  ✔ wildcard bearer denial: /health/live/ (0.288458ms)
+  ✔ wildcard bearer denial: /api/v1/unknown (0.185042ms)
+  ✔ wildcard bearer denial: /api/v1/mcp/ (0.115041ms)
+  ✔ wildcard bearer denial: /api/v1/boards/%ZZ/columns/%2F/placement (0.14275ms)
+✔ mounted protocol, discovery and wildcard middleware preserve exact path boundaries without database work (19.530875ms)
+﹣ mounted nested board/column parameters preserve decoded ancestry and real PostgreSQL authorization (0.027792ms) # Set isolated identity-extra PostgreSQL URL
+﹣ FND04/UX05 actual Node and workerd protocol, caps,1000-card samples and SQL deadline validation (0.243667ms) # Set isolated identity-extra URL
+﹣ FND04 genuine PostgreSQL slow query records HTTP deadline without assuming cancellation (0.040125ms) # SKIP
+﹣ FND04 actual unavailable-DB and Worker missing-binding health/privacy controls (0.034542ms) # SKIP
+✔ rejects open-redirect and scheme payloads (0.791666ms)
+✔ rejects unknown paths and prefix lookalikes (0.296834ms)
+✔ rejects overlong input and non-string values (0.07875ms)
+✔ accepts allowlisted app paths, with a query in the allowed characters (0.051584ms)
+✔ consent resume requires its exact route and one bounded opaque request (0.111209ms)
+ℹ tests 129
+ℹ suites 9
+ℹ pass 125
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 2093.783042

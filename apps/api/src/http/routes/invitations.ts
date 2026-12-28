@@ -21,6 +21,7 @@ import { limitsOf } from '../../services/limits.ts';
 import {
   createInvitation,
   acceptInvitation,
+  lockActiveInvitationActor,
   resendInvitation,
   revokeInvitation,
   listInvitations,
@@ -164,6 +165,7 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
 
   try {
     await client.query('BEGIN');
+    await lockActiveInvitationActor(client, actor.id);
     // Project quota lock before the workspace and invitation locks (B-22, F-04). The project is read by token, unlocked.
     const owningProject = await client.query<{ project_id: string }>('SELECT project_id FROM project_invitations WHERE token_hash = $1', [crypto.createHash('sha256').update(body.token).digest('hex')]);
     if (!owningProject.rows[0]) throw HttpError.badRequest('Invitation not found or no longer pending.', 'INVALID_INVITATION');
@@ -510,6 +512,7 @@ invitationsRoutes.post('/projects/:projectId/leave', authMiddleware, async (c) =
 
   try {
     await client.query('BEGIN');
+    await lockActiveInvitationActor(client, actor.id);
     await lockProjectQuota(client, projectId);
     const project = await client.query<{ owner_id: string }>(
       `SELECT w.owner_id FROM projects p JOIN workspaces w ON w.id=p.workspace_id

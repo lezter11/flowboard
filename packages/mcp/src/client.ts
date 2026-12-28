@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  cardTools, type CardTool, operationIdSchema,
   createCardInputSchema,
   cursorSchema,
   idSchema,
@@ -173,7 +174,7 @@ export class FlowboardOperationsClient {
       text = await readBoundedBody(response);
     } catch {
       // A POST may already have committed. Do not retry or generate a new key.
-      throw new Error('Flowboard request failed or timed out. If a create outcome is unknown, retry with the same operationId and input.');
+      throw new Error('Flowboard request failed or timed out. If a write outcome is unknown, retry with the same operationId and input.');
     }
     let body: unknown;
     try {
@@ -269,6 +270,38 @@ export class FlowboardOperationsClient {
       boardName: board.name,
       submittedPriority: input.priority,
     };
+  }
+
+  async cardTool(tool: CardTool, args: unknown) {
+    const input = cardTools[tool].parse(args);
+    if ('projectId' in input) {
+      const params = pageQuery(input);
+      params.set('projectId', input.projectId);
+      const page = pageSchema(searchCardSchema.extend({ version: z.number().int() }))
+        .parse(await this.request(`/api/v1/me/tasks?${params}`));
+      return { untrustedText: ['title'], data: page.data, nextCursor: page.nextCursor ?? null };
+    }
+    const path = `/api/v1/cards/${encodeURIComponent(input.cardId)}`;
+    if (!('operationId' in input)) {
+      const { data } = z.object({ data: searchCardSchema.extend({
+        description: z.string().max(20000), version: z.number().int(), assigneeIds: z.array(idSchema).max(20),
+        priority: z.string().max(20), dueDate: z.string().nullable(), commentCount: z.number().int(),
+      }) }).parse(await this.request(path));
+      const codePoints = Array.from(data.description);
+      return { untrustedText: ['title', 'description'], ...data, description: codePoints.slice(0, 1000).join(''), truncated: codePoints.length > 1000 };
+    }
+    const { operationId, cardId, ...body } = input;
+    const key = operationIdSchema.parse(operationId);
+    const suffix = tool === 'move_card' ? '/move' : tool === 'comment_on_card' ? '/comments' : '';
+    const result = z.object({
+      data: z.object({ id: idSchema, version: z.number().int().optional() }),
+      replayed: z.boolean().optional().default(false),
+    }).parse(await this.request(path + suffix, {
+      method: tool === 'assign_card' ? 'PATCH' : 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    }));
+    return { cardId, ...result.data, operationId: key, replayed: result.replayed };
   }
 
   async searchCards(projectId: string, query: string, pagination: PageInput = {}) {

@@ -60,6 +60,16 @@ Exception: rolling back past the Google account binding release (upgrades 0030 a
 
 ## Removing a person's account
 
-When someone asks for their account to be removed, run `node scripts/remove-account.mjs production db.PROJECT.supabase.co`. It refuses while they still own a project, shows what will happen, and asks for the address twice. It signs them out, ends their tokens and connected apps, takes them off projects and cards, and replaces their name and address with "Deleted person". The team's cards and comments stay.
+Apply migration 0038 and deploy the updated API **before** using `--suspend` (the old API ignores `suspended_at` and would let a suspended user sign back in via Google). Run the existing script first in preview mode.
 
-Not covered: their name typed inside other people's comments, and backups taken earlier. Delete old backup files once they are no longer needed.
+```sh
+node scripts/remove-account.mjs production db.PROJECT.supabase.co --suspend --dry-run
+```
+
+Suspension keeps the person's name, email, Google identity and work history. It blocks sign-in, ends sessions, tokens and connected apps, removes memberships, board grants and assignments, and revokes outstanding invitations to this address (leaving already-delivered outbox receipts untouched). The preview lists active GitHub connections whose current secret this person set (`secret_set_by`); applying disconnects only those. Any active connection they created whose secret another manager later replaced is listed as a warning and left active. Have a manager create a new connection and replace the webhook in GitHub for disconnected ones (and consider reconnecting warned ones so webhook activity no longer names the removed creator).
+
+Ownership covers a whole workspace. Check every listed project including archived ones. Sample projects do not block removal or suspension. Enter one different active account that manages all those projects. That person will see all their boards and own future projects in those workspaces. The script reads project allowances from `FB_LIMIT_OWNED_PROJECTS` and `FB_LIMIT_OWNED_PROJECTS_TOTAL` (default 3 active and 20 total across both accounts, excluding sample projects). If no eligible successor exists, arrange management access before proceeding.
+
+Repeat with `--apply` instead of `--dry-run` and confirm the address. The script repeats the preview and checks it again inside the transaction. For permanent removal omit `--suspend` from both commands. This anonymizes the account and releases the email and Google identity for fresh registration. Check names in other people's comments and older backups separately.
+
+Afterwards check an open browser, a fresh Google sign-in for a suspended user, personal tokens, Claude access and refresh, a restricted board and the old webhook. Confirm the replacement owner can manage the projects.

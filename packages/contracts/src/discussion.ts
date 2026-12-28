@@ -55,6 +55,8 @@ function validateCommentSpans(input: { body: string; mentions?: MentionSpan[] | 
     }
   }
 }
+export const MACHINE_COMMENT_MAX_LENGTH = 2000;
+
 const commentBodyInput = z.string().refine((body) => body.trim().length > 0, 'Comment body cannot be empty')
   .refine((body) => body.trim().length <= 10000, 'Comment body cannot exceed 10,000 characters');
 export const postCommentInputSchema = z.object({

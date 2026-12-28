@@ -185,17 +185,20 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   app.use('*', (c, next) => c.req.path === HOSTED_MCP_PATH ? protocolHandler(c) : next());
 
   // Everyday limits per signed-in person: counted as soon as the person is known (see limitPerson).
-  if (options?.rateLimitBindingsRequired) {
-    const counterFor = options.windowCounter ?? ((c) => postgresWindowCounter(getPool(c)));
-    app.use('*', async (c, next) => {
+  const personCounterFor = options?.windowCounter ?? ((c) => {
+    const pool = c.get('pool');
+    return pool ? postgresWindowCounter(pool) : undefined;
+  });
+  app.use('*', async (c, next) => {
+    if (options?.rateLimitBindingsRequired || options?.windowCounter || c.get('pool')) {
       c.set('personCounter', { consume: async (...input) => {
-        const counter = counterFor(c);
+        const counter = personCounterFor(c);
         if (!counter) throw new Error('no database pool for rate limit');
         return counter.consume(...input);
       } });
-      await next();
-    });
-  }
+    }
+    await next();
+  });
 
   // Explicit bearer credentials never inherit cookie/public route authority.
   app.use('*', personalAccessTokenMiddleware);
@@ -296,7 +299,7 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
     const config = getHostedMcpConfig(c, options?.mcpPublicOrigin);
     c.header('Cache-Control', 'no-store');
     return c.json({ resource: config.resource, resource_name: 'Flowboard', authorization_servers: [config.issuer],
-      bearer_methods_supported: ['header'], scopes_supported: ['projects:read', 'boards:read', 'cards:read', 'cards:create'] });
+      bearer_methods_supported: ['header'], scopes_supported: ['projects:read', 'boards:read', 'cards:read', 'cards:create','cards:change'] });
   };
   app.get('/.well-known/oauth-protected-resource/api/v1/mcp', resourceMetadata);
   app.get('/.well-known/oauth-protected-resource', resourceMetadata);
@@ -309,7 +312,7 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
       grant_types_supported: ['authorization_code', 'refresh_token'], token_endpoint_auth_methods_supported: ['none'],
       code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true,
       client_id_metadata_document_supported: true,
-      scopes_supported: ['projects:read', 'boards:read', 'cards:read', 'cards:create', 'offline_access'] });
+      scopes_supported: ['projects:read', 'boards:read', 'cards:read', 'cards:create','cards:change', 'offline_access'] });
   });
 
   // Central not-found and error handling

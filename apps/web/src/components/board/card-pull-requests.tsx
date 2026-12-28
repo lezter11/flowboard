@@ -11,19 +11,33 @@ import { Icon } from '@/components/ui/icon';
 
 const ICONS: Record<PullRequestState, LucideIcon> = { open: GitPullRequest, draft: GitPullRequestDraft, merged: GitMerge, closed: GitPullRequestClosed };
 
-/** GitHub pull requests that name this card. An extra: no pull requests, or no answer, shows nothing. */
-export function CardPullRequests({ cardId, actorId }: { cardId: string; actorId: string }) {
+export function PullRequestChip({ state, count }: { state: PullRequestState; count: number }) {
+  const Glyph = ICONS[state];
+  return <span className="pull-state card-pull-chip" data-state={state}>
+    <Glyph className="icon" aria-hidden="true" />
+    <span className="sr-only">{count === 1 ? 'Pull request' : 'Latest pull request'} </span>
+    {PULL_REQUEST_LABEL[state]}{count > 1 && <> · {count}<span className="sr-only"> pull requests total</span></>}
+  </span>;
+}
+
+export function CardPullRequests({ cardId, actorId, cardKey }: { cardKey?: string; cardId: string; actorId: string }) {
   const id = useId();
   const queryKey = ['card-pull-requests', cardId, actorId] as const;
   const query = useQuery({ queryKey, queryFn: ({ signal }) => api.listCardPullRequests(cardId, signal), enabled: !!actorId, retry: false });
   usePollKeys([queryKey], !!actorId);
   // A refused refresh also hides what was read earlier.
-  if (query.isError || !query.data?.length) return null;
+  if (query.isError) return <div className="note warn card-pull-error">
+    <span role="alert">Couldn’t load pull requests.</span>
+    <button type="button" className="btn" disabled={query.isFetching} onClick={() => void query.refetch()}>Try again</button>
+  </div>;
+  if (!query.data?.data.length) return query.data?.connected && cardKey
+    ? <p className="field-help">Add {cardKey} to a pull request title to link it here.</p>
+    : null;
   return (
     <section className="detail-section card-pulls" aria-labelledby={`${id}-heading`}>
       <div className="section-head"><h2 id={`${id}-heading`}>Pull requests</h2></div>
       <ul className="document-link-list">
-        {query.data.map((pr) => {
+        {query.data.data.map((pr) => {
           const Glyph = ICONS[pr.state];
           return <li key={pr.id} className="document-link-row">
             <a className="document-link" href={pr.url} target="_blank" rel="noopener noreferrer" aria-label={`${pr.title}, pull request ${pr.number} in ${pr.repository}, ${PULL_REQUEST_LABEL[pr.state]} (opens in a new tab)`}>

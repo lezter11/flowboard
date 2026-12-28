@@ -70,6 +70,11 @@ function answer(err: Parameters<AppErrorHandler>[0], c: Parameters<AppErrorHandl
     if (err.status === 429) {
       const retry = err.details?.['retryAfterSeconds'];
       c.header('Retry-After', typeof retry === 'number' && Number.isFinite(retry) && retry > 0 ? String(Math.ceil(retry)) : '60');
+    } else if (err.status === 503) {
+      const retry = err.details?.['retryAfterSeconds'];
+      if (typeof retry === 'number' && Number.isFinite(retry) && retry > 0) {
+        c.header('Retry-After', String(Math.ceil(retry)));
+      }
     }
     return c.json(
       {

@@ -1,3 +1,4 @@
+import { createDevUserAndSession } from '../src/adapters/session.ts';
 import os from 'node:os';
 import { jpegCorpus } from './support/jpeg-corpus.ts';
 import { imageGalleryResponseSchema } from '@flowboard/contracts';
@@ -80,9 +81,26 @@ test('Image integrity: actual workerd validates complete containers and private 
       ...row,
       valid: !row.name.includes('cmyk')
     }))];
+    // Each member contributes up to two batches. The same session stages,
+    // uploads, finalizes, reads and removes each fixture without resetting limits.
+    let fileNumber = 0;
+    let session = f.actors.owner!.session.id;
+    async function batchSession() {
+      if (fileNumber++ % 20 === 0 && fileNumber > 1) {
+        const { user, session: next } = await createDevUserAndSession(
+          `image-${fileNumber}@flowboard.example`, 'Image Member', f.pool);
+        await f.pool.query(`INSERT INTO project_memberships
+          (id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+          VALUES ($1,'prj','ws',$2,'member','active',now(),now())`, ['pm_' + user.id, user.id]);
+        await f.pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)
+          VALUES ('brd','prj','ws',$1,$2)`, [user.id, f.actors.owner!.user.id]);
+        session = next.id;
+      }
+      return session;
+    }
     for (const row of cases) {
       const headers = {
-        cookie: `flowboard_session=${f.actors.owner!.session.id}`,
+        cookie: `flowboard_session=${await batchSession()}`,
         origin: 'https://localhost',
         'content-type': 'application/json',
         'cf-connecting-ip': `192.0.2.${address++}`
@@ -163,10 +181,8 @@ test('Image integrity: actual workerd validates complete containers and private 
       yield* texturedMaximumJpegFixtures();
     }
     for await (const row of additionalFixtures()) {
-      // One person sends hundreds of files here, far beyond the everyday limit per person, which has its own test.
-      await f.pool.query("DELETE FROM rate_limit_windows WHERE bucket='person-write'");
       const headers = {
-        cookie: `flowboard_session=${f.actors.owner!.session.id}`,
+        cookie: `flowboard_session=${await batchSession()}`,
         origin: 'https://localhost',
         'content-type': 'application/json',
         'cf-connecting-ip': `192.0.2.${address++}`

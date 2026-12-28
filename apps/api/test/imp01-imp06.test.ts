@@ -1,3 +1,4 @@
+import { fixedWindow } from './support/fixed-window.ts';
 import assert from 'node:assert/strict';
 import { insertWorkspaceForCookie } from './support/workspace-fixture.ts';
 import crypto from 'node:crypto';
@@ -285,6 +286,12 @@ test('IMP-01 to IMP-06: Excel Import Engine Integration & Concurrency Test Suite
     pool,
     bodyLimitBytes: 10 * 1024 * 1024, // Allow large test buffers
   });
+  // One person sends many files here. The per-person import and upload limits have their own tests.
+  const send = app.request.bind(app);
+  app.request = (async (...args: Parameters<typeof send>) => {
+    await pool.query("DELETE FROM rate_limit_windows WHERE bucket IN ('person-import','person-upload')").catch(() => {});
+    return send(...args);
+  }) as typeof app.request;
 
   before(async () => {
     await runMigrations(pool);
@@ -1247,5 +1254,34 @@ test('IMP-01 to IMP-06: Excel Import Engine Integration & Concurrency Test Suite
     assert.ok(batchLogs.rows.length >= 1);
     assert.equal(batchLogs.rows[0]!.safe_changes.importId, readyImportId);
     assert.equal(batchLogs.rows[0]!.safe_changes.createdCount, 2);
+  });
+
+  await t.test('two complete imports fit in a minute and the next window recovers', async () => {
+    const clock = fixedWindow();
+    const mounted = createApp(undefined, { pool, ...clock });
+    const shared = { Cookie: ownerCookie, 'cf-connecting-ip': '192.0.2.13' };
+    const preview = (id: number) => mounted.request(`/api/v1/boards/${boardId}/imports?defaultColumnId=${defaultColumnId}`, {
+      method: 'POST', headers: { ...shared, 'Content-Type': 'application/octet-stream' },
+      body: toBody(createCustomXlsx([{ externalId: 'WINDOW-' + id, title: 'Window task ' + id }])),
+    });
+    async function cycle(id: number) {
+      const response = await preview(id);
+      assert.equal(response.status, 201, await response.clone().text());
+      const { data } = await response.json() as any;
+      assert.equal(data.canCommit, true);
+      const commit = await mounted.request(`/api/v1/imports/${data.id}/commit`, {
+        method: 'POST',
+        headers: { ...shared, 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ defaultColumnId, previewDigest: data.previewDigest, expectedVersion: data.version }),
+      });
+      assert.equal(commit.status, 200, await commit.clone().text());
+      assert.equal(((await commit.json()) as any).data.counts.created, 1);
+    }
+    await cycle(1);
+    await cycle(2);
+    assert.equal((await preview(3)).status, 201);
+    assert.equal((await preview(4)).status, 429);
+    clock.advanceMinute();
+    await cycle(4);
   });
 });

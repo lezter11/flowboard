@@ -29,3 +29,17 @@ export const searchInputSchema = z.object({
   query: z.string().trim().min(1).max(100),
   ...paginationShape,
 });
+
+const writeShape = { cardId: idSchema, operationId: operationIdSchema };
+const expectedVersion = z.number().int().nonnegative().safe();
+export const cardTools = {
+  get_card: z.object({ cardId: idSchema }).strict(),
+  list_my_cards: z.object({ projectId: idSchema, cursor: cursorSchema.optional(), limit: z.number().int().min(1).max(20).default(10) }).strict(),
+  move_card: z.object({
+    ...writeShape, expectedVersion, expectedBoardVersion: expectedVersion, toColumnId: idSchema,
+    previousCardId: idSchema.nullable().default(null), nextCardId: idSchema.nullable().default(null),
+  }).strict(),
+  comment_on_card: z.object({ ...writeShape, body: z.string().trim().min(1).max(2000) }).strict(),
+  assign_card: z.object({ ...writeShape, expectedVersion, userId: idSchema, assigned: z.boolean() }).strict(),
+};
+export type CardTool = keyof typeof cardTools;

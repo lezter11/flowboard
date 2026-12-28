@@ -1,3 +1,4 @@
+import { githubTablesReady } from './github.ts';
 import { boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
@@ -1111,6 +1112,27 @@ function buildCardFilterClauses(
   };
 }
 
+// Correlate each lookup to a card after pagination. Separate aggregates avoid
+// multiplying counts when a card has both comments and images.
+// Only inspect links for the authorized page. Match the drawer's newest-first order.
+async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Promise<string> {
+  if (!(await githubTablesReady(db))) return 'NULL AS pull_request';
+  return `(SELECT json_build_object('state', pr.state, 'count', count(*) OVER ())
+    FROM card_pull_requests cp JOIN github_pull_requests pr
+      ON pr.id = cp.pull_request_id AND pr.project_id = cp.project_id AND pr.workspace_id = cp.workspace_id
+    WHERE cp.card_id = ${alias}.id AND cp.project_id = ${alias}.project_id AND cp.workspace_id = ${alias}.workspace_id
+    ORDER BY pr.github_updated_at DESC, pr.id LIMIT 1) AS pull_request`;
+}
+
+function pageCardDetails(alias: 'f' | 'page'): string {
+  return `
+    (SELECT COUNT(*)::int FROM comments
+     WHERE card_id = ${alias}.id AND deleted_at IS NULL) AS comment_count,
+    (SELECT COUNT(*)::int FROM card_images WHERE card_id = ${alias}.id) AS image_count,
+    ARRAY(SELECT user_id FROM card_assignees
+          WHERE card_id = ${alias}.id ORDER BY user_id ASC) AS assignee_ids`;
+}
+
 /**
  * BRD-03: Get bounded consistent board snapshot.
  * Multi-query executed under a consistent snapshot while holding the actor's
@@ -1236,7 +1258,7 @@ export async function getBoardSnapshot(
       dueSoon: Number(dueCountsRes.rows[0]?.due_soon ?? 0),
     };
 
-    // 6. Query cards per column up to cardLimit + 1
+    // 6. Matching counts in this same snapshot tell us whether another page exists.
     const cardsParamStart = 2 + filterClauses.params.length;
     const cardsQueryRes = await client.query<{
       id: string;
@@ -1253,6 +1275,7 @@ export async function getBoardSnapshot(
       image_count: number;
       assignee_ids: string[];
       card_key: string;
+      pull_request: CardSummary['pullRequest'] | null;
       description_excerpt: string;
       checklist_total: number;
       checklist_done: number;
@@ -1264,7 +1287,7 @@ export async function getBoardSnapshot(
            c.board_id,
            c.column_id,
            c.title,
-           p.key_prefix || '-' || c.card_number::text AS card_key,
+           c.project_id, c.workspace_id, p.key_prefix || '-' || c.card_number::text AS card_key,
            ${descriptionExcerpt('c.description')} AS description_excerpt,
            c.description,
            c.priority,
@@ -1273,39 +1296,20 @@ export async function getBoardSnapshot(
            c.version,
            c.created_at,
            c.updated_at,
-           COALESCE(comm.comment_count, 0)::int AS comment_count,
-           COALESCE(img.image_count, 0)::int AS image_count,
-           COALESCE(assignees.user_ids, ARRAY[]::text[]) AS assignee_ids,
            ROW_NUMBER() OVER (PARTITION BY c.column_id ORDER BY c.position ASC, c.id ASC) AS row_num
          FROM cards c
          JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
          JOIN projects p ON p.id = c.project_id
-         LEFT JOIN (
-           SELECT card_id, COUNT(*)::int AS comment_count
-           FROM comments
-           WHERE deleted_at IS NULL
-           GROUP BY card_id
-         ) comm ON comm.card_id = c.id
-         LEFT JOIN (
-           SELECT card_id, COUNT(*)::int AS image_count
-           FROM card_images
-           GROUP BY card_id
-         ) img ON img.card_id = c.id
-         LEFT JOIN (
-           SELECT card_id, ARRAY_AGG(user_id ORDER BY user_id ASC) AS user_ids
-           FROM card_assignees
-           GROUP BY card_id
-         ) assignees ON assignees.card_id = c.id
          WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
            ${filterClauses.sql}
        )
        SELECT f.id, f.board_id, f.column_id, f.title, f.card_key, f.description_excerpt, f.priority, f.due_date, f.position, f.version,
-              f.created_at, f.updated_at, f.comment_count, f.image_count, f.assignee_ids, f.row_num,
+              f.created_at, f.updated_at, ${pageCardDetails('f')}, ${await pullSummary(client, 'f')}, f.row_num,
               checklist.checklist_total, checklist.checklist_done
        FROM (SELECT * FROM filtered_cards WHERE row_num <= $${cardsParamStart}) f
        ${checklistCountsLateral('f.description')}
        ORDER BY f.column_id, f.row_num ASC`,
-      [boardId, ...filterClauses.params, cardLimit + 1],
+      [boardId, ...filterClauses.params, cardLimit],
     );
 
     // Group cards by column_id
@@ -1389,9 +1393,8 @@ export async function getBoardSnapshot(
       totalActiveCount += activeCount;
       totalMatchingCount += matchingCount;
 
-      const rawCards = cardsByCol.get(col.id) ?? [];
-      const hasMore = rawCards.length > cardLimit;
-      const visibleCards = hasMore ? rawCards.slice(0, cardLimit) : rawCards;
+      const visibleCards = cardsByCol.get(col.id) ?? [];
+      const hasMore = matchingCount > visibleCards.length;
 
       const cardSummaries: CardSummary[] = visibleCards.map((c) => ({
         id: c.id,
@@ -1406,6 +1409,7 @@ export async function getBoardSnapshot(
         commentCount: c.comment_count,
         imageCount: c.image_count,
         key: c.card_key,
+        ...(c.pull_request && { pullRequest: c.pull_request }),
         descriptionExcerpt: c.description_excerpt,
         ...checklistField(c),
         createdAt: new Date(c.created_at).toISOString(),
@@ -1591,7 +1595,7 @@ export async function listBoardCards(
       c.board_id,
       c.column_id,
       c.title,
-      p.key_prefix || '-' || c.card_number::text AS card_key,
+      c.project_id, c.workspace_id, p.key_prefix || '-' || c.card_number::text AS card_key,
       ${descriptionExcerpt('c.description')} AS description_excerpt,
       c.description,
       c.priority,
@@ -1599,29 +1603,10 @@ export async function listBoardCards(
       c.position,
       c.version,
       c.created_at,
-      c.updated_at,
-      COALESCE(comm.comment_count, 0)::int AS comment_count,
-      COALESCE(img.image_count, 0)::int AS image_count,
-      COALESCE(assignees.user_ids, ARRAY[]::text[]) AS assignee_ids
+      c.updated_at
     FROM cards c
     JOIN projects p ON p.id=c.project_id
     JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
-    LEFT JOIN (
-      SELECT card_id, COUNT(*)::int AS comment_count
-      FROM comments
-      WHERE deleted_at IS NULL
-      GROUP BY card_id
-    ) comm ON comm.card_id = c.id
-    LEFT JOIN (
-      SELECT card_id, COUNT(*)::int AS image_count
-      FROM card_images
-      GROUP BY card_id
-    ) img ON img.card_id = c.id
-    LEFT JOIN (
-      SELECT card_id, ARRAY_AGG(user_id ORDER BY user_id ASC) AS user_ids
-      FROM card_assignees
-      GROUP BY card_id
-    ) assignees ON assignees.card_id = c.id
     WHERE c.board_id = $1 AND c.state = 'active'
       AND c.duplicate_of_card_id IS ${query.duplicates === 'only' ? 'NOT ' : ''}NULL
       ${filterClauses.sql}
@@ -1629,7 +1614,7 @@ export async function listBoardCards(
     ORDER BY c.position ASC, c.id ASC
     LIMIT $${limitParamIdx})
     SELECT page.id, page.board_id, page.column_id, page.title, page.card_key, page.description_excerpt, page.priority, page.due_date, page.position,
-      page.version, page.created_at, page.updated_at, page.comment_count, page.image_count, page.assignee_ids,
+      page.version, page.created_at, page.updated_at, ${pageCardDetails('page')}, ${await pullSummary(pool, 'page')},
       checklist.checklist_total, checklist.checklist_done
     FROM page
     ${checklistCountsLateral('page.description')}
@@ -1642,6 +1627,7 @@ export async function listBoardCards(
     column_id: string;
     title: string;
     card_key: string;
+    pull_request: CardSummary['pullRequest'] | null;
     description_excerpt: string;
     checklist_total: number;
     checklist_done: number;
@@ -1665,6 +1651,7 @@ export async function listBoardCards(
     columnId: c.column_id,
     title: c.title,
     key: c.card_key,
+    ...(c.pull_request && { pullRequest: c.pull_request }),
     descriptionExcerpt: c.description_excerpt,
     ...checklistField(c),
     priority: c.priority,

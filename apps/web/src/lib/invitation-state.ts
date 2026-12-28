@@ -16,13 +16,15 @@ export function invitationActions(role: Role, invitation: Invitation, archived =
 export function createInvitationSessions() {
   const sessions = new Map<string, ReturnType<typeof makeSession>>();
   function makeSession(key: string) {
-    let draft: { email: string; role: 'manager'|'member'|'viewer'; operation: InvitationOperation|null } = {email:'',role:'member',operation:null};
+    type Batch = { role: 'member'|'manager'|'viewer'; rows: import('./group-actions.ts').InviteResult[]; running: boolean };
+
+    let draft: { email: string; role: 'manager'|'member'|'viewer'; operation: InvitationOperation|null; batch?: Batch | null } = {email:'',role:'member',operation:null};
     const listeners = new Set<() => void>();
     const command = createRetainedCommand<InvitationOperation>();
     return { command, get:()=>draft, subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};},
       update(patch: Partial<typeof draft>) {
         draft = {...draft,...structuredClone(patch)};
-        setUnsaved(key, !!draft.email || draft.operation !== null);
+        setUnsaved(key, !!draft.email || draft.operation !== null || !!draft.batch?.rows.some(row => row.retry));
         listeners.forEach((listener)=>listener());
       },
     };

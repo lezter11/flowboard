@@ -6,6 +6,7 @@ import type { FlowboardMcpOperations } from '@flowboard/mcp/server';
 const endpoint = 'https://flowboard-app-uat.pages.dev/api/v1/mcp';
 const headers = { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25' };
 const operations: FlowboardMcpOperations = {
+  async cardTool() { return {}; },
   async listProjects() { return { data: [{ id: 'project', name: 'Synthetic', description: null }], nextCursor: null }; },
   async listBoards() { return []; },
   async getBoard() { return { id: 'board', columns: [] }; },
@@ -17,7 +18,7 @@ const request = (message: unknown, overrides?: RequestInit) => new Request(endpo
 });
 const rpc = (method: string, id = 1, params?: unknown) => ({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 
-test('hosted transport initializes without a session, accepts initialized notification and lists exactly five tools', async () => {
+test('hosted transport initializes without a session, accepts initialized notification and lists exactly ten tools', async () => {
   const initialized = await handleHostedMcpTransport(request(rpc('initialize', 1, {
     protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'synthetic', version: '1' },
   })), operations);
@@ -34,7 +35,7 @@ test('hosted transport initializes without a session, accepts initialized notifi
   assert.equal(await notification.text(), '');
   const listed = await handleHostedMcpTransport(request(rpc('tools/list')), operations);
   const names = ((await listed.json() as any).result.tools as Array<{ name: string }>).map(tool => tool.name);
-  assert.deepEqual(names, ['flowboard_list_projects', 'flowboard_list_boards', 'flowboard_get_board_columns', 'flowboard_create_card', 'flowboard_search_cards']);
+  assert.deepEqual(names, ['flowboard_list_projects', 'flowboard_list_boards', 'flowboard_get_board_columns', 'flowboard_create_card', 'flowboard_search_cards', 'flowboard_get_card', 'flowboard_list_my_cards', 'flowboard_move_card', 'flowboard_comment_on_card', 'flowboard_assign_card']);
 });
 
 test('tool calls validate input and unexpected operation errors cannot disclose secrets', async () => {
@@ -157,4 +158,21 @@ for (const mode of ['declared', 'streamed']) test(`oversize ${mode} body returns
     assert.equal(response.status, 413);
     assert.equal(cancelled, true);
   } finally { if (timer !== undefined) clearTimeout(timer); }
+});
+
+test('new card tools validate input and sanitize errors over hosted transport', async () => {
+  let calls = 0;
+  const scoped = { ...operations, async cardTool() { calls++; throw new Error('synthetic private stack detail'); } };
+  const bad = await handleHostedMcpTransport(request(rpc('tools/call', 1, {
+    name: 'flowboard_move_card', arguments: { cardId: 'c1', operationId: 'short', toColumnId: 'col', expectedVersion: 1, expectedBoardVersion: 1 },
+  })), scoped);
+  assert.equal((await bad.json() as any).result.isError, true);
+  assert.equal(calls, 0);
+  const failed = await handleHostedMcpTransport(request(rpc('tools/call', 2, {
+    name: 'flowboard_assign_card', arguments: { cardId: 'c1', operationId: '12345678-1234-1234-1234-123456789abc', userId: 'u1', assigned: true, expectedVersion: 1 },
+  })), scoped);
+  const text = await failed.text();
+  assert.equal(calls, 1);
+  assert.doesNotMatch(text, /synthetic|private|stack/);
+  assert.match(text, /same operationId and input/);
 });

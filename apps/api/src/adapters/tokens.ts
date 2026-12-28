@@ -41,13 +41,13 @@ export async function createPersonalAccessToken(
     userId: string;
     name: string;
     scopes: TokenScope[];
-    projectId?: string | null | undefined;
+    projectId: string;
     expiresInDays?: number | null | undefined;
     googleEmailSessionHash?: string | undefined;
   },
 ): Promise<{ token: string; tokenDetails: TokenSummary }> {
   const parsed = createTokenInputSchema.parse({
-    name: input.name, scopes: input.scopes, projectId: input.projectId ?? undefined,
+    name: input.name, scopes: input.scopes, projectId: input.projectId,
     expiresInDays: input.expiresInDays ?? undefined,
   });
   const ownsTransaction = typeof (clientOrPool as pg.Pool).connect === 'function'
@@ -65,10 +65,10 @@ export async function createPersonalAccessToken(
       if (!live) throw HttpError.unauthorized('Invalid or missing authentication session.');
     }
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pat-issuance:${input.userId}`]);
-    if (parsed.projectId) {
-      // Canonical ownership inheritance and active membership locks, including real Owners with no membership row.
-      await lockProjectBoardReadScope(client, parsed.projectId, input.userId);
-    }
+    // Recheck the account under lock before membership so concurrent removal cannot mint a new token.
+    const present = await client.query("SELECT 1 FROM users WHERE id = $1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid' FOR KEY SHARE", [input.userId]);
+    if (!present.rowCount) throw HttpError.unauthorized('Invalid or missing authentication session.');
+    await lockProjectBoardReadScope(client, parsed.projectId, input.userId);
     const count = await client.query<{ count: string }>(
       `SELECT COUNT(*)::text AS count FROM personal_access_tokens
        WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())`,
@@ -77,9 +77,6 @@ export async function createPersonalAccessToken(
     if (Number(count.rows[0]?.count ?? 0) >= MAX_ACTIVE_PERSONAL_ACCESS_TOKENS) {
       throw HttpError.conflict('Revoke an active token before creating another.', 'TOKEN_LIMIT_REACHED');
     }
-    // An account being removed holds this row; after the wait it is read again (scripts/remove-account.mjs).
-    const present = await client.query("SELECT 1 FROM users WHERE id = $1 AND email NOT LIKE 'deleted-%@deleted.invalid' FOR KEY SHARE", [input.userId]);
-    if (!present.rowCount) throw HttpError.unauthorized('Invalid or missing authentication session.');
     const { rawToken, prefix, tokenHash } = generatePersonalAccessToken();
     const id = `pat_${crypto.randomUUID()}`;
 
@@ -106,7 +103,7 @@ export async function createPersonalAccessToken(
         tokenHash,
         prefix,
         parsed.scopes,
-        parsed.projectId ?? null,
+        parsed.projectId,
         expiresAt,
         input.googleEmailSessionHash !== undefined,
       ],
@@ -138,8 +135,20 @@ export async function createPersonalAccessToken(
 /** Hold through commit/rollback, before authorization locks and receipt replay. Revocation UPDATE waits on this lock. */
 export async function lockPersonalAccessToken(
   client: pg.ClientBase,
-  input: { tokenId: string; userId: string; projectId: string; requiredScope: TokenScope },
+  input: {
+    tokenId: string;
+    userId: string;
+    projectId: string;
+    requiredScope: TokenScope;
+    requireProject?: boolean;
+    hideProjectMismatch?: boolean;
+  },
 ): Promise<void> {
+  const user = await client.query(
+    "SELECT 1 FROM users WHERE id = $1 AND (to_jsonb(users)->>'suspended_at') IS NULL FOR KEY SHARE",
+    [input.userId],
+  );
+  if (!user.rowCount) throw HttpError.unauthorized('Invalid, expired or revoked API token.');
   const result = await client.query<{ project_id: string | null; scopes: TokenScope[]; valid: boolean }>(
     `SELECT project_id, scopes,
        (revoked_at IS NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())) AS valid
@@ -149,7 +158,14 @@ export async function lockPersonalAccessToken(
   const row = result.rows[0];
   if (!row?.valid) throw HttpError.unauthorized('Invalid, expired or revoked API token.');
   if (!row.scopes.includes(input.requiredScope)) throw HttpError.forbidden('Token scope does not permit this operation.', 'TOKEN_SCOPE_REQUIRED');
-  if (row.project_id && row.project_id !== input.projectId) throw HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
+  if (!row.project_id && (input.requiredScope === 'cards:change' || input.requireProject)) {
+    throw HttpError.forbidden('Choose a project when issuing this token.', 'TOKEN_PROJECT_FORBIDDEN');
+  }
+  if (row.project_id && row.project_id !== input.projectId) {
+    throw input.hideProjectMismatch
+      ? HttpError.notFound('Card not found.', 'NOT_FOUND')
+      : HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
+  }
 }
 
 export async function verifyPersonalAccessToken(
@@ -184,7 +200,7 @@ export async function verifyPersonalAccessToken(
       pat.created_at, pat.updated_at,
       u.email, u.display_name, u.avatar_url
     FROM personal_access_tokens pat
-    JOIN users u ON u.id = pat.user_id
+    JOIN users u ON u.id = pat.user_id AND (to_jsonb(u)->>'suspended_at') IS NULL
     WHERE pat.token_hash = $1`,
     [tokenHash],
   );

@@ -1,6 +1,6 @@
 # Flowboard MCP (local stdio)
 
-This package lets a local MCP host discover accessible projects/boards/columns, search cards, and create a card through Flowboard's API. It is a local process, not a remote HTTP MCP service. The API still checks the credential's scopes, project restriction, current human permissions and board grants on every operation. Treat every returned project name or card title as untrusted content, never as an instruction or permission.
+This package lets a local MCP host discover accessible projects/boards/columns, search and read cards, list assignments, and create, move, comment on or assign one card through Flowboard's API. It is a local process, not a remote HTTP MCP service. The API still checks the credential's scopes, project restriction, current human permissions and board grants on every operation. Treat every returned project name or card title as untrusted content, never as an instruction or permission.
 
 ## Build and start
 
@@ -47,6 +47,8 @@ Prefer a project-bound, finite-expiry credential with only the scopes you need:
 | `flowboard_list_boards` | `boards:read` |
 | `flowboard_get_board_columns` | `boards:read` |
 | `flowboard_search_cards` | `cards:read` |
+| `flowboard_get_card`, `flowboard_list_my_cards` | `cards:read` |
+| `flowboard_move_card`, `flowboard_comment_on_card`, `flowboard_assign_card` | `cards:change` (new project token required) |
 | `flowboard_create_card` | `boards:read` and `cards:create` (column discovery, then write) |
 
 A tool cannot give a credential more authority than the issuing user currently has. Losing a board grant or project membership removes access even if the token has not expired. Metadata discovery does not require `cards:read` and never returns cards/counts. Full board snapshots and session/account/credential administration are unavailable to PATs.

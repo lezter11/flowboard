@@ -29,8 +29,8 @@ import { GithubPanel } from '@/components/settings/github-panel';
 import { ConnectionsPanel } from '@/components/integrations/connections-panel';
 import { ReleaseNotesPanel } from '@/components/settings/release-notes-panel';
 
-type Tab = 'project' | 'board' | 'account' | 'connections' | 'workspace' | 'appearance' | 'releases';
-const TABS: Array<[Tab, string]> = [['project', 'Project'], ['board', 'Board and columns'], ['account', 'Account'], ['connections', 'Connections'], ['workspace', 'Workspace'], ['appearance', 'Appearance'], ['releases', 'What’s new']];
+type Tab = 'project' | 'board' | 'account' | 'integrations' | 'workspace' | 'appearance' | 'releases';
+const TABS: Array<[Tab, string]> = [['project', 'Project'], ['board', 'Board and columns'], ['account', 'Account'], ['integrations', 'Integrations'], ['workspace', 'Workspace'], ['appearance', 'Appearance'], ['releases', 'What’s new']];
 
 function SettingsScreen() {
   const params = useSearchParams();
@@ -45,7 +45,16 @@ function SettingsScreen() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const initial = params.get('tab');
+  const requestedTab = params.get('tab');
+  const initial = requestedTab === 'connections' || requestedTab === 'github' ? 'integrations' : requestedTab;
+  useEffect(() => {
+    const followLink = () => {
+      if (location.hash === '#github' || location.hash === '#connections') setTab('integrations');
+    };
+    followLink();
+    window.addEventListener('hashchange', followLink);
+    return () => window.removeEventListener('hashchange', followLink);
+  }, [initial, params.get('project')]);
   const [tab, setTab] = useState<Tab>(TABS.some(([id]) => id === initial) ? (initial as Tab) : 'project');
   useEffect(() => { if (TABS.some(([id]) => id === initial)) setTab(initial as Tab); }, [initial]);
   const projects = useMemo(() => (state.status === 'ready' ? state.session.accessibleProjects : []), [state]);
@@ -178,8 +187,10 @@ function SettingsScreen() {
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [lifecycleError, setLifecycleError] = useState('');
   const [columnsOpen, setColumnsOpen] = useState(false);
-  // The columns dialog reads the board from the query cache, so make sure it is there.
-  useQuery({ queryKey: ['board', board?.id], queryFn: async () => (await api.getBoardSnapshot(board!.id, { cardLimitPerColumn: 1 })).data, enabled: !!board && tab === 'board' });
+  // The columns dialog reads the board from the query cache, so make sure it is there on the Board tab.
+  const snapshot = useQuery({ queryKey: ['board', board?.id], queryFn: async () => (await api.getBoardSnapshot(board!.id, { cardLimitPerColumn: 1 })).data, enabled: !!board && tab === 'board' });
+  // Integrations only needs the first column name for the sample prompt.
+  const boardMetadata = useQuery({ queryKey: ['board-metadata', board?.id], queryFn: async ({ signal }) => (await api.getBoardMetadata(board!.id, signal)).data, enabled: !!board && tab === 'integrations' && !board.isArchived && !project?.isArchived });
   const changeLifecycle = async () => {
     if (!project) return;
     setLifecycleBusy(true); setLifecycleError('');
@@ -227,7 +238,7 @@ function SettingsScreen() {
       <div className="page-head">
         <div className="page-head-copy">
           <h1>Settings</h1>
-          <p className="page-sub"><span>Project, board, account, connections and appearance</span></p>
+          <p className="page-sub"><span>Project, board, account, integrations and appearance</span></p>
         </div>
         <div className="page-actions">
           {project && <Link className="btn" href={`/project?id=${encodeURIComponent(project.id)}`}><Icon name="folder" />Project overview</Link>}
@@ -237,7 +248,7 @@ function SettingsScreen() {
 
       {tab !== 'releases' && <div className="review-bar">
         <Icon name="lock" />
-        <span><strong>{tab === 'connections' ? 'These connections belong to your account.' : editable ? 'Owners and managers can edit.' : 'Read-only for your role.'}</strong> {tab === 'connections' ? 'Project roles and board access still apply.' : 'Theme is saved in this browser.'}</span>
+        <span><strong>{tab === 'integrations' ? 'Claude connects to your account.' : editable ? 'Owners and managers can edit.' : 'Read-only for your role.'}</strong> {tab === 'integrations' ? 'Project roles and board access still apply.' : 'Theme is saved in this browser.'}</span>
         <span className="spacer" />
         {project && <span className="badge">{ROLE_META[role].label}</span>}
       </div>}
@@ -251,7 +262,14 @@ function SettingsScreen() {
       <div className="split-layout">
         <div className="settings-panel stack">
           {tab === 'releases' && <ReleaseNotesPanel />}
-          {tab === 'connections' && actor && <ConnectionsPanel key={actor.id} actorId={actor.id} />}
+          {tab === 'integrations' && actor && <section className="panel" id="panel-integrations" role="tabpanel" aria-labelledby="tab-integrations">
+            <ConnectionsPanel key={actor.id} actorId={actor.id}
+              projectName={project?.isArchived ? undefined : project?.name}
+              boardName={board?.isArchived || project?.isArchived ? undefined : board?.name}
+              columnName={boardMetadata.isSuccess && !board?.isArchived && !project?.isArchived
+                ? [...boardMetadata.data.columns].sort((a, b) => a.position - b.position)[0]?.name : undefined} />
+            {project && can(role, 'manageBoard') && <GithubPanel key={project.id} projectId={project.id} projectName={project.name} actorId={sessionActorId} archived={!!project.isArchived} />}
+          </section>}
           {tab === 'project' && (
             <section className="panel" id="panel-project" role="tabpanel" aria-labelledby="tab-project">
               <div className="panel-head">
@@ -290,7 +308,6 @@ function SettingsScreen() {
                     {!isOwner && <span className="field-help">Only the project Owner can archive or reopen a project.</span>}
                   </div>
                 </div>
-                {project && can(role, 'manageBoard') && <GithubPanel key={project.id} projectId={project.id} projectName={project.name} actorId={sessionActorId} archived={!!project.isArchived} />}
                 <div className="divider" />
                 <div className="stack-sm">
                   <h3 className="settings-section-title">Leave this project</h3>
@@ -385,7 +402,7 @@ function SettingsScreen() {
                 <div className="divider" />
                 <div className="stack-sm">
                   <h3 className="settings-section-title">Signed-in devices</h3>
-                  <p className="settings-section-sub">Lost a phone or used a shared computer? Sign out everywhere closes Flowboard in every browser, including this one. Apps under Connections and access tokens keep working until you remove them.</p>
+                  <p className="settings-section-sub">Lost a phone or used a shared computer? Sign out everywhere closes Flowboard in every browser, including this one. To stop an app from using Flowboard, disconnect it in Integrations.</p>
                   {endAllError && <p className="field-error" role="alert">{endAllError}</p>}
                 </div>
                 <div className="form-actions"><span className="spacer" /><button className="btn" type="button" disabled={endingAll} onClick={() => void endAll()}>{endingAll ? 'Signing out…' : 'Sign out everywhere'}</button><button className="btn" type="button" disabled={endingAll} onClick={() => void signOut()}>Sign out</button></div>

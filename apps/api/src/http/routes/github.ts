@@ -65,7 +65,7 @@ export function createGithubRoutes(options: { publicOrigin?: string } = {}) {
   });
 
   routes.get('/cards/:cardId/pull-requests', authMiddleware, async (c) =>
-    c.json(cardPullRequestsResponseSchema.parse({ data: await listCardPullRequests(getPool(c), c.req.param('cardId'), actorId(c)) })));
+    c.json(cardPullRequestsResponseSchema.parse(await listCardPullRequests(getPool(c), c.req.param('cardId'), actorId(c)))));
 
   /**
    * GitHub calls this address. There is no session: the signature over the exact bytes is the only

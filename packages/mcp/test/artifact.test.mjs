@@ -122,7 +122,7 @@ test('packed executable completes a real SDK handshake and calls metadata/search
     client = new Client({ name: 'flowboard-offline-artifact-test', version: '1.0.0' });
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 5);
+    assert.equal(tools.length, 10);
     const create = tools.find((tool) => tool.name === 'flowboard_create_card');
     assert.ok(create.inputSchema.required.includes('operationId'));
     assert.equal(create.annotations.idempotentHint, true);

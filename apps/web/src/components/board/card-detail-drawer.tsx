@@ -57,7 +57,7 @@ interface Props {
   structureVersion: number;
   onClose: () => void;
   onChanged: () => void;
-  onRequestMove: (card: CardSummary) => void;
+  onRequestMove?: ((card: CardSummary) => void) | undefined;
 }
 
 type Draft = CardDraft;
@@ -255,7 +255,7 @@ function DiscardDeleteDialog({ kind, onCancel, card, structureVersion, onDiscard
 
 function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentDirty, requestClose, requestDelete, onRequestMove, onSaved }: {
   card: Card; asOfDate:string|null; columns: ColumnSummary[]; people: Map<string, PersonDisplay>; role: Role; boardName: string; commentDirty: boolean;
-  requestClose: () => void; requestDelete: () => void; onRequestMove: (card: CardSummary) => void; onSaved: () => void;
+  requestClose: () => void; requestDelete: () => void; onRequestMove?: ((card: CardSummary) => void) | undefined; onSaved: () => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -462,7 +462,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
       <header className="drawer-head">
         <div className="drawer-crumb">{card.key && <><strong>{card.key}</strong><span className="sep">/</span></>}<span>{boardName}</span></div>
         <div className="drawer-head-actions">
-          {!duplicateMarked && can(role, 'move') && (
+          {!duplicateMarked && onRequestMove && can(role, 'move') && (
             <button className="btn ghost sm" type="button" aria-label="Move card" disabled={structureLocked} onClick={() => {
               const current = session.get();
               onRequestMove({ ...card, columnId: current.base.columnId, version: current.version });
@@ -606,7 +606,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
             onChange={(links) => set('documentLinks', links)}
           />}
 
-          <CardPullRequests cardId={card.id} actorId={actorId} />
+          <CardPullRequests cardId={card.id} cardKey={card.key} actorId={actorId} />
         </div>
 
         <section className="detail-section" aria-label="Discussion and activity">

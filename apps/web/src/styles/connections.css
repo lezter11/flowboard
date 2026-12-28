@@ -15,6 +15,10 @@
 .connection-origins dt, .connection-dates dt { color: var(--muted); }
 .connection-origins dd, .connection-dates dd { margin: 0; overflow-wrap: anywhere; }
 .connection-permissions { display: grid; gap: 8px; padding-left: 20px; margin: 24px 0; font-size: 13px; line-height: 1.5; }
+.connection-permission-checks { display: grid; gap: 4px; margin: 16px 0 24px; }
+.connection-permission-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.connection-permission-check input { width: 18px; height: 18px; flex-shrink: 0; margin: 0; accent-color: var(--accent); }
+.connection-permission-check:has(input:disabled) { color: var(--muted); cursor: default; }
 .connection-duration { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; font-size: 13px; }
 .connection-duration p { margin: 6px 0 0; color: var(--muted); line-height: 1.6; }
 .connect-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
@@ -28,7 +32,7 @@
 .connection-empty p { color: var(--muted); line-height: 1.6; }
 .connection-url { flex-wrap: wrap; }
 .connection-prompt { border-top: 1px solid var(--line); padding-top: 20px; min-width: 0; }
-.connection-prompt summary { font-size: 16px; font-weight: 600; cursor: pointer; padding: 8px 0; }
+.connection-prompt summary { min-height: 44px; font-size: 16px; font-weight: 600; cursor: pointer; padding: 8px 0; }
 .connection-prompt .field-help { line-height: 1.6; }
 .connection-prompt-text { min-height: 240px; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
@@ -39,3 +43,4 @@
   .connection-origins > div, .connection-dates > div { grid-template-columns: 1fr; gap: 4px; }
   .connection-entry-head { flex-wrap: wrap; }
 }
+.panel-body.connection-body { padding-top: 16px; }

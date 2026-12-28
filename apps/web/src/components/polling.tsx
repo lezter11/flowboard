@@ -60,12 +60,15 @@ export function PollingProvider({ children }: { children: ReactNode }) {
     const goOnline = () => { setOnline(true); poller.poke(); };
     const goOffline = () => setOnline(false);
     setOnline(navigator.onLine);
+    const inputs = ['pointerdown', 'keydown', 'scroll', 'pointermove'];
+    for (const event of inputs) window.addEventListener(event, poller.activity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
     return () => {
       poller.stop();
+      for (const event of inputs) window.removeEventListener(event, poller.activity, true);
       pollerRef.current = null;
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);

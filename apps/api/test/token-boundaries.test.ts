@@ -80,7 +80,7 @@ test('PAT capability boundary through every mounted route', async (t) => {
       assert.equal(stored.rows.some((row) => row.serialized.includes(full.token)), false);
     });
 
-    await t.test('generated route inventory: every route outside the six capabilities rejects PAT', async () => {
+    await t.test('generated route inventory: every route outside the ten capabilities rejects PAT', async () => {
       const routes = [...new Map(app.routes.filter((route) => route.method !== 'ALL' && route.method !== 'OPTIONS')
         .map((route) => [`${route.method} ${route.path}`, route])).values()];
       const registered = new Set(routes.map((route) => `${route.method} ${route.path}`));
@@ -95,7 +95,40 @@ test('PAT capability boundary through every mounted route', async (t) => {
         checked++;
       }
       assert.ok(checked >= 80, 'inventory unexpectedly small');
-      t.diagnostic(`Generated ${checked} negative method/path cases from ${routes.length} mounted routes; six explicit PAT capabilities.`);
+      t.diagnostic(`Generated ${checked} negative method/path cases from ${routes.length} mounted routes; ten explicit PAT capabilities.`);
+    });
+
+    await t.test('change scope rejects general card edits and bulk replacement', async () => {
+      const changes = await mint('owner', ['cards:change']);
+      for (const body of [{ title: 'forbidden' }, { assigneeIds: [] }, { duplicateOfCardId: 'pat_target' }]) {
+        const result = await request('/api/v1/cards/pat_metadata_card', changes.token, 'PATCH', { ...body, expectedVersion: 1 });
+        assert.ok([400, 422].includes(result.status));
+      }
+      const path = '/api/v1/cards/pat_metadata_card';
+      assert.equal((await request(path, changes.token)).status, 403);
+      const move = { toColumnId: 'pat_column_a', expectedVersion: 1, expectedBoardVersion: 1,
+        previousCardId: null, nextCardId: null };
+      for (const replay of [false, true]) {
+        const result = await request(path + '/move', changes.token, 'POST', move);
+        assert.equal(result.status, 200);
+        const payload = await result.json();
+        assert.equal(Boolean(payload.replayed), replay);
+        assert.deepEqual(payload.data, { id: 'pat_metadata_card', version: 2 });
+      }
+      const revoked = await app.request(`/api/v1/tokens/${changes.tokenDetails.id}`, {
+        method: 'DELETE', headers: { Cookie: cookies.get('owner')! },
+      });
+      assert.equal(revoked.status, 200);
+    });
+
+    await t.test('pre-change tokens cannot edit, move or comment, and tasks stay in the selected project', async () => {
+      for (const [method, suffix] of [['PATCH', ''], ['POST', '/comments'], ['POST', '/move']] as const) {
+        assert.equal((await request('/api/v1/cards/pat_target' + suffix, full.token, method, {})).status, 403);
+      }
+      for (const query of ['projectId=pat_project_b', 'projectId=pat_project_a&projectId=pat_project_b']) {
+        const denied = await request('/api/v1/me/tasks?' + query, full.token);
+        assert.ok([403, 404].includes(denied.status));
+      }
     });
 
     await t.test('metadata contains only allowlisted fields; full snapshot always denied', async () => {
@@ -151,7 +184,9 @@ test('PAT capability boundary through every mounted route', async (t) => {
       });
       assert.equal(sessionCreate.status, 201);
       const foreignId = (await sessionCreate.json()).data.id;
-      assert.equal((await request(`/api/v1/cards/${foreignId}`, full.token)).status, 403);
+      const foreignRead = await request(`/api/v1/cards/${foreignId}`, full.token);
+      assert.equal(foreignRead.status, 404);
+      assert.equal((await foreignRead.json()).error.code, 'NOT_FOUND');
       const sessionRead = await app.request(`/api/v1/cards/${foreignId}`, { headers: { Cookie: cookies.get('owner')! } });
       assert.equal(sessionRead.status, 200);
     });

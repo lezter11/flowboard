@@ -47,9 +47,18 @@ export async function lockBoardAccess(
  * READ COMMITTED transaction and keep it open through response assembly.
  * null means the workspace Owner, who sees every board in the project.
  */
+export async function lockTaskReader(client: pg.ClientBase, actorId: string) {
+  const user = await client.query<{ suspended: boolean }>(
+    "SELECT (to_jsonb(users)->>'suspended_at') IS NOT NULL AS suspended FROM users WHERE id = $1 FOR KEY SHARE",
+    [actorId],
+  );
+  if (user.rows[0]?.suspended) throw HttpError.unauthorized('Invalid or missing authentication session.');
+}
+
 export async function lockProjectBoardReadScope(
   client: pg.ClientBase, projectId: string, actorId: string,
 ): Promise<string[] | null> {
+  await lockTaskReader(client, actorId);
   const project = await client.query<{ workspace_id: string; owner_id: string }>(
     `SELECT p.workspace_id, w.owner_id FROM projects p
      JOIN workspaces w ON w.id = p.workspace_id

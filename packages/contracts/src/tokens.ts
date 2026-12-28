@@ -3,6 +3,7 @@ import { createDataEnvelopeSchema, utcIsoTimestampSchema } from './common.ts';
 
 export const TOKEN_SCOPES = [
   'cards:create',
+  'cards:change',
   'cards:read',
   'boards:read',
   'projects:read',
@@ -23,8 +24,8 @@ export const createTokenInputSchema = z.object({
     .refine((items) => new Set(items).size === items.length, {
       message: 'Scopes must be unique',
     }),
-  projectId: z.string().trim().min(1, 'Project ID cannot be empty').max(200).optional(),
-  expiresInDays: z.number().int().min(1).max(365).default(30),
+  projectId: z.string().trim().min(1, 'Project ID cannot be empty').max(200),
+  expiresInDays: z.number().int().min(1).max(90).default(30),
 }).strict();
 export type CreateTokenInput = z.infer<typeof createTokenInputSchema>;
 

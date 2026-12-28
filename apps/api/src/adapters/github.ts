@@ -104,10 +104,18 @@ async function requireReady(client: pg.ClientBase, setup: GithubSetup | null): P
 
 export function getGithubIntegration(pool: pg.Pool, projectId: string, actorId: string, setup: GithubSetup | null): Promise<GithubIntegration> {
   return inTransaction(pool, async (client) => {
-    await acquireWriteGrantLock(client, projectId, actorId, 'manager');
+    const grant = await acquireWriteGrantLock(client, projectId, actorId, 'manager');
     if (!setup || !(await githubTablesReady(client))) return { available: false, connection: null };
     const row = await readConnection(client, projectId);
-    return { available: true, connection: row ? toConnection(row, setup) : null };
+    const example = await client.query<{ card_key: string }>(
+      `SELECT p.key_prefix || '-' || c.card_number::text AS card_key
+       FROM projects p JOIN cards c ON c.project_id = p.id AND c.workspace_id = p.workspace_id
+       JOIN boards b ON b.id = c.board_id AND b.project_id = p.id AND b.workspace_id = p.workspace_id
+       WHERE p.id = $1 AND NOT b.archived AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
+         AND ($2::boolean OR EXISTS (SELECT 1 FROM board_grants bg
+           WHERE bg.project_id = p.id AND bg.board_id = b.id AND bg.user_id = $3))
+       ORDER BY c.card_number LIMIT 1`, [projectId, grant.isOwner, actorId]);
+    return { available: true, exampleCardKey: example.rows[0]?.card_key, connection: row ? toConnection(row, setup) : null };
   });
 }
 
@@ -192,7 +200,7 @@ export function disconnectGithub(pool: pg.Pool, projectId: string, connectionId:
 // --- Reading a card's pull requests -----------------------------------------------------------
 
 /** Same access as the card itself: current project membership and a grant for the card's board. */
-export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: string): Promise<CardPullRequest[]> {
+export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: string): Promise<{ data: CardPullRequest[]; connected: boolean }> {
   return inTransaction(pool, async (client) => {
     const missing = () => HttpError.notFound('Card not found.', 'NOT_FOUND');
     const lookup = await client.query<{ board_id: string }>("SELECT board_id FROM cards WHERE id = $1 AND state = 'active'", [cardId]);
@@ -206,7 +214,7 @@ export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: str
       `SELECT id FROM cards WHERE id = $1 AND board_id = $2 AND project_id = $3 AND workspace_id = $4 AND state = 'active' FOR SHARE`,
       [cardId, boardId, access.projectId, access.workspaceId]);
     if (!card.rows[0]) throw missing();
-    if (!(await githubTablesReady(client))) return [];
+    if (!(await githubTablesReady(client))) return { data: [], connected: false };
     const result = await client.query<{
       id: string; repository: string; number: number; url: string; title: string;
       state: PullRequestState; author_login: string | null; github_updated_at: Date;
@@ -217,10 +225,13 @@ export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: str
        WHERE cp.card_id = $1 AND cp.project_id = $2
        ORDER BY pr.github_updated_at DESC, pr.id LIMIT ${MAX_CARD_PULL_REQUESTS}`,
       [cardId, access.projectId]);
-    return result.rows.map((row) => ({
+    const connected = (await client.query(
+      "SELECT 1 FROM project_github_connections WHERE project_id = $1 AND workspace_id = $2 AND status = 'active'",
+      [access.projectId, access.workspaceId])).rows.length > 0;
+    return { connected, data: result.rows.map((row) => ({
       id: row.id, repository: row.repository, number: row.number, url: row.url, title: row.title,
       state: row.state, authorLogin: row.author_login, updatedAt: row.github_updated_at.toISOString(),
-    }));
+    })) };
   });
 }
 
@@ -350,7 +361,7 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
            SELECT 1 FROM card_pull_requests cp WHERE cp.card_id = c.id AND cp.pull_request_id = $4))`,
       [connection.projectId, connection.workspaceId, numbers, pr?.id ?? null]);
     const ids = scope.rows.map((row) => row.id);
-    await client.query('SELECT id FROM boards WHERE id = ANY($1::text[]) ORDER BY id FOR SHARE', [scope.rows.map((row) => row.board_id)]);
+    await client.query('SELECT id FROM boards WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE', [scope.rows.map((row) => row.board_id)]);
     await client.query('SELECT id FROM cards WHERE id = ANY($1::text[]) ORDER BY id FOR SHARE', [ids]);
     // Read again under the locks: only open cards on open boards may be linked, alerted or logged.
     const cards = await client.query<{
@@ -399,6 +410,12 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
           id: card.id, workspace_id: connection.workspaceId, project_id: connection.projectId, board_id: card.board_id, title: card.title,
         }, { id: pullRequestId, number: event.number, state: event.state, updatedAt: event.updatedAt });
       }
+    }
+    // Invalidate cached continuation pages when a link or its displayed state changes.
+    const affectedBoards = [...new Set(cards.rows.filter((card) => card.linked || targets.includes(card)).map((card) => card.board_id))];
+    if (affectedBoards.length) {
+      await client.query('UPDATE boards SET snapshot_version = snapshot_version + 1 WHERE id = ANY($1::text[]) AND project_id = $2 AND workspace_id = $3',
+        [affectedBoards, connection.projectId, connection.workspaceId]);
     }
     if (targets.length === 0) return finish('no_card', 'processed');
     await client.query('INSERT INTO github_webhook_deliveries (connection_id, delivery_id, body_sha256) VALUES ($1, $2, $3)', receipt);

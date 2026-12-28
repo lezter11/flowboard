@@ -1,6 +1,7 @@
 /**
  * Foreground polling scheduler. Pure (timers and clocks are injected) so it can be tested with fake timers.
- * One tick = one `run()`. Runs every ~15 s (+-20% jitter) while the tab is visible, backs off x2 up to 2 min after
+ * One tick = one `run()`. Runs every ~15 s while active and ~60 s after a minute without input.
+ * Applies +-20% jitter, backs off x2 up to 2 min after
  * failures, resets on success, and stops for good when `run` reports the session ended.
  */
 export type TickResult = 'ok' | 'failed' | 'signedOut';
@@ -29,6 +30,8 @@ export interface PollerState {
 }
 
 export const POLL_INTERVAL_MS = 15_000;
+const IDLE_AFTER_MS = 60_000;
+const IDLE_INTERVAL_MS = 60_000;
 export const POLL_MAX_BACKOFF_MS = 120_000;
 
 /** Delay before the next tick: interval x2^failures (capped), with +-jitter around it. */
@@ -51,11 +54,14 @@ export function createPoller(options: PollerOptions) {
   let running = false;
   let started = false;
   let lastRunAt = -Infinity;
+  let lastActivityAt = now();
+  let idleTimer = false;
 
   const emit = () => options.onChange?.({ ...state });
   const clear = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
-  const schedule = (ms: number) => {
+  const schedule = (ms: number, idle = false) => {
     clear();
+    idleTimer = idle;
     if (state.stopped || !started) return;
     timer = setTimeout(tick, ms);
   };
@@ -73,20 +79,31 @@ export function createPoller(options: PollerOptions) {
     running = false;
     if (state.stopped || !started) return;
     if (result === 'signedOut') { state.stopped = true; emit(); return; }
+    const recovered = state.failures > 0 && result === 'ok';
     if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else state.failures += 1;
     emit();
-    schedule(nextDelay(state.failures, { intervalMs, jitter, maxBackoffMs, random }));
+    const idle = !recovered && state.failures === 0 && now() - lastActivityAt >= IDLE_AFTER_MS;
+    const interval = idle ? Math.max(intervalMs, IDLE_INTERVAL_MS) : intervalMs;
+    schedule(nextDelay(state.failures, { intervalMs: interval, jitter, maxBackoffMs, random }), idle);
   }
 
   return {
     get state(): PollerState { return { ...state }; },
     start() { if (started || state.stopped) return; started = true; schedule(nextDelay(0, { intervalMs, jitter, maxBackoffMs, random })); },
     stop() { started = false; clear(); },
+    /** Resume the normal cadence once, without postponing ticks on repeated input. */
+    activity() {
+      lastActivityAt = now();
+      if (idleTimer && timer !== null && options.isVisible()) {
+        schedule(Math.max(0, lastRunAt + intervalMs - lastActivityAt));
+      }
+    },
     /** Run soon (visibility, focus, after the user's own save). Respects the minimum gap and a hidden tab. */
     poke(delayMs = 0) {
       if (state.stopped || !started || running) return;
       if (!options.isVisible()) return;
-      const wait = Math.max(delayMs, lastRunAt + minGapMs - now(), 0);
+      lastActivityAt = now();
+      const wait = Math.max(delayMs, lastRunAt + minGapMs - lastActivityAt, 0);
       schedule(wait);
     },
     /** The tab was hidden: stop the timer so nothing runs in the background. */

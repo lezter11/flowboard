@@ -6,7 +6,7 @@ import { MenuButton } from '@/components/ui/action-menu';
 import { takeTour } from '@/lib/tours';
 import { useSession } from '@/lib/session';
 
-/** Account menu: who is signed in (read only), Settings, Connections, Sign out. It opens above the sidebar's user row. */
+/** Account menu: who is signed in (read only), Settings, Integrations, Sign out. It opens above the sidebar's user row. */
 export function UserMenu({ className, label, settingsProject, children }: { className?: string; label: string; /** Keeps Settings on the project the sidebar shows. */ settingsProject?: string | null; children: ReactNode }) {
   const { state, signOut } = useSession();
   const actor = state.status === 'ready' ? state.session.actor : null;
@@ -24,7 +24,7 @@ export function UserMenu({ className, label, settingsProject, children }: { clas
       )}
       items={[
         { kind: 'link', label: 'Settings', icon: 'settings', href: settings('account') },
-        { kind: 'link', label: 'Connections', icon: 'lock', href: settings('connections') },
+        { kind: 'link', label: 'Integrations', icon: 'lock', href: settings('integrations') },
         { kind: 'button', label: 'Start walkthrough', icon: 'grid', onSelect: () => window.dispatchEvent(new Event('start-practice')) },
         { kind: 'button', label: 'Take the tour', icon: 'grid', onSelect: () => takeTour('welcome') },
         { kind: 'separator' },

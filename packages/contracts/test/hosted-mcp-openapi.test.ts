@@ -21,11 +21,15 @@ test('hosted operation inventory adds discovery, OAuth, consent, connections and
   assert.ok(operation('/api/v1/mcp/connections/{connectionId}', 'delete'));
 });
 
-test('OAuth bearer authorizes only MCP; six existing PAT capabilities remain unchanged', () => {
+test('OAuth bearer authorizes only MCP; PAT has ten explicit capabilities', () => {
   const oauthRoutes = OPENAPI_ROUTES.filter(route => route.auth === 'oauth-mcp');
   assert.deepEqual(oauthRoutes.map(route => route.method).sort(), ['DELETE', 'GET', 'POST']);
   for (const route of oauthRoutes) assert.equal(route.path, '/mcp');
-  assert.equal(OPENAPI_ROUTES.filter(route => route.auth === 'session-or-token').length, 6);
+  assert.equal(OPENAPI_ROUTES.filter(route => route.auth === 'session-or-token').length, 10);
+  assert.deepEqual(OPENAPI_ROUTES.filter(route => route.patScope === 'cards:change')
+    .map(route => route.method + ' ' + route.path).sort(), [
+      'PATCH /cards/{cardId}', 'POST /cards/{cardId}/comments', 'POST /cards/{cardId}/move',
+    ]);
   assert.deepEqual(operation('/api/v1/mcp', 'post').security, [{oauthMcpBearer: []}]);
   assert.deepEqual(operation('/api/v1/projects', 'get').security, [{sessionCookie: []}, {personalAccessToken: []}]);
   assert.deepEqual(operation('/api/v1/mcp/connections', 'get').security, [{sessionCookie: []}]);

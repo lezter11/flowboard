@@ -91,6 +91,50 @@ test('a held tick (drag in progress) is retried instead of run', async () => {
   poller.stop(); mock.timers.reset();
 });
 
+test('idle tabs slow down and the first interaction catches up once', async () => {
+  const { poller, runs } = setup(['ok']);
+  poller.start();
+  for (let i = 0; i < 4; i++) await tickBy(15_000);
+  await tickBy(59_999); assert.equal(runs(), 4);
+  await tickBy(1); assert.equal(runs(), 5);
+  await tickBy(25_000); assert.equal(runs(), 5);
+  poller.activity();
+  poller.activity();
+  await tickBy(0); assert.equal(runs(), 6);
+  await tickBy(15_000); assert.equal(runs(), 7);
+  poller.stop(); mock.timers.reset();
+});
+
+test('frequent input keeps normal timing and never bypasses failure backoff', async () => {
+  const { poller, runs } = setup(['ok', 'ok', 'ok', 'ok', 'failed', 'ok']);
+  poller.start();
+  for (let i = 0; i < 15; i++) {
+    poller.activity();
+    await tickBy(5_000);
+  }
+  assert.equal(runs(), 5);
+  poller.activity();
+  await tickBy(29_999); assert.equal(runs(), 5);
+  await tickBy(1); assert.equal(runs(), 6);
+  poller.stop(); mock.timers.reset();
+});
+
+test('activity cannot restart a paused timer and focus restores normal timing', async () => {
+  let visible = true;
+  const { poller, runs } = setup(['ok'], { visible: () => visible });
+  poller.start();
+  await tickBy(65_000);
+  visible = false;
+  poller.pause();
+  poller.activity();
+  await tickBy(90_000); assert.equal(runs(), 1);
+  visible = true;
+  poller.poke();
+  await tickBy(0); assert.equal(runs(), 2);
+  await tickBy(15_000); assert.equal(runs(), 3);
+  poller.stop(); mock.timers.reset();
+});
+
 test('age text', () => {
   assert.equal(describeAge(null, 1000), '');
   assert.equal(describeAge(0, 2000), 'Updated just now');

@@ -3,10 +3,10 @@ import { HttpError } from '../http/errors.ts';
 
 /**
  * Quota locks and counts for the own-projects limits (B-17, B-18; edge-case review F-02, F-03).
- * Lock order inside one transaction: quota advisory locks first (user, then project), then the
- * existing authorization row locks, then the idempotency replay, then the rate limit, then the count.
- * An advisory lock is only taken before row locks, never upgraded from a row lock, so the order cannot
- * form a cycle with the existing board-then-card order.
+ * Take user quota before project quota, then lock project resources, check replay,
+ * spend the rate allowance and count seats. Acceptance and departure first lock
+ * the active user, matching account removal. Never upgrade an authorization row
+ * into a project quota lock.
  */
 
 export type QuotaScope = 'owned_projects' | 'boards_per_project' | 'members' | 'pending_invitations' | 'owned_projects_total' | 'boards_per_project_total' | 'pinned_boards';

@@ -29,7 +29,7 @@ const cookies: Record<string, string> = {};
 const json = (response: { json(): Promise<unknown> }): Promise<any> => response.json();
 const api = (path: string, init?: RequestInit) => app.request(`${origin}${path}`, init);
 
-async function issue(actor = 'owner', scope = 'projects:read boards:read cards:read cards:create offline_access') {
+async function issue(actor = 'owner', scope = 'projects:read boards:read cards:read cards:create offline_access', allowChange = false) {
   const registered = await api(`${root}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ client_name: 'Synthetic mounted client', redirect_uris: [callback] }) });
   assert.equal(registered.status, 201, `register ${registered.status}`);
@@ -44,7 +44,7 @@ async function issue(actor = 'owner', scope = 'projects:read boards:read cards:r
   const view = await api(`${root}/authorization-requests/${requestId}`, { headers });
   assert.equal(view.status, 200);
   const decision = await api(`${root}/authorization-requests/${requestId}/decision`, { method: 'POST', headers,
-    body: JSON.stringify({ decision: 'allow', projectId: 'mcp_project_a', csrfToken: (await json(view)).data.csrfToken }) });
+    body: JSON.stringify({ decision: 'allow', allowCreate: true, allowChange, projectId: 'mcp_project_a', csrfToken: (await json(view)).data.csrfToken }) });
   assert.equal(decision.status, 200);
   const code = new URL((await json(decision)).data.redirectUrl).searchParams.get('code')!;
   const exchanged = await api(`${root}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -169,6 +169,54 @@ test('trusted MCP card detail dispatch preserves its machine projection on a one
   assert.equal(detail.id, cardId);
   assert.equal(detail.createdBy.id, 'mcp_member');
   assert.equal(Object.hasOwn(detail, 'documentLinks'), false);
+});
+
+test('changes require fresh consent and replay only after current access checks', { timeout: 30000 }, async () => {
+  const original = await issue();
+  const created = await tool(original.access_token, 'flowboard_create_card', {
+    operationId: crypto.randomUUID(), boardId: 'mcp_board_a', column: 'mcp_column_a', title: 'Scope probe',
+  });
+  assert.notEqual(created.isError, true);
+  const cardId = JSON.parse(created.content[0].text).id;
+  const comment = { cardId, operationId: crypto.randomUUID(), body: 'Confirm retry protection' };
+  assert.equal((await tool(original.access_token, 'flowboard_comment_on_card', comment)).isError, true);
+  const scope = 'cards:read cards:change';
+  const writer = await issue('member', scope, true);
+  const viewer = await issue('viewer', scope, true);
+  assert.equal((await tool(viewer.access_token, 'flowboard_comment_on_card', comment)).isError, true);
+  assert.equal((await tool(writer.access_token, 'flowboard_list_my_cards', { projectId: 'mcp_project_b' })).isError, true);
+  const call = () => tool(writer.access_token, 'flowboard_comment_on_card', comment);
+  const first = await call();
+  assert.notEqual(first.isError, true);
+  assert.equal(JSON.parse((await call()).content[0].text).replayed, true);
+  assert.equal((await tool(writer.access_token, 'flowboard_comment_on_card', { ...comment, body: 'Different' })).isError, true);
+  const before = JSON.parse((await tool(writer.access_token, 'flowboard_get_card', { cardId })).content[0].text);
+  const assign = { cardId, operationId: crypto.randomUUID(), userId: 'mcp_member', assigned: true, expectedVersion: before.version };
+  const assigned = await tool(writer.access_token, 'flowboard_assign_card', assign);
+  assert.notEqual(assigned.isError, true);
+  assert.equal((await tool(writer.access_token, 'flowboard_assign_card', {
+    ...assign, assigned: false, operationId: crypto.randomUUID(),
+  })).isError, true, 'stale removal must not overwrite the assignment');
+  const tasks = await tool(writer.access_token, 'flowboard_list_my_cards', { projectId: 'mcp_project_a' });
+  assert.ok(JSON.parse(tasks.content[0].text).data.some((item: { id: string }) => item.id === cardId));
+  const current = JSON.parse((await tool(writer.access_token, 'flowboard_get_card', { cardId })).content[0].text);
+  assert.deepEqual(current.assigneeIds, ['mcp_member']);
+  const board = await tool(original.access_token, 'flowboard_get_board_columns', { boardId: 'mcp_board_a' });
+  const move = { cardId, operationId: crypto.randomUUID(), toColumnId: 'mcp_column_a',
+    expectedVersion: current.version, expectedBoardVersion: JSON.parse(board.content[0].text).version };
+  assert.notEqual((await tool(writer.access_token, 'flowboard_move_card', move)).isError, true);
+  assert.equal(JSON.parse((await tool(writer.access_token, 'flowboard_move_card', move)).content[0].text).replayed, true);
+  const events = await pool.query("SELECT safe_changes->'source' AS source FROM activity_log WHERE card_id=$1 AND action='comment_created'", [cardId]);
+  assert.equal(events.rowCount, 1);
+  assert.equal(events.rows[0].source.type, 'mcp_oauth');
+  await pool.query("DELETE FROM board_grants WHERE board_id='mcp_board_a' AND user_id='mcp_member'");
+  try {
+    assert.equal((await call()).isError, true);
+    assert.equal((await tool(writer.access_token, 'flowboard_get_card', { cardId })).isError, true);
+  } finally {
+    await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)
+      VALUES('mcp_board_a','mcp_project_a','mcp_ws','mcp_member','mcp_owner') ON CONFLICT DO NOTHING`);
+  }
 });
 
 test('create replay survives access refresh, preserves provenance and fails after disconnect', async () => {

@@ -281,6 +281,17 @@ export async function createInvitation(
   return { invitation, rawToken, outboxId };
 }
 
+// Account removal locks the user before memberships and invitations. Hold this
+// shared lock until commit so suspension cannot invalidate the session mid-write.
+export async function lockActiveInvitationActor(client: pg.ClientBase, userId: string) {
+  const result = await client.query<{ email: string; google_email_conflict: boolean }>(
+    "SELECT email, google_email_conflict FROM users WHERE id=$1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid' FOR SHARE",
+    [userId],
+  );
+  if (!result.rows[0]) throw HttpError.unauthorized('Account unavailable.');
+  return result.rows[0];
+}
+
 /**
  * Accepts a matching project invitation using a raw single-use token.
  */
@@ -290,6 +301,7 @@ export async function acceptInvitation(
   rawToken: string,
   limits: Limits = { ...DEFAULT_LIMITS },
 ): Promise<AcceptInvitationResult> {
+  const recipient = await lockActiveInvitationActor(client, actor.id);
   // 1. Compute SHA-256 of rawToken
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
@@ -339,13 +351,7 @@ export async function acceptInvitation(
     throw HttpError.badRequest('Invitation has expired.', 'INVITATION_EXPIRED');
   }
 
-  // Re-read while holding a row lock. Google sign-in can change the contact address
-  // after authentication middleware, and a known address collision disables invites.
-  const recipient = (await client.query<{ email: string; google_email_conflict: boolean }>(
-    'SELECT email, google_email_conflict FROM users WHERE id = $1 FOR SHARE',
-    [actor.id],
-  )).rows[0];
-  if (!recipient || recipient.google_email_conflict ||
+  if (recipient.google_email_conflict ||
       invitation.email.toLowerCase() !== recipient.email.trim().toLowerCase()) {
     throw HttpError.forbidden(
       'Authenticated email does not match invitation recipient.',
@@ -955,6 +961,8 @@ export async function leaveProject(
   projectId: string,
   idempotencyKey: string,
 ): Promise<LeaveProjectResult> {
+  const user = await lockActiveInvitationActor(client, actor.id);
+  const actorEmail = user.google_email_conflict ? null : user.email.trim();
   await lockProjectQuota(client, projectId);
   // 1. Resolve project existence and workspace ownership
   const prjRes = await client.query<{
@@ -1021,12 +1029,6 @@ export async function leaveProject(
     safeChanges: { userId: actor.id, role: membership.role },
   });
 
-  // 3b. Lock the current usable email so a concurrent Google refresh cannot change recipient authority.
-  const userRes = await client.query<{ email: string }>(
-    'SELECT BTRIM(email) AS email FROM users WHERE id = $1 AND NOT google_email_conflict FOR SHARE',
-    [actor.id],
-  );
-  const actorEmail = userRes.rows[0]?.email;
   if (actorEmail) {
     const revoked = await client.query<{ id: string; role: string }>(
       `UPDATE project_invitations

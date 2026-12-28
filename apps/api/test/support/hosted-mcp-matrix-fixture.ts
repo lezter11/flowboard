@@ -33,7 +33,7 @@ export async function hostedMcpMatrixFixture(app: ReturnType<typeof createApp>, 
   async function code() {
     const request = await pending();
     const approved = await call(`${root}/authorization-requests/${request.requestId}/decision`, { method: 'POST', headers: request.headers,
-      body: JSON.stringify({ decision: 'allow', projectId, csrfToken: request.csrfToken }) });
+      body: JSON.stringify({ decision: 'allow', allowCreate: true, projectId, csrfToken: request.csrfToken }) });
     assert.equal(approved.status, 200);
     const redirect = new URL((await json(approved)).data.redirectUrl);
     assert.equal(redirect.origin, 'https://claude.ai');

@@ -77,13 +77,13 @@ test('B-7 invitations: per inviter and per project limits hold across rotating c
     'SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS now_s',
   );
   const remainingSeconds = 60 - Number(clock.rows[0]!.now_s) % 60;
-  if (remainingSeconds < 10) {
+  if (remainingSeconds < 35) {
     t.diagnostic('Aligning invitation quota assertions with a fresh fixed database-clock minute.');
     await new Promise((resolve) => setTimeout(resolve, remainingSeconds * 1000 + 50));
   }
 
-  await t.test('an inviter gets 20 a minute, then 429 with a retry hint, whatever the client address', async () => {
-    for (let i = 0; i < 20; i++) {
+  await t.test('an inviter gets 100 a minute, then 429 with a retry hint, whatever the client address', async () => {
+    for (let i = 0; i < 100; i++) {
       const res = await invite(fx.project, fx.m1.session);
       assert.equal(res.status, 201, await res.clone().text());
     }
@@ -94,7 +94,7 @@ test('B-7 invitations: per inviter and per project limits hold across rotating c
     assert.ok(body.error.details.retryAfterSeconds >= 1);
   });
 
-  await t.test('a second manager shares the project allowance: 30 a minute in total', async () => {
+  await t.test('a second manager shares the project allowance: 110 a minute in total', async () => {
     for (let i = 0; i < 10; i++) {
       assert.equal((await invite(fx.project, fx.m2.session)).status, 201);
     }
@@ -108,8 +108,8 @@ test('B-7 invitations: per inviter and per project limits hold across rotating c
       `SELECT COALESCE(SUM(request_count), 0)::int AS n FROM rate_limit_windows WHERE bucket = 'invite-project' AND client_key = $1`,
       [fx.project],
     );
-    assert.equal(window.rows[0]!.n, 30);
-    assert.equal(await count('invite-inviter', fx.m1.user.id), 20);
+    assert.equal(window.rows[0]!.n, 110);
+    assert.equal(await count('invite-inviter', fx.m1.user.id), 100);
   });
 
   await t.test('an idempotent replay does not spend the allowance', async () => {
@@ -137,8 +137,8 @@ test('B-7 invitations: per inviter and per project limits hold across rotating c
     const hourStart = Math.floor(Date.now() / 1000 / 3600) * 3600;
     await pool.query(
       `INSERT INTO rate_limit_windows (bucket, client_key, window_start, request_count)
-       VALUES ('invite-inviter-hour', $1, $2, 200)
-       ON CONFLICT (bucket, client_key, window_start) DO UPDATE SET request_count = 200`,
+       VALUES ('invite-inviter-hour', $1, $2, 750)
+       ON CONFLICT (bucket, client_key, window_start) DO UPDATE SET request_count = 750`,
       [fresh.m1.user.id, hourStart],
     );
     const res = await invite(fresh.project, fresh.m1.session);

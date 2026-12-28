@@ -9,7 +9,7 @@ export interface RateLimiter {
 
 // Binding names are the wrangler.jsonc `ratelimits[].name` values.
 export const RATE_LIMIT_BINDINGS = {
-  FB_RL_WRITES: { limit: 60, periodSeconds: 60 },
+  FB_RL_WRITES: { limit: 6000, periodSeconds: 60 },
   // GitHub deliveries, before the signature is known. Counted per webhook address and sender.
   FB_RL_WEBHOOKS: { limit: 300, periodSeconds: 60 },
 } as const;
@@ -40,27 +40,36 @@ export function softBindingsFor(method: string, path: string): RateLimitBinding[
 
 // Limits from docs/RATE_LIMITING.md. Each bucket counts per client key in a fixed window.
 export const WINDOW_BUCKETS = {
-  auth: { limit: 10, windowSeconds: 60 },
-  'mcp-oauth-authorize': { limit: 10, windowSeconds: 60 },
-  'mcp-oauth-token': { limit: 30, windowSeconds: 60 },
-  'mcp-oauth-revoke': { limit: 30, windowSeconds: 60 },
-  'mcp-oauth-consent': { limit: 10, windowSeconds: 60 },
+  'auth-callback': { limit: 600, windowSeconds: 60 },
+  'person-import': { limit: 5, windowSeconds: 60 },
+  'person-upload-finalize': { limit: 20, windowSeconds: 60 },
+  'person-upload-content': { limit: 20, windowSeconds: 60 },
+  'person-upload': { limit: 20, windowSeconds: 60 },
+  'mcp-protocol-user': { limit: 240, windowSeconds: 60 },
+  'mcp-create-user': { limit: 60, windowSeconds: 60 },
+  auth: { limit: 600, windowSeconds: 60 },
+  'mcp-oauth-authorize': { limit: 600, windowSeconds: 60 },
+  'mcp-oauth-token': { limit: 1200, windowSeconds: 60 },
+  'mcp-oauth-revoke': { limit: 600, windowSeconds: 60 },
+  'mcp-oauth-consent': { limit: 600, windowSeconds: 60 },
   'mcp-oauth-consent-user': { limit: 10, windowSeconds: 60 },
-  'mcp-oauth-register': { limit: 5, windowSeconds: 60 },
-  'mcp-oauth-register-hour': { limit: 20, windowSeconds: 3600 },
+  'mcp-oauth-register': { limit: 60, windowSeconds: 60 },
+  'mcp-oauth-register-hour': { limit: 1000, windowSeconds: 3600 },
   'mcp-protocol': { limit: 120, windowSeconds: 60 },
   'mcp-create': { limit: 30, windowSeconds: 60 },
-  invite: { limit: 10, windowSeconds: 60 },
-  import: { limit: 5, windowSeconds: 60 },
-  upload: { limit: 10, windowSeconds: 60 },
+  invite: { limit: 600, windowSeconds: 60 },
+  import: { limit: 600, windowSeconds: 60 },
+  'upload-content': { limit: 1200, windowSeconds: 60 },
+  'upload-finalize': { limit: 1200, windowSeconds: 60 },
+  upload: { limit: 1200, windowSeconds: 60 },
   // Signed GitHub deliveries, counted per connection after the signature check.
   'github-webhook': { limit: 300, windowSeconds: 60 },
   // Invitation scope limits, counted per authenticated inviter and per project on top of the per-IP
   // 'invite' bucket (B-7, FB-AUD-05). Counted only after the actor is shown to hold the grant.
-  'invite-inviter': { limit: 20, windowSeconds: 60 },
-  'invite-inviter-hour': { limit: 200, windowSeconds: 3600 },
-  'invite-project': { limit: 30, windowSeconds: 60 },
-  'invite-project-hour': { limit: 300, windowSeconds: 3600 },
+  'invite-inviter': { limit: 100, windowSeconds: 60 },
+  'invite-inviter-hour': { limit: 750, windowSeconds: 3600 },
+  'invite-project': { limit: 110, windowSeconds: 60 },
+  'invite-project-hour': { limit: 900, windowSeconds: 3600 },
   // Own-projects creates, counted per actor id (edge-case review rule 14, F-19).
   'project-create': { limit: 5, windowSeconds: 60 },
   'project-create-hour': { limit: 30, windowSeconds: 3600 },
@@ -90,20 +99,17 @@ export interface WindowCounter {
 export function windowBucketsFor(method: string, path: string): WindowBucket[] {
   if (path.startsWith('/health/')) return [];
   const buckets: WindowBucket[] = [];
-  if (path.startsWith('/api/v1/auth/google')) buckets.push('auth');
-  if (method === 'POST' && /^\/api\/v1\/projects\/[^/]+\/invitations$/.test(path)) buckets.push('invite');
+  if (path.startsWith('/api/v1/auth/google')) buckets.push(path === '/api/v1/auth/google/callback' ? 'auth-callback' : 'auth');
+  if (method === 'POST' && /^\/api\/v1\/projects\/[^/]+\/invitations(?:\/[^/]+\/resend)?$/.test(path)) buckets.push('invite');
   if (
     method === 'POST' &&
     (/^\/api\/v1\/boards\/[^/]+\/(card-)?imports$/.test(path) || /^\/api\/v1\/(card-)?imports\/[^/]+\/commit$/.test(path))
   ) {
     buckets.push('import');
   }
-  if (
-    method === 'POST' &&
-    (/^\/api\/v1\/cards\/[^/]+\/image-uploads$/.test(path) || /^\/api\/v1\/image-uploads\/[^/]+\/finalize$/.test(path))
-  ) {
-    buckets.push('upload');
-  }
+  if (method === 'POST' && /^\/api\/v1\/cards\/[^/]+\/image-uploads$/.test(path)) buckets.push('upload');
+  if (method === 'POST' && /^\/api\/v1\/image-uploads\/[^/]+\/finalize$/.test(path)) buckets.push('upload-finalize');
+  if (method === 'PUT' && /^\/api\/v1\/image-uploads\/[^/]+\/content$/.test(path)) buckets.push('upload-content');
   return buckets;
 }
 

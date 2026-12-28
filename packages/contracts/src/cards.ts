@@ -1,3 +1,4 @@
+import { pullRequestStateSchema } from './github.ts';
 import { z } from 'zod';
 import { cardDocumentLinksSchema } from './card-document-links.ts';
 import {
@@ -39,6 +40,13 @@ export const createCardInputSchema = z.object({
   expectedBoardVersion: z.number().int().nonnegative(),
 }).strict();
 export type CreateCardInput = z.infer<typeof createCardInputSchema>;
+
+// A machine may change only one person per operation, never replace an entire selection.
+export const machineAssignmentInputSchema = z.object({
+  userId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+  assigned: z.boolean(),
+  expectedVersion: z.number().int().nonnegative(),
+}).strict();
 
 export const updateCardInputSchema = z
   .object({
@@ -99,6 +107,7 @@ export const moveUndoInputSchema = z.object({
 export type MoveUndoInput = z.infer<typeof moveUndoInputSchema>;
 
 export const cardSummarySchema = z.object({
+  pullRequest: z.object({ state: pullRequestStateSchema, count: z.number().int().positive() }).optional(),
   id: z.string().min(1),
   boardId: z.string().min(1),
   columnId: z.string().min(1),
@@ -178,7 +187,7 @@ export const boardCardsQuerySchema = cardsQuerySchema.extend({
 });
 export type BoardCardsQuery = z.infer<typeof boardCardsQuerySchema>;
 
-/** My Tasks is always scoped to one explicitly selected project. */
+/** Legacy requests and workspace routes require an explicit project. */
 export const myTasksQuerySchema = z.object({
   projectId: z.string().trim().min(1),
   workspaceId: z.string().min(1).optional(),
@@ -187,6 +196,14 @@ export const myTasksQuerySchema = z.object({
   cursor: z.string().min(1).max(4096).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();
+export const myWorkQuerySchema = myTasksQuerySchema.omit({ workspaceId: true }).extend({
+  scope: z.literal('work'),
+  projectId: z.string().trim().min(1).optional(),
+  timezone: z.string().trim().min(1).max(100).refine(zone => {
+    try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; }
+    catch { return false; }
+  }),
+});
 export type MyTasksQuery = z.infer<typeof myTasksQuerySchema>;
 export const myTaskSummarySchema = cardSummarySchema.extend({
   projectName: z.string().optional(),

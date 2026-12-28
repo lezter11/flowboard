@@ -1,0 +1,11 @@
+✔ a preview only reads, reports hooks and rejects self, non-manager and over-quota successors (0.667042ms)
+✔ suspension transfers the named workspace, disconnects hooks and revokes access in one transaction (2.663958ms)
+✔ a changed preview or a failed hook disconnect rolls back ownership and credentials (0.9505ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 92.797041

@@ -21,7 +21,7 @@ import { useActiveProject } from '@/lib/active-project';
 import { projectTone } from '@/lib/portfolio';
 import { isSingleKey } from '@/lib/shortcut-rules';
 import { useSingleKeys } from '@/lib/shortcuts';
-import { lastBoardKey, readLastBoard, newCardBoard, openTaskCount, progressSummary, sidebarAccess, sidebarBoards, allProjectsLabel, visiblePins, pinActionState, type ManageItem } from '@/lib/sidebar-items';
+import { lastBoardKey, readLastBoard, newCardBoard, progressSummary, sidebarAccess, sidebarBoards, allProjectsLabel, visiblePins, pinActionState, type ManageItem } from '@/lib/sidebar-items';
 import { hiddenProjectsCount, sidebarProjects } from '@/lib/project-switcher';
 import { usePinnedBoards } from '@/lib/pinned-boards';
 import { PinIcon } from './pin-icon';
@@ -108,7 +108,6 @@ export function Rail() {
   const unread = unreadQuery.isSuccess && !unreadQuery.hasNextPage ? unreadQuery.items.filter((n) => !n.read).length : null;
   const overview = useProjectOverview(projectId ?? '', { enabled: !!projectId && !!session, refetchInterval: 60_000 });
   const counts = overview.isError ? undefined : overview.data;
-  const myOpen = actor ? openTaskCount(counts?.assignees, actor.id) : null;
   const progress = progressSummary(counts?.cards, counts?.readableBoardCount ?? 0);
 
   const onBoard = pathname === '/board';
@@ -221,7 +220,7 @@ export function Rail() {
 
       <m.nav className="rail-nav" aria-label="Primary" ref={nav} layoutScroll onKeyDown={arrows}>
         <div className="nav-group">
-          <NavLink href={query('/my-tasks', { project: project?.isArchived ? null : projectId })} mark={<Icon name="list" />} label="My tasks" active={pathname === '/my-tasks'} count={myOpen} countLabel={`open in ${project?.name}`} onNavigate={close} />
+          <NavLink href="/my-tasks" mark={<Icon name="list" />} label="My work" active={pathname === '/my-tasks'} onNavigate={close} />
           <NavLink tour="inbox" href="/inbox" mark={<Icon name="inbox" />} label="Inbox" active={pathname === '/inbox'} count={unread} countLabel="unread" onNavigate={close} />
           <NavLink tour="activity" href={query('/activity', { project: projectId })} mark={<Icon name="activity" />} label="Activity" active={pathname === '/activity'} onNavigate={close} />
         </div>

@@ -181,6 +181,13 @@ test('ten copies at once are applied once, and different pull requests at once a
   const many = await Promise.all(Array.from({ length: 8 }, async (_, i) => f.result(await f.deliver(c, prPayload({ title, number: 100 + i })))));
   assert.deepEqual(new Set(many), new Set(['processed']));
   assert.equal((await f.pulls('card')).length, 9);
+  const board = await f.read(await f.request('GET', '/boards/brd', 'member'));
+  const page = await f.read(await f.request('GET', '/boards/brd/cards', 'member'));
+  for (const cards of [board.columns.flatMap((column: any) => column.cards), page]) {
+    const card = cards.find((item: any) => item.id === 'card');
+    assert.deepEqual(card.pullRequest, { state: 'open', count: 9 });
+    assert.equal(JSON.stringify(card).includes('acme/website'), false);
+  }
   assert.equal((await f.history('card')).length, 9);
 });
 

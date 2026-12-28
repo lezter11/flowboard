@@ -120,7 +120,7 @@ const LEGACY_GOOGLE_SESSION_PREFIX = 'legacy_google_';
  * before taking other row locks. The database trigger revokes credentials issued before binding. */
 export async function lockUnconfirmedGoogleAccount(client: pg.ClientBase, userId: string): Promise<boolean> {
   const result = await client.query(
-    'SELECT 1 FROM users WHERE id = $1 AND google_subject IS NULL FOR NO KEY UPDATE', [userId],
+    "SELECT 1 FROM users WHERE id = $1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND google_subject IS NULL FOR NO KEY UPDATE", [userId],
   );
   return result.rowCount === 1;
 }
@@ -150,14 +150,16 @@ export async function createSession(
     created_at: Date;
   }>(
     `INSERT INTO sessions (id, user_id, expires_at, created_at)
-     VALUES ($1, $2, $3, $4)
+     SELECT $1, $2, $3, $4 FROM users
+     WHERE id = $2 AND (to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid'
+     FOR KEY SHARE
      RETURNING id, user_id, expires_at, created_at`,
     [tokenHash, userId, expiresAt.toISOString(), now.toISOString()],
   );
 
   const row = res.rows[0];
   if (!row) {
-    throw new Error('Failed to create session');
+    throw HttpError.unauthorized('Account unavailable.');
   }
 
   return {
@@ -194,7 +196,7 @@ export async function getSessionWithUser(
        u.avatar_url
      FROM sessions s
      JOIN users u ON s.user_id = u.id
-     WHERE s.id = $1 AND s.expires_at > NOW()
+     WHERE s.id = $1 AND s.expires_at > NOW() AND (to_jsonb(u)->>'suspended_at') IS NULL
        ${legacyEmail ? 'AND u.google_subject IS NULL' : ''}`,
     [tokenHash],
   );
@@ -282,7 +284,7 @@ export async function createDevUserAndSession(
 }
 
 /** An account removed while this request waited keeps its "Deleted person" name (scripts/remove-account.mjs). The row is re-read after the wait. */
-const NOT_REMOVED = "email NOT LIKE 'deleted-%@deleted.invalid'";
+const NOT_REMOVED = "(to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid'";
 
 export async function updateUserProfile(
   userId: string,

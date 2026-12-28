@@ -89,3 +89,49 @@ test('everyday limits, cleanup, mail retries and names on PostgreSQL', async (t)
     assert.equal((await f.request('GET', '/session', 'owner')).status, 401);
   });
 });
+
+import { fixedWindow } from './support/fixed-window.ts';
+
+
+test('500 distinct sessions from one IP can open the app, read tasks and save independently', async t => {
+  const { pool } = await lifecycleFixture(t);
+  const app = createApp(undefined, { pool, ...fixedWindow(), rateLimitBindingsRequired: true });
+  const users: { id: string; cookie: string }[] = [];
+  const shared = { 'cf-connecting-ip': '192.0.2.50', origin: 'http://localhost', 'content-type': 'application/json' };
+  for (let i = 0; i < 500; i++) {
+    const start = await app.request('http://localhost/api/v1/auth/google/start', { headers: shared },
+      { GOOGLE_CLIENT_ID: 'office-test.example' });
+    assert.equal(start.status, 302);
+    // Issue the session locally without contacting an external identity provider.
+    const login = await app.request('http://localhost/api/v1/session/dev-login', {
+      method: 'POST', headers: shared,
+      body: JSON.stringify({ email: `office-${i}@flowboard.example`, displayName: 'Office Member' }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    users.push({ cookie, id: ((await login.json()) as any).data.actor.id });
+  }
+  assert.equal(new Set(users.map(u => u.id)).size, 500);
+  await pool.query(`INSERT INTO project_memberships
+    (id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+    SELECT 'office_'||id,'prj','ws',id,'member','active',now(),now() FROM users WHERE id=ANY($1)`,
+    [users.map(u => u.id)]);
+  function request(index: number, path: string, method = 'GET') {
+    return app.request('http://localhost/api/v1/' + path, {
+      method,
+      headers: { ...shared, cookie: users[index]!.cookie },
+      ...(method === 'PATCH' ? { body: JSON.stringify({ displayName: 'Office Member ' + index }) } : {}),
+    });
+  }
+  const save = (index: number) => request(index, 'session/profile', 'PATCH');
+  for (let i = 0; i < users.length; i++) {
+    const session = await request(i, 'session');
+    assert.equal(session.status, 200);
+    assert.equal(((await session.json()) as any).data.actor.id, users[i]!.id);
+    assert.equal((await request(i, 'me/tasks?projectId=prj')).status, 200);
+    assert.equal((await save(i)).status, 200);
+  }
+  for (let n = 1; n < WINDOW_BUCKETS['person-write'].limit; n++) assert.equal((await save(0)).status, 200);
+  assert.equal((await save(0)).status, 429);
+  assert.equal((await save(1)).status, 200);
+});

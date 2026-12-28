@@ -24,3 +24,12 @@ test('history values and assignee sets are bounded; unresolved legacy references
   assert.deepEqual(rows.slice(1),[{label:'Assignees',before:'Former project member',after:'Former project member'}]);
   assert.deepEqual(activityDetails({action:'card_updated',safeChanges:{assigneeIds:['legacy-unresolved']}}),[{label:'Assignees',value:'Former project member'}]);
 });
+
+test('Hosted actions identify Claude without displaying credential details', () => {
+  for (const action of ['card_created', 'card_moved', 'card_updated', 'comment_created'] as const) {
+    const source = { type: 'mcp_oauth', credentialId: 'private', operationIdHash: 'private' };
+    const normal = describeActivity({ action, safeChanges: {} });
+    assert.equal(describeActivity({ action, safeChanges: { source } }).text, normal.text + ' through Claude');
+    assert.equal(describeActivity({ action, safeChanges: { source, redacted: true } }).text, normal.text);
+  }
+});

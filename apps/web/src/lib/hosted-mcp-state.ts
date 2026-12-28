@@ -39,5 +39,6 @@ export const CONNECTION_PERMISSIONS = {
   'projects:read': 'Read this project’s name',
   'boards:read': 'Read names and columns of boards you can open',
   'cards:read': 'Search and read cards you can open',
+  'cards:change': 'Move cards, add comments (up to 2,000 characters) and change assignments — text on a card can influence Claude, including what it writes into comments',
   'cards:create': 'Create cards where your role allows',
 } as const;

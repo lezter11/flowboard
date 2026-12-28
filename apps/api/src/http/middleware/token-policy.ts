@@ -10,6 +10,10 @@ export const PERSONAL_ACCESS_TOKEN_ROUTES = [
   { method: 'GET', path: '/api/v1/boards/:boardId/metadata', scope: 'boards:read', resource: 'board' },
   { method: 'GET', path: '/api/v1/projects/:projectId/cards/search', scope: 'cards:read', resource: 'project' },
   { method: 'GET', path: '/api/v1/cards/:cardId', scope: 'cards:read', resource: 'card' },
+  { method: 'GET', path: '/api/v1/me/tasks', scope: 'cards:read', resource: 'tasks' },
+  { method: 'POST', path: '/api/v1/cards/:cardId/move', scope: 'cards:change', resource: 'card' },
+  { method: 'POST', path: '/api/v1/cards/:cardId/comments', scope: 'cards:change', resource: 'card' },
+  { method: 'PATCH', path: '/api/v1/cards/:cardId', scope: 'cards:change', resource: 'card' },
   { method: 'POST', path: '/api/v1/boards/:boardId/cards', scope: 'cards:create', resource: 'board' },
 ] as const satisfies ReadonlyArray<{ method: string; path: string; scope: TokenScope; resource: string }>;
 
@@ -39,9 +43,16 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
   }
 
   const projectRestriction = c.get('tokenProjectId');
+  if (!projectRestriction && (matched.policy.resource === 'tasks' || matched.policy.scope === 'cards:change')) {
+    throw HttpError.forbidden('Choose a project when issuing this token.', 'TOKEN_PROJECT_FORBIDDEN');
+  }
   if (!projectRestriction || matched.policy.resource === 'directory') return;
 
   let projectId = matched.resourceId;
+  if (matched.policy.resource === 'tasks') {
+    const projects = new URL(c.req.url).searchParams.getAll('projectId');
+    projectId = projects.length === 1 ? projects[0] : undefined;
+  }
   if (matched.policy.resource === 'board') {
     const result = await getPool().query<{ project_id: string }>(
       'SELECT project_id FROM boards WHERE id = $1', [matched.resourceId],
@@ -55,8 +66,18 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
     );
     projectId = result.rows[0]?.project_id;
   }
-  if (!projectId) throw HttpError.notFound('Resource not found.', 'NOT_FOUND');
+  if (!projectId) {
+    throw HttpError.notFound(
+      matched.policy.resource === 'card' ? 'Card not found.' : 'Resource not found.',
+      'NOT_FOUND',
+    );
+  }
   if (projectId !== projectRestriction) {
+    // Match lockBoardAccess on card routes so project-bound tokens cannot probe
+    // whether a card ID exists (or is trashed/purged) in another project.
+    if (matched.policy.resource === 'card') {
+      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    }
     throw HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
   }
 }

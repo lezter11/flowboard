@@ -40,6 +40,8 @@ test('import repair: real workerd preserves blank/200-row/max-text XLSX and boun
     });
   });
   await runMigrations(pool);
+  // Imports are limited per person; this test sends many files, and that limit has its own test.
+  const clearImportWindow = () => pool.query("DELETE FROM rate_limit_windows WHERE bucket='person-import'");
   const actor = await createDevUserAndSession('worker-import@flowboard.example', 'Synthetic Import Worker', pool);
   await pool.query(`INSERT INTO workspaces(id,name,timezone,owner_id,created_at,updated_at) VALUES('ws','Worker imports','UTC',$1,NOW(),NOW())`, [actor.user.id]);
   await pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('prj','ws','Worker imports',NOW(),NOW())`);
@@ -87,6 +89,7 @@ test('import repair: real workerd preserves blank/200-row/max-text XLSX and boun
       'content-type': 'application/octet-stream',
       'cf-connecting-ip': '127.0.0.1'
     };
+    await clearImportWindow();
     const blank = await worker.fetch('https://localhost/api/v1/boards/brd/imports?defaultColumnId=col', {
       method: 'POST',
       headers,
@@ -106,6 +109,7 @@ test('import repair: real workerd preserves blank/200-row/max-text XLSX and boun
       dateStyle: true
     });
     const started = performance.now();
+    await clearImportWindow();
     const full = await worker.fetch('https://localhost/api/v1/boards/brd/imports?defaultColumnId=col', {
       method: 'POST',
       headers,
@@ -145,11 +149,13 @@ test('import repair: real workerd preserves blank/200-row/max-text XLSX and boun
         parts['xl/worksheets/sheet1.xml'] = Buffer.from(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${xml}</worksheet>`);
       });
       const before = performance.now();
+      await clearImportWindow();
       const rejected = await worker.fetch('https://localhost/api/v1/boards/brd/imports?defaultColumnId=col', { method: 'POST', headers: { ...headers, 'cf-connecting-ip': `127.0.0.${resourceCase++}` }, body: new Uint8Array(malicious).buffer });
       assert.equal(rejected.status, 422, name + ': ' + await rejected.clone().text());
       t.diagnostic(`actual local workerd resource rejection ${name} compressed_bytes=${malicious.length} elapsed_ms=${(performance.now()-before).toFixed(2)}`);
     }
     const rich = workbook([{ externalId:'0001-worker-literal', title:'Literal &#65;', description:'  Keep &amp;#x41;  ' }], { inlineStrings:true });
+    await clearImportWindow();
     const literalPreview=await worker.fetch('https://localhost/api/v1/boards/brd/imports?defaultColumnId=col',{method:'POST',headers:{...headers,'cf-connecting-ip':'127.0.0.25'},body:new Uint8Array(rich).buffer});
     assert.equal(literalPreview.status,201,await literalPreview.clone().text());
     const literalData=(await literalPreview.json() as any).data;
@@ -158,6 +164,7 @@ test('import repair: real workerd preserves blank/200-row/max-text XLSX and boun
     // escaped ampersands stress string processing while staying inside all caps.
     const maxTextBytes=workbook(Array.from({length:200},(_,i)=>({externalId:`max-text-${i}`,title:'Maximum description',description:'&'.repeat(20_000)})),{inlineStrings:true});
     const maxStarted=performance.now();
+    await clearImportWindow();
     const maxPreview=await worker.fetch('https://localhost/api/v1/boards/brd/imports?defaultColumnId=col',{method:'POST',headers:{...headers,'cf-connecting-ip':'127.0.0.26'},body:new Uint8Array(maxTextBytes).buffer});
     assert.equal(maxPreview.status,201,await maxPreview.clone().text());
     const maxData=(await maxPreview.json() as any).data;assert.equal(maxData.counts.new,200);assert.equal(maxData.counts.invalid,0);assert.equal(maxData.rows.length,200);

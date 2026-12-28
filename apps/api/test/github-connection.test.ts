@@ -22,7 +22,7 @@ test('only the Owner and a Project Manager can see or change the connection', as
     assert.equal((await f.request('GET', '/projects/prj2/github', 'manager')).status, 404);
   };
   await denyAll(`ghc_${crypto.randomUUID()}`);
-  assert.deepEqual(await f.read(await f.request('GET', '/projects/prj/github', 'owner')), { available: true, connection: null });
+  assert.deepEqual(await f.read(await f.request('GET', '/projects/prj/github', 'owner')), { available: true, exampleCardKey: await f.key('card'), connection: null });
   const c = await f.connect(['acme/website', 'acme/api']);
   await denyAll(c.connection.id);
 
@@ -88,7 +88,7 @@ test('a card\'s pull requests need the same access as the card, and never a toke
   await f.pool.query("UPDATE project_memberships SET status='removed' WHERE id='pm_viewer'");
   assert.equal((await f.request('GET', '/cards/card/pull-requests', 'viewer')).status, 404, 'removed from the project');
 
-  const pat = await createPersonalAccessToken(f.pool, { userId: f.actors.owner!.user.id, name: 'All scopes', scopes: ['projects:read', 'boards:read', 'cards:read', 'cards:create'] });
+  const pat = await createPersonalAccessToken(f.pool, { userId: f.actors.owner!.user.id, name: 'All scopes', projectId: 'prj', scopes: ['projects:read', 'boards:read', 'cards:read', 'cards:create'] });
   for (const [method, path] of [['GET', '/cards/card/pull-requests'], ['GET', '/projects/prj/github'], ['POST', '/projects/prj/github'], ['POST', `/projects/prj/github/${c.connection.id}/secret`], ['DELETE', `/projects/prj/github/${c.connection.id}`], ['POST', `/webhooks/github/${c.connection.id}`]] as const) {
     const response = await f.app.request(`${TEST_ORIGIN}/api/v1${path}`, { method, headers: { authorization: `Bearer ${pat.token}`, 'content-type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
     assert.equal(response.status, 403, `${method} ${path}`);
@@ -157,7 +157,7 @@ test('deployed before migration 0033: calm answers, no database errors, then it 
 
   // The same running app, after the migration.
   const { applied } = await runMigrations(f.pool);
-  assert.deepEqual(applied.map((m) => m.version), ['0033', '0034', '0035', '0036', '0037']);
+  assert.deepEqual(applied.map((m) => m.version), ['0033', '0034', '0035', '0036', '0037', '0038', '0039', '0040', '0041']);
   const c = await f.connect();
   assert.equal(await f.result(await f.deliver(c, prPayload({ title: await f.key('card') }))), 'processed');
   assert.equal((await f.pulls('card')).length, 1);

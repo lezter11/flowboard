@@ -54,6 +54,7 @@ wire('CardResponse', data(shared.cardSchema.omit({ documentLinks: true })), 'app
 wire('CardPatchResponse', shared.cardResponseSchema, 'apps/api/src/http/routes/cards.ts:PATCH cards/:cardId',
   'A fresh authorized browser save includes the link list. A replay returns only safe identifiers and versions in MinimalReplayResponse.');
 wire('CardSearchResponse', shared.cardListResponseSchema.extend({ activeCardCount: revision, matchingCardCount: revision }), 'apps/api/src/adapters/cards.ts:searchProjectCards');
+wire('MachineAssignmentInput', shared.machineAssignmentInputSchema, 'apps/api/src/http/routes/cards.ts');
 wire('MoveUndoInput', shared.moveUndoInputSchema, 'packages/contracts/src/cards.ts:moveUndoInputSchema');
 wire('GithubWebhookInput', z.looseObject({ action: z.string().optional(), pull_request: z.looseObject({}).optional(), repository: z.looseObject({}).optional() }),
   'apps/api/src/services/github-webhook.ts:readPullRequestEvent', 'GitHub defines this body. Only the fields of a pull_request event that Flowboard shows are read; a ping body is not read.');
@@ -80,6 +81,10 @@ wire('WorkspaceCreateRetiredError', z.object({ error: shared.errorDetailSchema.e
 wire('OwnershipTransferRetiredError', z.object({ error: shared.errorDetailSchema.extend({ code: z.literal('TRANSFER_OWNERSHIP_RETIRED') }) }), 'apps/api/src/http/routes/workspaces.ts:POST transfer-ownership');
 // Route-specific subsets avoid advertising ignored selectors on an otherwise shared filter family.
 wire('WorkspaceMyTasksQuery', (OPENAPI_SCHEMAS.MyTasksQuery!.schema as z.ZodObject).omit({ workspaceId: true }), 'apps/api/src/http/routes/cards.ts:GET workspace my-tasks');
+wire('MyTasksQuery', shared.myTasksQuerySchema.partial({projectId:true}).extend({
+  scope: shared.myWorkQuerySchema.shape.scope.optional(),
+  timezone: shared.myWorkQuerySchema.shape.timezone.optional(),
+}), 'apps/api/src/http/routes/cards.ts:GET me/tasks', 'Provide projectId alone for legacy assignments or scope=work and timezone for open assignments with an optional projectId.');
 
 OPENAPI_SCHEMAS.SaveNameInput!.notes = 'Both first/last parts normalize whitespace (including tabs) and must contain1..60 Unicode code points. Shared normalizeNamePart rejects disallowed control/format/line/paragraph separators; custom refinements/transforms are validated by Zod, not fully compiled into structural JSON Schema.';
 OPENAPI_SCHEMAS.MentionsList!.notes = 'At most20 UTF-16 spans. Shared refinements enforce start<end and nonoverlapping spans; handler checks verify actual body slices/current eligible recipient authority.';

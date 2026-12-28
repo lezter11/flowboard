@@ -12,7 +12,7 @@ export interface OpenApiRouteDefinition {
 /** Rich build-time operation bindings extend the original consumer metadata interface. */
 export interface OpenApiOperationDefinition extends OpenApiRouteDefinition {
   auth: 'public' | 'optional-session' | 'session' | 'session-or-token' | 'admin-secret' | 'local-test' | 'oauth-mcp' | 'github-signature';
-  patScope?: 'projects:read' | 'boards:read' | 'cards:read' | 'cards:create';
+  patScope?: 'projects:read' | 'boards:read' | 'cards:read' | 'cards:create' | 'cards:change';
   requestSchema?: string;
   querySchema?: string;
   requestKind?: 'json' | 'image' | 'xlsx' | 'form';
@@ -28,7 +28,7 @@ export interface OpenApiOperationDefinition extends OpenApiRouteDefinition {
 export const OPENAPI_SPEC_METADATA = {
   openapi: '3.1.0',
   info: { title: 'Flowboard API', version: '0.3.0',
-    description: 'Current mounted Node/Worker HTTP operations. Project membership plus board grants protect board-derived data; six PAT bearer capabilities are an explicit subset of session authority. Hosted MCP uses separate OAuth-only authority on its exact transport path, with standard unwrapped OAuth and JSON-RPC wire formats.' },
+    description: 'Current mounted Node/Worker HTTP operations. Project membership plus board grants protect board-derived data; ten PAT bearer capabilities are an explicit subset of session authority. Hosted MCP uses separate OAuth-only authority on its exact transport path, with standard unwrapped OAuth and JSON-RPC wire formats.' },
   servers: [{ url: '/', description: 'Current origin; paths include /api/v1 or root health namespace.' }],
 } as const;
 
@@ -107,13 +107,13 @@ add('GET','/boards/{boardId}/columns/{columnId}/placement','member','Get full-or
 add('GET','/boards/{boardId}/cards','viewer','Page active board cards or marked duplicates with a stable filter cursor','CardListResponse',{querySchema:'BoardCardsQuery',source:source('boards')});
 add('POST','/boards/{boardId}/cards','member','Create card atomically; credential-bound retry receipt for PAT callers','CardResponse',mutation('CreateCardInput',{status:201,auth:'session-or-token',patScope:'cards:create',source:source('cards')}));
 add('GET','/cards/{cardId}','viewer','Read card detail and public referenced people under current project/board access; card links require a browser session','CardDetailResponse',{auth:'session-or-token',patScope:'cards:read',source:source('cards'),variants:{session:'CardDetailResponse',personalAccessToken:'PatCardDetailResponse'}});
-add('PATCH','/cards/{cardId}','member','Save card fields or change duplicate resolution as Owner or Project Manager','CardPatchResponse',mutation('UpdateCardInput',{source:source('cards')}));
-add('POST','/cards/{cardId}/move','member','Move using canonical neighbors and card/board versions','CardResponse',mutation('MoveCardInput',{source:source('cards')}));
+add('PATCH','/cards/{cardId}','member','Bearer callers may only set one assignment with userId, assigned and expectedVersion. Sessions may edit fields or resolve duplicates with the required role.','CardPatchResponse',mutation('UpdateCardInput',{auth:'session-or-token',patScope:'cards:change',source:source('cards'),description:'Bearer callers (cards:change) must send MachineAssignmentInput (userId, assigned, expectedVersion) and receive { data: { id, version } } or MinimalReplayResponse on replay. Session callers send UpdateCardInput and receive CardPatchResponse or MinimalReplayResponse on replay.'}));
+add('POST','/cards/{cardId}/move','member','Move using canonical neighbors and card/board versions','CardResponse',mutation('MoveCardInput',{auth:'session-or-token',patScope:'cards:change',source:source('cards')}));
 add('POST','/cards/{cardId}/move-undo','member','Undo as new versioned move without overwriting intervening work','CardResponse',mutation('MoveUndoInput',{source:source('cards')}));
 add('GET','/projects/{projectId}/cards/search','viewer','Search active authorized cards within one project','CardSearchResponse',{querySchema:'CardsQuery',auth:'session-or-token',patScope:'cards:read',source:source('cards')});
-for(const path of ['/me/tasks','/workspaces/{workspaceId}/my-tasks']) add('GET',path,'viewer','Read own assignments in one required project with bounded cursor pages and due/priority filters; no cross-project aggregation','MyTasksResponse',{querySchema:path.startsWith('/workspaces/')?'WorkspaceMyTasksQuery':'MyTasksQuery',source:source('cards')});
+for(const path of ['/me/tasks','/workspaces/{workspaceId}/my-tasks']) add('GET',path,'viewer',path.startsWith('/workspaces/')?'Read own assignments in one required project':'Read own assignments by project or use scope=work and timezone for open cards across readable boards','MyTasksResponse',{...(path === '/me/tasks' ? {auth:'session-or-token' as const, patScope:'cards:read' as const} : {}),querySchema:path.startsWith('/workspaces/')?'WorkspaceMyTasksQuery':'MyTasksQuery',source:source('cards')});
 add('GET','/cards/{cardId}/comments','viewer','Read authorized chronological comments with strict bounded paging','CommentListResponse',{querySchema:'CommentsQuery',source:source('comments')});
-add('POST','/cards/{cardId}/comments','member','Post comment with validated UTF-16 mention spans','CommentResponse',mutation('PostCommentInput',{status:201,source:source('comments')}));
+add('POST','/cards/{cardId}/comments','member','Post comment with validated UTF-16 mention spans','CommentResponse',mutation('PostCommentInput',{auth:'session-or-token',patScope:'cards:change',status:201,source:source('comments'),description:'Session callers may post up to 10,000 characters with optional validated UTF-16 mention spans. Bearer callers (cards:change) are limited to plain-text comments of at most 2,000 characters with no mentions.'}));
 add('PATCH','/comments/{commentId}','member','Author-only comment edit; edits do not resend mentions','CommentResponse',mutation('EditCommentInput',{source:source('comments')}));
 add('DELETE','/comments/{commentId}','member','Author or Owner/Manager tombstones comment with expectedVersion','CommentDeleteResponse',mutation('DeleteCommentBodyInput',{querySchema:'DeleteCommentQuery',requestOptional:true,description:'Send expectedVersion in JSON or the canonical query value; when both are present they must agree. Unknown fields and malformed query shape are rejected before mutation.',source:source('comments')}));
 for(const [path,role] of [['/cards/{cardId}/activity','viewer'],['/projects/{projectId}/activity','manager'],['/workspaces/{workspaceId}/activity','owner']] as const) add('GET',path,role,'Read current authorized activity scope','ActivityListResponse',{querySchema:path.includes('/cards/')?'CardActivityQuery':path.startsWith('/projects/')?'ProjectActivityQuery':'ActivityFeedQuery',source:source('activity')});

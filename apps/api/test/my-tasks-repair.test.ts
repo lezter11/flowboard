@@ -110,3 +110,42 @@ test('Workspace calendar: invalid legacy timezone fails safely without silently 
   const r=await f.request('GET','/me/tasks?projectId=prj','member');assert.equal(r.status,503);
   const body=await r.json()as any;assert.equal(body.error.code,'CONFIG_ERROR');assert.equal(body.data,undefined);assert.equal(JSON.stringify(body).includes('Definitely'),false);
 });
+
+test('My work pages open assignments across projects, filters before paging and rechecks grants', async t => {
+  const f = await fixture(t);
+  const member = f.actors.member!.user.id;
+  await f.pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('other','ws','Other',NOW(),NOW())`);
+  await f.pool.query(`INSERT INTO boards(id,workspace_id,project_id,name,created_at,updated_at) VALUES('extra','ws','other','Extra',NOW(),NOW())`);
+  await f.pool.query(`INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+    VALUES('other-member','other','ws',$1,'member','active',NOW(),NOW())`,[member]);
+  await f.pool.query(`INSERT INTO columns(id,workspace_id,project_id,board_id,name,color,category,position,created_at,updated_at)
+    VALUES('extra-col','ws','other','extra','Next','#64748b','todo',0,NOW(),NOW())`);
+  await f.pool.query(`INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at)
+    VALUES('extra-card','ws','other','extra','extra-col','Personal','high',1000,'active',NOW(),NOW())`);
+  await f.pool.query(`INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at)
+    VALUES('extra-card',$1,'ws','other',NOW())`,[member]);
+  const read = async (extra='') => {
+    const response = await f.request('GET','/me/tasks?scope=work&timezone=Asia%2FKolkata&limit=3'+extra,'member');
+    assert.equal(response.status,200,await response.clone().text());
+    return await response.json() as Awaited<ReturnType<typeof getMyTasks>>;
+  };
+  assert.deepEqual((await read('&projectId=other')).data,[]);
+  await f.pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)
+    VALUES('extra','other','ws',$1,$2)`,[member,f.actors.owner!.user.id]);
+  const first = await read();
+  assert.equal(first.timezone,'Asia/Kolkata');
+  assert.equal(first.data.length,3);
+  assert.ok(first.nextCursor);
+  const ids=first.data.map(card=>card.id);
+  let cursor: string | null = first.nextCursor;
+  while(cursor && ids.length<12) {
+    const page=await read('&cursor='+encodeURIComponent(cursor));
+    ids.push(...page.data.map(card=>card.id));
+    cursor=page.nextCursor;
+  }
+  assert.deepEqual(ids,['task_1','task_2','task_3','task_4','task_5','task_6','extra-card','task_7','task_8']);
+  assert.deepEqual((await read('&projectId=other')).data.map(card=>card.projectName),['Other']);
+  await f.pool.query("DELETE FROM board_grants WHERE board_id='extra' AND user_id=$1",[member]);
+  assert.equal((await f.request('GET','/me/tasks?scope=work&timezone=Asia%2FKolkata&limit=3&cursor='+encodeURIComponent(first.nextCursor),'member')).status,409);
+  assert.deepEqual((await read('&due=none')).data.map(card=>card.id),['task_7','task_8']);
+});
