@@ -1,7 +1,8 @@
 import { takeTour, type TourId } from '@/lib/tours';
 
 type Release = {
-  id: Exclude<TourId, 'welcome'>;
+  // The walkthrough entry has no short tour, so it starts the walkthrough instead.
+  id: Exclude<TourId, 'welcome'> | 'sidebar-and-walkthrough';
   title: string;
   date?: { iso: string; label: string };
   features: ReadonlyArray<{ title: string; instructions: string }>;
@@ -10,6 +11,28 @@ type Release = {
 // Ship entries with the features they describe. Add the actual rollout date
 // when publishing a release and keep the newest group first.
 const releases: readonly Release[] = [
+  {
+    id: 'sidebar-and-walkthrough',
+    title: 'Easier sidebar and a hands-on walkthrough',
+    features: [
+      {
+        title: 'Practise with a sample project',
+        instructions: 'Choose your name at the bottom of the sidebar, then Start walkthrough. You build a sample project one step at a time, and can delete it at the end.',
+      },
+      {
+        title: 'Open any project from the sidebar',
+        instructions: 'Choose a project name to open its board, or the arrow beside it to see its boards. Opening one project closes the others, and the sidebar scrolls as one.',
+      },
+      {
+        title: 'Pin your boards',
+        instructions: 'Choose the pin beside a board, or Pin board in Board options. Up to five pinned boards stay above Projects. Only you see your pins.',
+      },
+      {
+        title: 'Clearer project list',
+        instructions: 'The open project’s name stays in view as you scroll. All, beside Projects, opens the full list, and creating a board shows which project it goes into.',
+      },
+    ],
+  },
   {
     id: 'plan-and-link',
     title: 'Calendar, checklists and links to your tools',
@@ -128,12 +151,16 @@ export function ReleaseNotesPanel() {
         <button type="button" className="btn sm" onClick={() => takeTour('welcome')}>Take the tour</button>
       </header>
       <div className="panel-body release-notes">
-        {releases.map((release) => (
+        {releases.map((release) => {
+          const { id } = release;
+          return (
           <article key={release.id} className="release-notes-entry" aria-labelledby={`release-${release.id}`}>
             <div className="release-notes-heading">
               <h3 id={`release-${release.id}`}>{release.title}</h3>
               {release.date && <time dateTime={release.date.iso}>{release.date.label}</time>}
-              <button type="button" className="btn sm" aria-label={`Show me: ${release.title}`} onClick={() => takeTour(release.id)}>Show me</button>
+              {id === 'sidebar-and-walkthrough'
+                ? <button type="button" className="btn sm" onClick={() => window.dispatchEvent(new Event('start-practice'))}>Start walkthrough</button>
+                : <button type="button" className="btn sm" aria-label={`Show me: ${release.title}`} onClick={() => takeTour(id)}>Show me</button>}
             </div>
             <ul className="release-notes-features">
               {release.features.map((feature) => (
@@ -144,7 +171,8 @@ export function ReleaseNotesPanel() {
               ))}
             </ul>
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

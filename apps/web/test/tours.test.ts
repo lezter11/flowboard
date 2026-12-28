@@ -57,7 +57,7 @@ test('each release has a tour and every short step points at a real source attri
   const manage = rail.match(/const MANAGE:[^=]+= \{([^]*?)\n\};/)?.[1] ?? '';
   const keys = Array.from(manage.matchAll(/(\w+):\s*\{\s*label:/g), match => match[1]);
   const notes = readFileSync(new URL('components/settings/release-notes-panel.tsx',root),'utf8');
-  assert.deepEqual(Object.keys(tours).slice(1).sort(), Array.from(notes.matchAll(/^    id: '([^']+)'/gm), m => m[1]).sort());
+  assert.deepEqual(Object.keys(tours).slice(1).sort(), Array.from(notes.matchAll(/^    id: '([^']+)'/gm), m => m[1]).filter(id => id !== 'sidebar-and-walkthrough').sort());
   for (const steps of Object.values(tours)) {
     for (const step of steps as readonly TourStep[]) {
       for (const name of [step.target, step.fallback].filter(Boolean)) {
