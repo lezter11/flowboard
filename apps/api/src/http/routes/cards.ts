@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { approvalRoutes } from './approval.ts';
 import {
   createCardInputSchema,
   updateCardInputSchema,
@@ -30,6 +31,7 @@ import { HttpError } from '../errors.ts';
 import { authMiddleware, requireTokenScope } from '../middleware/auth.ts';
 
 export const cardsRoutes = new Hono();
+cardsRoutes.route('/api/v1/cards', approvalRoutes);
 
 /** Keep card-scoped 404 responses identical across missing, cross-project and ungranted boards. */
 async function withCardNotFound<T>(fn: () => Promise<T>): Promise<T> {

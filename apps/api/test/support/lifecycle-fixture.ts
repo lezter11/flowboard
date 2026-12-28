@@ -9,23 +9,27 @@ import { runMigrations } from '../../src/adapters/migrations.ts';
 import { createDevUserAndSession } from '../../src/adapters/session.ts';
 import { importTestDatabaseUrl } from './import-database.ts';
 const connectionString=importTestDatabaseUrl();
-export async function lifecycleFixture(t: TestContext, legacy: boolean | number = false) {
+export async function lifecycleFixture(t: TestContext, legacy: boolean | number = false, runtime: boolean | 'create-cards' = false) {
   const schema = 'lifecycle_retention_' + crypto.randomUUID().replaceAll('-', '');
   const admin = new pg.Pool({
     connectionString,
     max: 1
   });
   await admin.query(`CREATE SCHEMA "${schema}"`);
-  const pool = new pg.Pool({
+  const config = {
     connectionString,
     max: 12,
     application_name: schema,
     options: `-c search_path=${schema}`,
     statement_timeout: 5000
-  });
+  };
+  let pool = new pg.Pool(config);
+  const role = 'runtime_' + crypto.randomUUID().replaceAll('-', '');
+  let created = false;
   t.after(async () => {
     await pool.end();
     await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+    if (created) await admin.query(`DROP ROLE "${role}"`);
     await admin.end();
   });
   if (legacy) {
@@ -52,6 +56,25 @@ export async function lifecycleFixture(t: TestContext, legacy: boolean | number 
     await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES('brd','prj','ws',$1,$2)`, [actors[name]!.user.id, actors.owner!.user.id]);
   }
   await pool.query(`INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at) VALUES('card','ws','prj','brd','col2','Discussion','medium',1000,'active',NOW(),NOW())`);
+  if (runtime) {
+    // The disposable harness login needs CREATEROLE. The feature connections
+    // themselves receive schema usage and only the four production DML grants.
+    await admin.query(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE`);
+    created = true;
+    await admin.query(`GRANT "${role}" TO CURRENT_USER`);
+    await admin.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${schema}" TO "${role}"`);
+    // Card creation calls nextval on the existing 0009 sequence, independently of table DML.
+    if (runtime === 'create-cards') await admin.query(`GRANT USAGE ON SEQUENCE "${schema}".card_key_seq TO "${role}"`);
+    await pool.end();
+    pool = new pg.Pool({ ...config, onConnect: async client => {
+      await client.query(`SET ROLE "${role}"`);
+    } });
+    const identity = await pool.query(`SELECT current_user AS login, pg_get_userbyid(relowner) AS owner
+      FROM pg_class WHERE oid='cards'::regclass`);
+    assert.equal(identity.rows[0].login, role);
+    assert.notEqual(identity.rows[0].owner, role);
+  }
   const app = createApp(async () => {}, {
     pool,
     rateLimiter: () => ({
@@ -96,6 +119,15 @@ export async function lifecycleFixture(t: TestContext, legacy: boolean | number 
   };
   return {
     schema,
+    // Exercise the interval between owner DDL and the upgrade script's final grants.
+    async withholdUpdate(table: 'summary_budget' | 'board_pr_moves' | 'board_requests') {
+      assert.ok(runtime);
+      await admin.query(`REVOKE UPDATE ON "${schema}"."${table}" FROM "${role}"`);
+    },
+    async withhold(table: 'summary_budget' | 'board_pr_moves' | 'board_requests', privilege: 'SELECT' | 'UPDATE' | 'DELETE') {
+      assert.ok(runtime);
+      await admin.query(`REVOKE ${privilege} ON "${schema}"."${table}" FROM "${role}"`);
+    },
     pool,
     app,
     actors,

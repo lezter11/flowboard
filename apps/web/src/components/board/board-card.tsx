@@ -1,4 +1,5 @@
 'use client';
+import { approvalLabels } from './card-approval';
 
 import { formatPersonName } from '@/lib/person-name';
 import { PullRequestChip } from './card-pull-requests';
@@ -113,6 +114,7 @@ function Card({ card, done, view, cardStyle, people, canMove, moveLocked = false
         <h3 className="card-title" id={`card-title-${card.id}`}>
           {preview ? <span className="card-open">{card.title}</span> : <button data-tour="card" className="card-open" type="button" data-tooltip={card.title} onClick={(event) => { event.stopPropagation(); onOpen(card, event.currentTarget); }}>{card.title}</button>}
         </h3>
+        {card.approval && <small>{approvalLabels[card.approval.status]}</small>}
         {card.pullRequest && <PullRequestChip {...card.pullRequest} />}
         {card.descriptionExcerpt ? <p className="card-desc">{card.descriptionExcerpt}</p> : null}
         {glass && (priority || deadline) ? <div className="card-signals">{priority}{deadline}</div> : null}

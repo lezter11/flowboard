@@ -1124,8 +1124,19 @@ async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Pr
     ORDER BY pr.github_updated_at DESC, pr.id LIMIT 1) AS pull_request`;
 }
 
-function pageCardDetails(alias: 'f' | 'page'): string {
+async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
+  const res = await db.query<{ ready: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_attribute
+       WHERE attrelid = to_regclass('cards') AND attname = 'approval' AND NOT attisdropped
+     ) AS ready`,
+  );
+  return res.rows[0]?.ready === true;
+}
+
+function pageCardDetails(alias: 'f' | 'page', hasApproval: boolean): string {
   return `
+    ${hasApproval ? `${alias}.approval` : 'NULL::jsonb AS approval'},
     (SELECT COUNT(*)::int FROM comments
      WHERE card_id = ${alias}.id AND deleted_at IS NULL) AS comment_count,
     (SELECT COUNT(*)::int FROM card_images WHERE card_id = ${alias}.id) AS image_count,
@@ -1259,6 +1270,7 @@ export async function getBoardSnapshot(
     };
 
     // 6. Matching counts in this same snapshot tell us whether another page exists.
+    const hasApproval = await approvalColumnReady(client);
     const cardsParamStart = 2 + filterClauses.params.length;
     const cardsQueryRes = await client.query<{
       id: string;
@@ -1275,6 +1287,7 @@ export async function getBoardSnapshot(
       image_count: number;
       assignee_ids: string[];
       card_key: string;
+      approval: CardSummary['approval'];
       pull_request: CardSummary['pullRequest'] | null;
       description_excerpt: string;
       checklist_total: number;
@@ -1296,6 +1309,7 @@ export async function getBoardSnapshot(
            c.version,
            c.created_at,
            c.updated_at,
+           ${hasApproval ? 'c.approval,' : ''}
            ROW_NUMBER() OVER (PARTITION BY c.column_id ORDER BY c.position ASC, c.id ASC) AS row_num
          FROM cards c
          JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
@@ -1304,7 +1318,7 @@ export async function getBoardSnapshot(
            ${filterClauses.sql}
        )
        SELECT f.id, f.board_id, f.column_id, f.title, f.card_key, f.description_excerpt, f.priority, f.due_date, f.position, f.version,
-              f.created_at, f.updated_at, ${pageCardDetails('f')}, ${await pullSummary(client, 'f')}, f.row_num,
+              f.created_at, f.updated_at, ${pageCardDetails('f', hasApproval)}, ${await pullSummary(client, 'f')}, f.row_num,
               checklist.checklist_total, checklist.checklist_done
        FROM (SELECT * FROM filtered_cards WHERE row_num <= $${cardsParamStart}) f
        ${checklistCountsLateral('f.description')}
@@ -1409,6 +1423,7 @@ export async function getBoardSnapshot(
         commentCount: c.comment_count,
         imageCount: c.image_count,
         key: c.card_key,
+        ...(c.approval && { approval: c.approval }),
         ...(c.pull_request && { pullRequest: c.pull_request }),
         descriptionExcerpt: c.description_excerpt,
         ...checklistField(c),
@@ -1589,6 +1604,7 @@ export async function listBoardCards(
   queryParams.push(limit + 1);
 
   // The page is chosen first; checklist lines are counted only for its cards.
+  const hasApproval = await approvalColumnReady(pool);
   const sql = `
     WITH page AS (SELECT
       c.id,
@@ -1603,7 +1619,7 @@ export async function listBoardCards(
       c.position,
       c.version,
       c.created_at,
-      c.updated_at
+      c.updated_at${hasApproval ? ',\n      c.approval' : ''}
     FROM cards c
     JOIN projects p ON p.id=c.project_id
     JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
@@ -1614,7 +1630,7 @@ export async function listBoardCards(
     ORDER BY c.position ASC, c.id ASC
     LIMIT $${limitParamIdx})
     SELECT page.id, page.board_id, page.column_id, page.title, page.card_key, page.description_excerpt, page.priority, page.due_date, page.position,
-      page.version, page.created_at, page.updated_at, ${pageCardDetails('page')}, ${await pullSummary(pool, 'page')},
+      page.version, page.created_at, page.updated_at, ${pageCardDetails('page', hasApproval)}, ${await pullSummary(pool, 'page')},
       checklist.checklist_total, checklist.checklist_done
     FROM page
     ${checklistCountsLateral('page.description')}
@@ -1627,6 +1643,7 @@ export async function listBoardCards(
     column_id: string;
     title: string;
     card_key: string;
+    approval: CardSummary['approval'];
     pull_request: CardSummary['pullRequest'] | null;
     description_excerpt: string;
     checklist_total: number;
@@ -1651,6 +1668,7 @@ export async function listBoardCards(
     columnId: c.column_id,
     title: c.title,
     key: c.card_key,
+    ...(c.approval && { approval: c.approval }),
     ...(c.pull_request && { pullRequest: c.pull_request }),
     descriptionExcerpt: c.description_excerpt,
     ...checklistField(c),

@@ -1,3 +1,4 @@
+import { requestForms } from './routes/request-forms.ts';
 import { jobHealth } from '../services/job-health.ts';
 import { HttpError } from './errors.ts';
 import { imageVerifierStorage, type ImageVerifier } from '../services/image-verifier.ts';
@@ -284,6 +285,7 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   app.route('', boardsRoutes);
   app.route('/api/v1', boardGrantsRoutes);
   app.route('', cardsRoutes);
+  app.route('', requestForms);
   app.route('/api/v1', commentsRoutes);
   app.route('/api/v1', trashRoutes);
   app.route('', imagesRoutes);

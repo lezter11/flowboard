@@ -1,3 +1,7 @@
+import { requireJson } from '../require-json.ts';
+import { settings } from '../../adapters/pr-moves.ts';
+import { inTransaction } from '../../adapters/github.ts';
+import { prMovesInputSchema, prMovesResponseSchema } from '@flowboard/contracts';
 import { Hono, type Context } from 'hono';
 import {
   cardPullRequestsResponseSchema, connectGithubInputSchema, githubIntegrationResponseSchema, githubSecretResponseSchema,
@@ -23,11 +27,6 @@ function actorId(c: Context): string {
 const cursorSecret = (c: Context): string | undefined =>
   (c.env as { CURSOR_SECRET?: string } | undefined)?.CURSOR_SECRET ?? process.env['CURSOR_SECRET'];
 
-function requireJson(c: Context): void {
-  const type = c.req.header('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
-  if (type !== 'application/json') throw HttpError.badRequest('Use application/json for this request.', 'INVALID_CONTENT_TYPE');
-}
-
 export function createGithubRoutes(options: { publicOrigin?: string } = {}) {
   const routes = new Hono<{ Variables: { requestId: string } }>();
 
@@ -37,6 +36,18 @@ export function createGithubRoutes(options: { publicOrigin?: string } = {}) {
     if (!key) return null;
     try { return { key, origin: getHostedMcpConfig(c, options.publicOrigin).origin }; } catch { return null; }
   };
+
+  routes.get('/boards/:boardId/pr-moves', authMiddleware, async (c) => {
+    const data = await inTransaction(getPool(c), db => settings(db, c.req.param('boardId'), actorId(c)));
+    return c.json(prMovesResponseSchema.parse({ data }));
+  });
+
+  routes.put('/boards/:boardId/pr-moves', authMiddleware, async (c) => {
+    requireJson(c);
+    const input = parseOrThrow(prMovesInputSchema, await c.req.json());
+    const data = await inTransaction(getPool(c), db => settings(db, c.req.param('boardId'), actorId(c), input));
+    return c.json(prMovesResponseSchema.parse({ data }));
+  });
 
   routes.get('/projects/:projectId/github', authMiddleware, async (c) =>
     c.json(githubIntegrationResponseSchema.parse({ data: await getGithubIntegration(getPool(c), c.req.param('projectId'), actorId(c), setupOf(c)) })));

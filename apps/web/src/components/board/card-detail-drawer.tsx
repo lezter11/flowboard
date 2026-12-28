@@ -18,6 +18,7 @@ import { dueInfo, formatShort, relativeTime } from '@/lib/dates';
 import { activityActor, describeActivity } from '@/lib/activity';
 import { ActivityDetails } from './activity-details';
 import { can, ROLE_META, normalizeRole, type Role } from '@/lib/roles';
+import { CardApproval } from './card-approval';
 import { useAssignablePeople, useProjectPeople } from '@/lib/assignee-people';
 import { EMPTY_ASSIGNEES, MAX_ASSIGNEES, NO_ACCESS_HINT, assignableList, canAddAssignee, describeIneligible, ineligibleFromFailure, peopleLoadError, ineligibleIds, namesFor, noBoardAccess, pickerState, saveBarText } from '@/lib/assignees';
 import { Icon } from '@/components/ui/icon';
@@ -587,11 +588,23 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
           </PropertyRow>
           <PropertyRow label="Due date" htmlFor="detailDue" unsaved={unsaved.has('dueDate')}>
             <div className="date-row">
-              <input className="control prop-control" id="detailDue" type="date" value={draft.dueDate} disabled={fieldsLocked} data-empty={!draft.dueDate || undefined} onChange={(event) => set('dueDate', event.target.value)} />
-              {editable && draft.dueDate && <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => set('dueDate', '')}><Icon name="x" className="icon-sm" /></button>}
+              <input className="control prop-control" id="detailDue" type="date" value={draft.dueDate} disabled={fieldsLocked} data-empty={!draft.dueDate || undefined} onChange={(event) => setDraft({dueDate:event.target.value, ...(!event.target.value && draft.repeat ? {repeat:null} : {})})} />
+              {editable && draft.dueDate && <button className="icon-btn" type="button" aria-label="Clear due date" title="Clear due date" onClick={() => setDraft({dueDate:'', ...(draft.repeat ? {repeat:null} : {})})}><Icon name="x" className="icon-sm" /></button>}
             </div>
             {due?.state === 'overdue' && <span className="due-flag">{due.detail ?? 'Overdue'}</span>}
           </PropertyRow>
+          {(draft.dueDate || draft.repeat) && base.repeat !== undefined && (
+            <PropertyRow label="Repeat" htmlFor="detailRepeat" unsaved={unsaved.has('repeat')}>
+              <select id="detailRepeat" className="control prop-control" style={{minHeight:44}}
+                disabled={fieldsLocked} value={draft.repeat ?? ''}
+                onChange={event => set('repeat', (event.target.value || null) as Card['repeat'])}>
+                <option value="">Off</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </PropertyRow>
+          )}
         </div>}
 
         <div className="detail-extras">
@@ -599,6 +612,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
 
           <CardImages cardId={card.id} boardId={card.boardId} role={discussionRole} count={card.imageCount} />
 
+          <CardApproval key={card.id} card={card} actorId={actorId} editable={editable} saved={onSaved} />
           {card.documentLinks !== undefined && <CardDocumentLinks
             links={can(role, 'edit') ? draft.documentLinks : base.documentLinks}
             editable={!!actorId && !duplicateMarked && !duplicateLocked && can(role, 'edit')}
@@ -606,7 +620,14 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
             onChange={(links) => set('documentLinks', links)}
           />}
 
-          <CardPullRequests cardId={card.id} cardKey={card.key} actorId={actorId} />
+          <CardPullRequests cardId={card.id} cardKey={card.key} actorId={actorId}
+            undo={editable && !markBlocked && !moving && can(role,'move') ? async move => {
+              try {
+                const result = await api.undoCardMove(card.id, { expectedVersion:move.version, expectedBoardVersion:move.boardVersion }, crypto.randomUUID());
+                session.moved(result.data.version, result.data.columnId ?? move.columnId);
+                void queryClient.invalidateQueries({ queryKey:['card-activity',card.id,actorId] });
+              } finally { onSaved(); }
+            } : undefined} />
         </div>
 
         <section className="detail-section" aria-label="Discussion and activity">
@@ -680,7 +701,7 @@ function CardActivity({ cardId, people }: { cardId: string; people: Map<string, 
         const name = activityActor(event.action, formatPersonName(event.actor ?? people.get(event.actorId), 'Former member'));
         return <article key={event.id} className="activity-item">
           <span className="activity-icon"><Icon name={view.icon} /></span>
-          <div className="activity-main"><div className="activity-text"><strong>{name}</strong> {view.text}</div><ActivityDetails item={event} /><time className="activity-time" dateTime={event.createdAt}>{relativeTime(event.createdAt)}</time></div>
+          <div className="activity-main"><div className="activity-text">{event.action === 'card_moved' && typeof event.safeChanges?.pullRequestNumber === 'number' ? null : <strong>{name} </strong>}{view.text}</div><ActivityDetails item={event} /><time className="activity-time" dateTime={event.createdAt}>{relativeTime(event.createdAt)}</time></div>
         </article>;
       })}
       {!unavailable && !stale && feed.hasNextPage && <button className="btn sm" type="button" disabled={feed.isFetching} onClick={() => void feed.fetchNextPage()}>{feed.isFetchingNextPage ? 'Loading history…' : 'Load more history'}</button>}

@@ -38,15 +38,15 @@ export function prPayload(o: PrOptions = {}) {
   };
 }
 
-export async function githubFixture(t: TestContext, legacy: boolean | number = false) {
+export async function githubFixture(t: TestContext, legacy: boolean | number = false, runtime = false) {
   setEnv(t, { CURSOR_SECRET: testCursorSecret(), APP_ORIGIN: TEST_ORIGIN });
-  const f = await lifecycleFixture(t, legacy);
+  const f = await lifecycleFixture(t, legacy, runtime);
   // A second project with the same key prefix, and a second board most people cannot open.
   await f.pool.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('prj2','ws','Sibling',NOW(),NOW())");
   for (const [board, project, column, card, title] of [['brd2', 'prj2', 'col_s', 'sibling_card', 'Sibling secret'], ['brd3', 'prj', 'col_p', 'private_card', 'Private board card']] as const) {
     await f.pool.query("INSERT INTO boards(id,workspace_id,project_id,name,created_at,updated_at) VALUES($1,'ws',$2,$1,NOW(),NOW())", [board, project]);
     await f.pool.query("INSERT INTO columns(id,workspace_id,project_id,board_id,name,color,category,position,created_at,updated_at) VALUES($1,'ws',$2,$3,'Todo','#64748b','todo',0,NOW(),NOW())", [column, project, board]);
-    await f.pool.query("INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at) VALUES($1,'ws',$2,$3,$4,$5,'medium',1000,'active',NOW(),NOW())", [card, project, board, column, title]);
+    await f.pool.query("INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at,card_number) VALUES($1,'ws',$2,$3,$4,$5,'medium',1000,'active',NOW(),NOW(),$6)", [card, project, board, column, title, card === 'sibling_card' ? 200001 : 200002]);
   }
   const key = async (card: string) => (await f.pool.query<{ key: string }>(
     "SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE c.id=$1", [card])).rows[0]!.key;

@@ -189,6 +189,9 @@ export const CATALOGUE: Record<string, Entry> = {
   MALFORMED_REQUEST: CLIENT_FAULT,
   BAD_REQUEST: CLIENT_FAULT,
   PAYLOAD_TOO_LARGE: payloadTooLarge,
+  PR_MOVES_UNAVAILABLE: e('Pull request moves are unavailable', 'Try again after Flowboard has been updated.'),
+  SUMMARY_UNAVAILABLE: e('Daily summaries are unavailable', 'Try again after Flowboard has been updated.'),
+  APPROVAL_UNAVAILABLE: e('Approvals are coming soon', 'This Flowboard still needs a small update before cards can be approved.'),
   PINNED_BOARDS_UNAVAILABLE: e('Pinned boards are coming soon', 'This Flowboard still needs a small update before boards can be pinned.'),
   // Session and roles
   UNAUTHORIZED: e('Your session ended', 'Sign in again to keep working. Your unsaved text stays on this page until you leave it.', 'signin'),
@@ -219,6 +222,7 @@ export const CATALOGUE: Record<string, Entry> = {
   VALIDATION_ERROR: e('Check what you entered', 'One of the fields is not valid. Fix it and save again.'),
   CONFLICT: stale,
   STALE_VERSION: stale,
+  VERSION_CONFLICT: stale,
   STALE_BOARD_VERSION: stale,
   ACCESS_CHANGED: e('Access changed', 'Someone changed who can open this board. The list is updated; try again.', 'retry'),
   STALE_CURSOR: e('The list changed', 'Reload the list to keep browsing.', 'reload'),

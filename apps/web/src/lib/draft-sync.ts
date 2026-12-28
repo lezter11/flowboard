@@ -1,9 +1,9 @@
 import type { CardDocumentLink } from '@flowboard/contracts';
 
 /** Keeps a user's unsaved card edits when the card changes on the server (polling, a colleague's save). */
-export interface CardFields { title: string; description: string; priority: string; dueDate: string; assigneeIds: string[]; columnId: string; documentLinks?: CardDocumentLink[] }
+export interface CardFields { repeat?: string | null | undefined; title: string; description: string; priority: string; dueDate: string; assigneeIds: string[]; columnId: string; documentLinks?: CardDocumentLink[] }
 
-const FIELDS = ['title', 'description', 'priority', 'dueDate', 'assigneeIds', 'columnId', 'documentLinks'] as const;
+const FIELDS = ['repeat', 'title', 'description', 'priority', 'dueDate', 'assigneeIds', 'columnId', 'documentLinks'] as const;
 const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? JSON.stringify(a) === JSON.stringify(b) : a === b);
 
 /**

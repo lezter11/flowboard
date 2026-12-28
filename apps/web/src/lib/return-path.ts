@@ -7,10 +7,10 @@ import { authorizationRequestId } from './hosted-mcp-state.ts';
  */
 export const APP_ROUTES = new Set([
   '/projects', '/project', '/board', '/activity', '/trash', '/people', '/inbox',
-  '/my-tasks', '/settings', '/import', '/add-card', '/all-work', '/connect',
+  '/my-tasks', '/settings', '/import', '/request', '/add-card', '/all-work', '/connect',
 ]);
 
-const ID_PARAM: Record<string, string> = { '/board': 'id', '/project': 'id', '/add-card': 'board' };
+const ID_PARAM: Record<string, string> = { '/board': 'id', '/project': 'id', '/request': 'key', '/add-card': 'board' };
 const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** `/signin?next=<route[?id=..]>` for an app route, plain `/signin` for anything else. */

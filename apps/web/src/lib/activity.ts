@@ -5,7 +5,7 @@ import { formatPersonName } from './person-name.ts';
 export interface ActivityView { icon: string; text: string; category: string }
 
 const FIELD_LABELS: Record<string, string> = {
-  title: 'the title', description: 'the description', priority: 'the priority', dueDate: 'the due date', assigneeIds: 'the assignees', assignees: 'the assignees', documentLinks: 'the links',
+  title: 'the title', description: 'the description', priority: 'the priority', dueDate: 'the due date', repeat: 'the repeat schedule', assigneeIds: 'the assignees', assignees: 'the assignees', documentLinks: 'the links',
 };
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -26,6 +26,7 @@ export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChange
   const c = raw.purged === true || raw.redacted === true ? {} : raw;
   const view = describeAction(item.action, c, subject);
   const source = c.source as { type?: unknown } | undefined;
+  if (source?.type === 'schedule') return { ...view, text: view.text + ' on a repeat schedule' };
   if (source?.type === 'mcp_oauth') return { ...view, text: view.text + ' through Claude' };
   if (source?.type === 'personal_access_token') return { ...view, text: view.text + ' through an access token' };
   return view;
@@ -35,11 +36,15 @@ function describeAction(action: ActivityItem['action'], c: Record<string, unknow
   switch (action) {
     case 'card_created': return { icon: 'plus', category: 'Cards', text: `created ${subject}` };
     case 'card_moved': {
+      if (typeof c.pullRequestNumber === 'number') return { icon: 'move', category: 'Moves', text: `Moved by pull request #${c.pullRequestNumber}` };
       const from = typeof c.fromColumnTitle === 'string' ? c.fromColumnTitle : null;
       const to = typeof c.toColumnTitle === 'string' ? c.toColumnTitle : null;
       return { icon: 'move', category: 'Moves', text: from && to ? `moved ${subject} from ${from} to ${to}` : `moved ${subject}` };
     }
     case 'card_updated': {
+      if (c.approval === 'pending') return { icon: 'edit', category: 'Cards', text: 'asked for approval on ' + subject };
+      if (c.approval === 'approved') return { icon: 'edit', category: 'Cards', text: 'approved ' + subject };
+      if (c.approval === 'changes') return { icon: 'edit', category: 'Cards', text: 'asked for changes on ' + subject };
       const fields = Object.keys(c).map((key) => FIELD_LABELS[key]).filter(Boolean) as string[];
       return { icon: 'edit', category: 'Cards', text: fields.length ? `updated ${fields.join(', ')} on ${subject}` : `updated ${subject}` };
     }

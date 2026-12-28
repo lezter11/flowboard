@@ -19,6 +19,7 @@ const APP_ROUTES = [
   '/my-tasks',
   '/settings',
   '/import',
+  '/request',
   '/add-card',
   '/all-work',
   '/invitation',

@@ -54,6 +54,10 @@ test('removing an account leaves the work, and no trace of the person', async (t
     await other.query('COMMIT'); await refused;
   } finally { other.release(); }
   await f.pool.query("DELETE FROM projects WHERE id='prj_new'"); await f.pool.query('DELETE FROM workspaces WHERE id=$1', [owned]);
+  await f.pool.query("INSERT INTO request_forms(board_id) VALUES ('brd')");
+  await f.pool.query("INSERT INTO board_requests(card_id,board_id,requester,original_title) VALUES ('card','brd',$1,'private')",[member.id]);
+  await f.pool.query("INSERT INTO daily_summary(user_id,timezone) VALUES ($1,'UTC')",[member.id]);
+  await f.pool.query("UPDATE cards SET approval=$1 WHERE id='card'",[{status:'changes',approverId:member.id,requesterId:owner.id}]);
   // The other order: the removal gets the lock first. A project create and a Google sign-in that were already under way must then give up.
   const profile = { subject: 'subject-quillon', email, displayName: name, avatarUrl: 'https://lh3.googleusercontent.com/quillon', firstName: 'Quillon', lastName: 'Farrow' };
   const gate = await f.pool.connect(); const google = await f.pool.connect();
@@ -64,6 +68,9 @@ test('removing an account leaves the work, and no trace of the person', async (t
     const create = f.request('POST', '/projects', 'member', { name: 'Orphan' }); await waiting(2);
     await google.query('BEGIN'); const signIn = assert.rejects(signInWithGoogle(google, profile, null), /account recovery/); await waiting(3);
     await gate.query('COMMIT'); await removal;
+    assert.equal((await f.pool.query('SELECT * FROM board_requests')).rowCount,0);
+    assert.equal((await f.pool.query('SELECT * FROM daily_summary')).rowCount,0);
+    assert.equal((await f.pool.query("SELECT approval FROM cards WHERE id='card'")).rows[0].approval,null);
     assert.deepEqual(await titles(), ['Deleted person mentioned you on a card', 'Someone mentioned you on a card', 'Tom Hill mentioned you on a card']);
     assert.equal((await create).status, 401); await signIn; await google.query('ROLLBACK');
   } finally { gate.release(); google.release(); }
@@ -257,5 +264,43 @@ test('account removal respects env limits, ignores sample projects, disconnects 
     assert.equal(disconnects[0].visibility_scope, 'project');
     assert.equal(disconnects[0].safe_changes.connectionId, hookOwnSecret);
     assert.equal(disconnects[0].safe_changes.reason, 'account_suspended');
+  } finally { client.release(); }
+});
+
+test('suspend keeps approval metadata while permanent removal clears approval and bumps snapshot_version', async t => {
+  const f = await lifecycleFixture(t);
+  const { pool, actors } = f;
+  const client = await pool.connect();
+  const owner = actors.owner!.user;
+  const member = actors.member!.user;
+  const viewer = actors.viewer!.user;
+  try {
+    const approval = { status: 'pending', approverId: member.id, requesterId: owner.id };
+    await pool.query("INSERT INTO request_forms(board_id) VALUES ('brd')");
+    await pool.query("INSERT INTO board_requests(card_id,board_id,requester,original_title) VALUES ('card','brd',$1,'private')", [member.id]);
+    await pool.query("INSERT INTO daily_summary(user_id,timezone) VALUES ($1,'UTC')", [member.id]);
+    await pool.query("UPDATE cards SET approval=$1 WHERE id='card'", [approval]);
+    const beforeBoard = Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version);
+    const beforeCard = Number((await pool.query("SELECT version FROM cards WHERE id='card'")).rows[0].version);
+
+    await removeAccount(client, member.email, { suspend: true });
+    assert.equal((await f.request('GET', '/session', 'member')).status, 401);
+    assert.deepEqual((await pool.query("SELECT approval FROM cards WHERE id='card'")).rows[0].approval, approval);
+    assert.equal((await pool.query('SELECT 1 FROM board_requests WHERE requester=$1', [member.id])).rowCount, 1);
+    assert.equal((await pool.query('SELECT 1 FROM daily_summary WHERE user_id=$1', [member.id])).rowCount, 1);
+    assert.equal(Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version), beforeBoard);
+
+    await removeAccount(client, member.email);
+    const afterCard = (await pool.query("SELECT approval, version FROM cards WHERE id='card'")).rows[0];
+    assert.equal(afterCard.approval, null);
+    assert.equal(Number(afterCard.version), beforeCard + 1);
+    assert.equal(Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version), beforeBoard + 1);
+    assert.equal((await pool.query('SELECT 1 FROM board_requests WHERE requester=$1', [member.id])).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM daily_summary WHERE user_id=$1', [member.id])).rowCount, 0);
+
+    // Removing a user with no approvals does not bump boards.snapshot_version unnecessarily.
+    const snapAfter = Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version);
+    await removeAccount(client, viewer.email);
+    assert.equal(Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version), snapAfter);
   } finally { client.release(); }
 });

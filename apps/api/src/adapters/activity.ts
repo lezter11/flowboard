@@ -288,7 +288,7 @@ export async function listProjectActivity(
   }
 
   if (options?.actorId) {
-    whereClause += ` AND a.actor_id = $${paramIdx++} AND a.action NOT LIKE 'pull\\_request\\_%'`; // GitHub did those
+    whereClause += ` AND a.actor_id = $${paramIdx++} AND a.action NOT LIKE 'pull\\_request\\_%' AND coalesce(a.safe_changes->'source'->>'type','') NOT IN ('github','schedule')`; // Automated changes
     params.push(options.actorId);
   }
 
@@ -443,7 +443,7 @@ export async function listWorkspaceActivity(
   }
 
   if (options?.actorId) {
-    whereClause += ` AND actor_id = $${paramIdx++} AND action NOT LIKE 'pull\\_request\\_%'`; // GitHub did those
+    whereClause += ` AND actor_id = $${paramIdx++} AND action NOT LIKE 'pull\\_request\\_%' AND coalesce(safe_changes->'source'->>'type','') NOT IN ('github','schedule')`; // Automated changes
     params.push(options.actorId);
   }
 
@@ -546,6 +546,7 @@ export async function redactCardActivity(
 /** Trusted server context only. Never a bearer value or caller-supplied actor. */
 export type ActivitySource =
   | { type: 'session' }
+  | { type: 'schedule' }
   // A signed GitHub webhook. actorId is then the person who connected the project, not the author.
   | { type: 'github' }
   | { type: 'personal_access_token' | 'mcp_oauth'; credentialId: string; operationIdHash: string };

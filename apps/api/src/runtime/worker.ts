@@ -1,3 +1,4 @@
+import { repeatCards } from '../services/repeating-cards.ts';
 import { ImagesBindingVerifier, type ImageVerifierBinding } from '../services/image-verifier-worker.ts';
 import type { ExecutionContext } from 'hono';
 import { createPool, queryDatabase } from '../adapters/postgres.ts';
@@ -17,7 +18,10 @@ import { cleanupGithubRecords } from '../adapters/github.ts';
 import { limitsFromEnv } from '../services/limits.ts';
 import { R2StorageDriver, runWithStorageDriver, type R2BucketBinding } from '../adapters/storage.ts';
 
+import { sendSummaries, summaryCap } from '../adapters/daily-summary.ts';
+
 export type WorkerBindings = MailEnv & {
+  DAILY_SUMMARY_CAP?: string;
   HYPERDRIVE: { connectionString: string };
   DATABASE_URL?: string;
   CURSOR_SECRET?: string;
@@ -137,7 +141,9 @@ export default {
         // Invitation mail is sent only when the mail configuration is complete (see mailerFromEnv).
         { name: 'outbox', run: () => processOutboxLease(pool, { mailer: mailerFromEnv(env) }) },
         // One reminder the day before and one on the day, in the workspace's morning.
+        { name: 'repeating-cards', run: () => repeatCards(pool) },
         { name: 'due-reminders', run: () => createDueReminders(pool) },
+        { name: 'daily-summary', run: () => sendSummaries(pool, mailerFromEnv(env), summaryCap(env.DAILY_SUMMARY_CAP)) },
         // Settled outbox rows past the 30-day retention window (B-14, FB-AUD-11).
         { name: 'outbox-retention', run: () => purgeSettledOutbox(pool) },
         { name: 'hosted-oauth-retention', run: () => cleanupExpiredHostedOAuth(pool) },

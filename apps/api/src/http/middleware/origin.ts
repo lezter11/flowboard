@@ -29,6 +29,8 @@ export function isTrustedOrigin(origin: string, c: Context): boolean {
  * only when the browser does not mark it as cross-site via Sec-Fetch-Site; non-browser clients send none.
  */
 export const originCheckMiddleware: MiddlewareHandler = async (c, next) => {
+  // This public action uses only the emailed capability, even with an incidental cookie.
+  if (c.req.method === 'POST' && c.req.path === '/api/v1/session/unsubscribe') return next();
   if (!UNSAFE_METHODS.has(c.req.method) || !/(^|;\s*)(flowboard_session|session)=/.test(c.req.header('cookie') ?? '')) {
     return next();
   }

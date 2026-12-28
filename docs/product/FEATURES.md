@@ -196,3 +196,15 @@ Enforced in `apps/api/src/http/middleware/token-policy.ts`:
 - `POST /api/v1/cards/:cardId/move`, `POST /api/v1/cards/:cardId/comments`, and assignment-only `PATCH /api/v1/cards/:cardId` (`cards:change`)
 
 All other API routes (including full board snapshots, comment editing, images, trash, imports, GitHub, and token management) are refused with `403 TOKEN_OPERATION_FORBIDDEN`.
+
+## 9. Stage 2: less copying by hand
+
+Each needs database upgrades 0042–0046. Until they run, the controls stay hidden.
+
+| Feature | Where | Who | Notes |
+|---|---|---|---|
+| Cards move with pull requests | Board options | Owner, Project Manager | Off by default. One column for opened, one for merged. Forward only; Undo on the card. |
+| Repeating cards | Card, beside the due date | Anyone who can edit the card | Daily, weekly or monthly. The next card appears when this one comes due; missed dates are skipped. |
+| Approve or ask for changes | Card | Editors request; the chosen person decides | Editing the title, description, priority, due date or links clears an approval. |
+| Request form | Board options | Owner, Project Manager manage it | A private link; anyone signed in who has it can submit and see their own requests. |
+| Daily email summary | Settings → Account | Each person, for themselves | Off by default. Around 9 am local time, only when something needs attention. One-click unsubscribe. |

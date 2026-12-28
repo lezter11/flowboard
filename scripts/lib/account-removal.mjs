@@ -133,6 +133,32 @@ async function removeOnce(client, email, { suspend = false, successor, preview, 
       await client.query('COMMIT');
       return id;
     }
+    // Account removal also runs against databases from before the optional features.
+    const features = (await client.query(`SELECT to_regclass('daily_summary') IS NOT NULL AS summary,
+      to_regclass('board_requests') IS NOT NULL AS requests,
+      EXISTS (SELECT FROM pg_attribute WHERE attrelid='cards'::regclass AND attname='approval' AND NOT attisdropped) AS approvals`)).rows[0];
+    if (features.summary) await client.query('DELETE FROM daily_summary WHERE user_id=$1', [id]);
+    if (features.approvals) {
+      const boards = (await client.query(`SELECT DISTINCT board_id FROM cards
+        WHERE approval->>'requesterId'=$1 OR approval->>'approverId'=$1 ORDER BY board_id`, [id])).rows.map(row => row.board_id);
+      if (boards.length) {
+        await client.query('SELECT id FROM boards WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [boards]);
+        const cleared = await client.query(`UPDATE cards SET approval=NULL, version=version+1, updated_at=NOW()
+          WHERE id IN (
+            SELECT id FROM cards
+            WHERE approval->>'requesterId'=$1 OR approval->>'approverId'=$1
+            ORDER BY id
+            FOR UPDATE
+          )
+          RETURNING board_id`, [id]);
+        const clearedBoards = [...new Set(cleared.rows.map(row => row.board_id))].sort();
+        if (clearedBoards.length) {
+          await client.query(`UPDATE boards SET snapshot_version=snapshot_version+1, updated_at=NOW()
+            WHERE id = ANY($1::text[])`, [clearedBoards]);
+        }
+      }
+    }
+    if (features.requests) await client.query('DELETE FROM board_requests WHERE requester=$1', [id]);
     await client.query('DELETE FROM user_guides WHERE user_id = $1', [id]);
     await client.query('DELETE FROM notifications WHERE user_id = $1', [id]);
     // "Mei Lin mentioned you on a card" sits in colleagues' inboxes. Alerts from before 0023 have no comment id, so those go by the name.

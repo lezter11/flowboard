@@ -118,3 +118,16 @@ test('finished or refused status move keeps unrelated edits without leaving a hi
   assert.equal(session.get().draft.columnId, 'newer');
   assert.equal(session.get().draft.title, 'My unsaved title');
 });
+
+test('pull request Undo acknowledges the returned column without a local move intent', () => {
+  const session = createCardDraftSessions().forCard('actor', card);
+  session.edit({ title: 'Unsaved' });
+  session.moved(3, 'original');
+  assert.equal(session.get().base.columnId, 'original');
+  assert.equal(session.get().draft.columnId, 'original');
+  assert.equal(session.get().draft.title, 'Unsaved');
+  assert.equal(session.get().version, 3);
+  session.moved(2, 'older');
+  assert.equal(session.get().draft.columnId, 'original');
+  session.discard();
+});

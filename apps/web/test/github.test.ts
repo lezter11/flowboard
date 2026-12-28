@@ -73,3 +73,8 @@ test('a secret on screen counts as replaced only by something newer', () => {
   assert.equal(secretReplaced(shown, { id: 'ghc_2', version: 1 }), true);
   assert.equal(secretReplaced(shown, null), true);
 });
+
+test('automatic moves name the pull request in activity', () => {
+  const item = { action:'card_moved', safeChanges:{ pullRequestNumber:42, source:{ type:'github' } } } as const;
+  assert.equal(describeActivity(item).text,'Moved by pull request #42');
+});

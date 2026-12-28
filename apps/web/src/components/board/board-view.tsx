@@ -42,9 +42,11 @@ import { pinActionState } from '@/lib/sidebar-items';
 import { PinIcon } from '@/components/shell/pin-icon';
 import { Icon } from '@/components/ui/icon';
 import { formatPersonName } from '@/lib/person-name';
+import { RequestSettings } from './request-settings';
 import { NewBoardDialog } from '@/components/ui/new-board-dialog';
 import { EditBoardDialog } from '@/components/ui/edit-board-dialog';
 import { InviteDialog } from '@/components/ui/invite-dialog';
+import { PrMovesDialog } from './pr-moves-dialog';
 import { ColumnsDialog } from './columns-dialog';
 import { MenuButton } from '@/components/ui/action-menu';
 import { useToast } from '@/components/ui/toasts';
@@ -113,9 +115,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   }, [wantsSearch, pathname]);
   const [composerColumn, setComposerColumn] = useState<string | null>(null);
   const [addBoardPick, setAddBoardPick] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [newBoardOpen, setNewBoardOpen] = useState(false);
   const [editBoardOpen, setEditBoardOpen] = useState(false);
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  const [movesOpen, setMovesOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -558,8 +562,11 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   return (
     <>
       {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
+      {formOpen && !merged && can(role, 'manageBoard') && <RequestSettings archived={board.isArchived || !!projectArchived} key={board.id} boardId={board.id} onClose={() => setFormOpen(false)} />}
       <NewBoardDialog readOnly={projectArchived} projectId={board.projectId} projectName={project?.name} role={role} open={newBoardOpen} onClose={() => setNewBoardOpen(false)} />
       {can(role, 'invite') && !board.isArchived && <InviteDialog projectId={board.projectId} projectName={project?.name ?? 'this project'} actorRole={role} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
+      {movesOpen && actorId && !merged && !projectArchived && !board.isArchived && can(role, 'manageBoard') &&
+        <PrMovesDialog key={board.id} boardId={board.id} actorId={actorId} close={() => setMovesOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <ColumnsDialog readOnly={board.isArchived} boardId={board.id} open={columnsOpen} onClose={() => setColumnsOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <BoardLifecycleDialog board={primarySnap.board} open={lifecycleOpen} projectArchived={projectArchived} onClose={() => setLifecycleOpen(false)} onChanged={() => { refresh(board.id); void queryClient.invalidateQueries({ queryKey: ['boards', board.projectId] }); }} />}
       {!merged && role === 'owner' && <EditBoardDialog readOnly={board.isArchived} board={board} open={editBoardOpen} onClose={() => setEditBoardOpen(false)} />}
@@ -612,7 +619,9 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 }] : []),
                 ...(can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'New board', icon: 'plus', onSelect: () => setNewBoardOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') && !board.isArchived ? [{ kind: 'button' as const, label: 'Edit columns', icon: 'columns', onSelect: () => setColumnsOpen(true) }] : []),
+                ...(!merged && can(role, 'manageBoard') && !board.isArchived && !projectArchived ? [{ kind: 'button' as const, label: 'Pull request moves', icon: 'move', onSelect: () => setMovesOpen(true) }] : []),
                 ...(!merged && can(role, 'manageBoard') ? [{ kind: 'button' as const, label: primarySnap.board.isArchived ? 'Reopen board' : 'Archive board', icon: 'archive', disabled: projectArchived, hint: projectArchived ? 'Reopen the project first.' : undefined, onSelect: () => setLifecycleOpen(true) }] : []),
+                ...(!merged && can(role, 'manageBoard') ? [{ kind: 'button' as const, label: 'Request form', icon: 'copy', onSelect: () => setFormOpen(true) }] : []),
                 ...(actorId ? [{ kind: 'button' as const, label: 'Duplicates', icon: 'copy', disabled: clearDisabled, onSelect: () => setDuplicatesOpen(true) }] : []),
                 { kind: 'link' as const, label: 'Project overview', icon: 'folder', href: `/project?id=${encodeURIComponent(board.projectId)}` },
                 ...(can(role, 'invite') && !board.isArchived ? [{ kind: 'button' as const, label: 'Invite people', icon: 'user-plus', onSelect: () => setInviteOpen(true) }] : []),

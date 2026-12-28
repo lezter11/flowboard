@@ -11,6 +11,7 @@ export interface MailMessage {
   subject: string;
   text: string;
   html: string;
+  unsubscribeUrl?: string;
 }
 
 export type MailOutcome =
@@ -52,6 +53,8 @@ export class BrevoMailer implements Mailer {
   }
 
   async send(message: MailMessage): Promise<MailOutcome> {
+    // Aggregate daily attempts across deployments sharing a Brevo account, including retries.
+    console.info(JSON.stringify({event:'brevo_attempt',kind:message.unsubscribeUrl ? 'summary' : 'invitation'}));
     let response: Response;
     try {
       response = await this.fetchImpl(BREVO_SEND_URL, {
@@ -67,6 +70,10 @@ export class BrevoMailer implements Mailer {
           subject: message.subject,
           htmlContent: message.html,
           textContent: message.text,
+          ...(message.unsubscribeUrl ? { headers: {
+            'List-Unsubscribe': `<${message.unsubscribeUrl}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          } } : {}),
         }),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });

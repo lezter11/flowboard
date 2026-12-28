@@ -75,9 +75,20 @@ export const cardPullRequestSchema = z.object({
   updatedAt: utcIsoTimestampSchema,
 }).strict();
 export type CardPullRequest = z.infer<typeof cardPullRequestSchema>;
-export const cardPullRequestsResponseSchema = createDataEnvelopeSchema(z.array(cardPullRequestSchema).max(MAX_CARD_PULL_REQUESTS)).extend({ connected: z.boolean().optional() });
+export const cardPullRequestsResponseSchema = createDataEnvelopeSchema(z.array(cardPullRequestSchema).max(MAX_CARD_PULL_REQUESTS)).extend({ undoMove: z.object({ columnId:z.string().optional(), number:z.number().int().positive(), version:z.number().int(), boardVersion:z.number().int() }).optional(), connected: z.boolean().optional() });
 
 export const githubWebhookResponseSchema = createDataEnvelopeSchema(z.object({
   result: z.enum(['pong', 'processed', 'duplicate', 'ignored']),
 }).strict());
 export type GithubWebhookResult = z.infer<typeof githubWebhookResponseSchema>['data']['result'];
+
+export const prMovesInputSchema = z.object({
+  opened: z.string().min(1).max(200).nullable(),
+  merged: z.string().min(1).max(200).nullable(),
+  revision: z.string().uuid().nullable(),
+}).strict();
+export const prMovesResponseSchema = z.object({
+  data: prMovesInputSchema.extend({ columns: z.array(z.object({ id:z.string(), name:z.string() })) }).nullable(),
+});
+export type PrMovesResponse = z.infer<typeof prMovesResponseSchema>;
+export type PrList = z.infer<typeof cardPullRequestsResponseSchema>;

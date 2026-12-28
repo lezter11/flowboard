@@ -127,6 +127,12 @@ export async function purgeExpiredTrash(
   try {
     await client.query('BEGIN');
 
+    // Fail closed if the table exists but its grant is missing. The card and its
+    // private receipt must disappear together, so retry the purge after the grant.
+    const receipts = await client.query(`SELECT to_regclass('board_requests') IS NOT NULL AS present,
+      has_table_privilege(to_regclass('board_requests'), 'DELETE') AND
+      has_table_privilege(to_regclass('board_requests'), 'SELECT') AS allowed`);
+
     // 1. Claim expired trashed cards with FOR UPDATE SKIP LOCKED
     const claimRes = await client.query<{
       id: string;
@@ -155,6 +161,10 @@ export async function purgeExpiredTrash(
       return { claimedCount: 0, purgedCardIds: [] };
     }
 
+    const hasBoardRequests = receipts.rows[0].present;
+    if (hasBoardRequests && !receipts.rows[0].allowed) {
+      throw new Error('Missing request receipt cleanup privileges');
+    }
     const purgedCardIds: string[] = [];
 
     for (const card of claimed) {
@@ -177,6 +187,9 @@ export async function purgeExpiredTrash(
       }
 
       purgedCardIds.push(card.id);
+      if (hasBoardRequests) {
+        await client.query('DELETE FROM board_requests WHERE card_id = $1', [card.id]);
+      }
 
       // 3. Private content cleanup:
       // a) Scrub comments bodies

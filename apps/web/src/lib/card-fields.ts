@@ -1,10 +1,10 @@
 import type { Card } from '@flowboard/contracts';
 import type { CardDraft } from './card-drafts.ts';
 
-export type SavedField = 'title' | 'description' | 'priority' | 'dueDate' | 'assigneeIds' | 'documentLinks';
+export type SavedField = 'repeat' | 'title' | 'description' | 'priority' | 'dueDate' | 'assigneeIds' | 'documentLinks';
 /** The fields Save changes sends, in the order they appear on the card. Status is not one of them: it moves the card at once. */
 const FIELDS: ReadonlyArray<[SavedField, string]> = [
-  ['title', 'title'], ['priority', 'priority'], ['assigneeIds', 'assignees'], ['dueDate', 'due date'], ['description', 'description'], ['documentLinks', 'links'],
+  ['title', 'title'], ['priority', 'priority'], ['assigneeIds', 'assignees'], ['dueDate', 'due date'], ['repeat', 'repeat'], ['description', 'description'], ['documentLinks', 'links'],
 ];
 
 export function unsavedFields(draft: CardDraft, base: CardDraft): Set<SavedField> {

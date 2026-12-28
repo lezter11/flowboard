@@ -20,7 +20,7 @@ import { HoverTip } from '@/components/ui/hover-tip';
 import { BoardSkeleton } from '@/components/board/board-skeleton';
 import { SearchPalette } from '@/components/search/search-palette';
 
-const BARE_ROUTES = ['/signin', '/invitation', '/invitations/accept', '/all-work', '/connect'];
+const BARE_ROUTES = ['/request', '/signin', '/invitation', '/invitations/accept', '/all-work', '/connect'];
 
 function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname();

@@ -26,6 +26,8 @@ export function SessionGate() {
     if (state.status === 'signedOut' && !OPEN_ROUTES.includes(pathname) && !hasUnsaved()) {
       router.replace(signinPathFor(pathname, window.location.search));
     } else if (state.status === 'ready' && pathname === '/signin') {
+      const formNext = new URLSearchParams(window.location.search).get('next');
+      if (formNext && /^\/request\?key=[a-f0-9-]{72}$/.test(formNext)) { router.replace(formNext); return; }
       const consentNext = connectReturnPath(new URLSearchParams(window.location.search).get('next'));
       if (consentNext) { router.replace(consentNext); return; }
       let cancelled = false;

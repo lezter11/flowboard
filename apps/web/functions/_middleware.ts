@@ -139,6 +139,8 @@ async function routeRequest(context: RequestContext): Promise<Response> {
 
   if (isApp) return context.next();
   if (isSignin) {
+    const formNext = new URLSearchParams(url.search).get('next');
+    if (formNext && /^\/request\?key=[a-f0-9-]{72}$/.test(formNext)) return redirect(formNext);
     const consentNext = connectReturnPath(url.searchParams.get('next'));
     if (consentNext) return redirect(consentNext);
   }

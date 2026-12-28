@@ -48,6 +48,8 @@ export const machineAssignmentInputSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
 }).strict();
 
+const repeatSchema = z.enum(['daily', 'weekly', 'monthly']).nullable().optional();
+
 export const updateCardInputSchema = z
   .object({
     title: z
@@ -60,6 +62,8 @@ export const updateCardInputSchema = z
     documentLinks: cardDocumentLinksSchema.optional(),
     duplicateOfCardId: z.string().trim().min(1).max(200).nullable().optional(),
     priority: prioritySchema.optional(),
+    repeat: repeatSchema,
+    repeatZone: z.string().min(1).max(100).optional(),
     dueDate: nullableDateOnlySchema.optional(),
     assigneeIds: z
       .array(z.string().min(1))
@@ -77,6 +81,7 @@ export const updateCardInputSchema = z
       data.description !== undefined ||
       data.documentLinks !== undefined ||
       data.priority !== undefined ||
+      data.repeat !== undefined ||
       data.dueDate !== undefined ||
       data.assigneeIds !== undefined ||
       data.duplicateOfCardId !== undefined,
@@ -84,7 +89,7 @@ export const updateCardInputSchema = z
   )
   .refine(
     (data) => data.duplicateOfCardId === undefined ||
-      [data.title, data.description, data.documentLinks, data.priority, data.dueDate, data.assigneeIds]
+      [data.repeat, data.repeatZone, data.title, data.description, data.documentLinks, data.priority, data.dueDate, data.assigneeIds]
         .every((field) => field === undefined),
     { message: 'Change duplicate resolution separately from card fields', path: ['duplicateOfCardId'] },
   );
@@ -106,6 +111,15 @@ export const moveUndoInputSchema = z.object({
 }).strict();
 export type MoveUndoInput = z.infer<typeof moveUndoInputSchema>;
 
+export const approvalInputSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('request'), approverId: z.string().min(1).max(200), expectedVersion: z.number().int().positive() }).strict(),
+  z.object({ action: z.enum(['approved', 'changes']), expectedVersion: z.number().int().positive() }).strict(),
+]);
+export const approvalPeopleResponseSchema = z.object({ data: z.array(z.object({ id: z.string(), name: z.string(), nameSuffix: z.number().int().min(2).optional() })).max(500) });
+const approvalSchema = z.object({
+  approverId: z.string(), requesterId: z.string(), status: z.enum(['pending', 'approved', 'changes']),
+});
+
 export const cardSummarySchema = z.object({
   pullRequest: z.object({ state: pullRequestStateSchema, count: z.number().int().positive() }).optional(),
   id: z.string().min(1),
@@ -119,6 +133,7 @@ export const cardSummarySchema = z.object({
   dueDate: nullableDateOnlySchema,
   assigneeIds: z.array(z.string().min(1)),
   position: z.number().int().nonnegative(),
+  approval: approvalSchema.nullable().optional(),
   version: z.number().int().nonnegative(),
   commentCount: z.number().int().nonnegative(),
   imageCount: z.number().int().nonnegative(),
@@ -139,6 +154,7 @@ export const cardSchema = z.object({
   boardId: z.string().min(1),
   columnId: z.string().min(1),
   title: z.string().trim().min(1).max(200),
+  repeat: repeatSchema,
   description: z.string().max(20000),
   documentLinks: cardDocumentLinksSchema.optional(),
   duplicateOfCardId: z.string().min(1).optional(),
@@ -147,6 +163,7 @@ export const cardSchema = z.object({
   dueDate: nullableDateOnlySchema,
   assigneeIds: z.array(z.string().min(1)),
   position: z.number().int().nonnegative(),
+  approval: approvalSchema.nullable().optional(),
   version: z.number().int().nonnegative(),
   state: cardStateSchema,
   deletedAt: utcIsoTimestampSchema.nullable(),

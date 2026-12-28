@@ -25,6 +25,21 @@ function wire(name: string, schema: z.ZodType, source: string, notes?: string) {
 }
 wire('Health', data(z.object({ status: z.literal('ok') })), 'apps/api/src/http/app.ts; routes/activity.ts; routes/notifications.ts');
 wire('Ready', data(z.object({ status: z.literal('ready') })), 'apps/api/src/http/app.ts');
+wire('RequestFormInput', z.discriminatedUnion('action', [
+  z.object({ action: z.enum(['settings', 'replace', 'disable']), boardId: z.string().min(1).max(256) }).strict(),
+  z.object({ action: z.literal('history'), token: z.string().length(72) }).strict(),
+  z.object({
+    action: z.literal('submit'),
+    token: z.string().length(72),
+    input: shared.createCardInputSchema.pick({ title: true, description: true, dueDate: true }).extend({
+      description: z.string().max(4000).optional().default(''),
+    }).strict(),
+  }).strict(),
+]), 'apps/api/src/http/routes/request-forms.ts');
+wire('RequestFormResponse', data(z.object({token:z.string().nullable().optional(),requests:z.array(z.object({title:z.string(),category:z.enum(['todo','active','done'])})).optional()})), 'apps/api/src/http/routes/request-forms.ts');
+wire('SummaryResponse', data(z.object({available:z.boolean(),enabled:z.boolean()})), 'apps/api/src/http/routes/session.ts:summary');
+wire('SummaryInput', z.object({enabled:z.boolean(),timezone:z.string().min(1).max(80)}).strict(), 'apps/api/src/http/routes/session.ts:summary');
+wire('UnsubscribeQuery', z.object({key:z.string().uuid()}), 'apps/api/src/http/routes/session.ts:unsubscribe');
 wire('ProfileResponse', data(shared.sessionActorSchema), 'apps/api/src/http/routes/session.ts:profile');
 wire('LastLocationWireResponse', data(shared.lastLocationSchema.nullable()), 'apps/api/src/http/routes/session.ts:last-location', 'Shared LastLocationResponse requires a non-null value; the mounted adapter can return null.');
 wire('DevLoginInput', z.object({ email: z.string().email(), displayName: z.string().trim().min(1).max(100).optional() }), 'apps/api/src/http/routes/session.ts:devLoginRequestSchema');

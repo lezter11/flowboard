@@ -249,3 +249,14 @@ Defined in `apps/api/src/services/rate-limit.ts` and enforced via `apps/api/src/
 | Sidebar board list (before expanding) | `12` (`BOARD_LIST_CAP`) | All shown when expanded (rail currently passes `expanded=true`) | `apps/web/src/lib/sidebar-items.ts`, `apps/web/src/components/shell/rail.tsx` |
 | Cursor string length | — | `4,096` chars (`16,384` in MCP client schema) | `packages/contracts/src/cards.ts`, `packages/mcp/src/schemas.ts` |
 | Project members directory (`GET /projects/:id/members`) | Unbounded array (`?limit=100` from UI is ignored) | Up to `600` active members + `1` Owner (`601` rows at default quota) | `apps/api/src/adapters/projects.ts`, `apps/api/src/services/limits.ts` |
+
+## 7. Stage 2 limits
+
+| Limit | Value |
+|---|---|
+| Request form submissions | 5 per person per hour, 60 per form per hour |
+| Request details | 4,000 characters |
+| Requests a sender can see | their 50 most recent active ones |
+| Daily summary attempts | production 250, UAT 10 per UTC day (`DAILY_SUMMARY_CAP`; the mail plan allows 300 a day in total) |
+| Summaries per scheduled run | 15 |
+| Approver list | first 500 names; search narrows it |

@@ -81,6 +81,7 @@ export async function routeAuthFixture(t:TestContext){
       PostCommentInput:{body:'Matrix comment',mentions:[]},EditCommentInput:{body:'Edited matrix',mentions:[],expectedVersion:1},DeleteCommentInput:{expectedVersion:1},DeleteCommentBodyInput:deleteCommentInputSchema.parse({expectedVersion:1}),CreateImageUploadInput:{filename:'matrix.png',byteLength:png.length,contentType:'image/png',sha256:pngHash},DeleteImageInput:{expectedVersion:1},
       SoftDeleteCardInput:{expectedVersion:1,expectedBoardVersion:version},RestoreCardInput:{expectedVersion:1,expectedBoardVersion:version,toColumnId:'col'},UpdateImportMappingsInput:{mappings:{},expectedVersion:1},CommitImportInput:{previewDigest:'matrix_digest',defaultColumnId:'col',expectedVersion:1},CreateTokenInput:{name:'Matrix nested',scopes:['projects:read'],projectId:'prj'},
       DeleteSampleProjectInput:{name:'PRIVATE_MATRIX_PROJECT'},
+      ApprovalInput:{action:'request',approverId:ids.userId,expectedVersion:1},PrMovesInput:{opened:'col2',merged:null,revision:null},SummaryInput:{enabled:true,timezone:'UTC'},RequestFormInput:{boardId:'brd',action:'settings'},
       ConnectGithubInput:{repositories:['acme/website']},RotateGithubSecretInput:{expectedVersion:1},GithubWebhookInput:{action:'opened'},
       ...(oauth?{HostedMcpMessageInput:{jsonrpc:'2.0',id:1,method:'tools/list'},HostedOAuthRegisterInput:{client_name:'Matrix public client',redirect_uris:[oauth.callback]},
         HostedOAuthTokenInput:oauth.tokenInput('unknown-synthetic-code'),HostedOAuthRevokeInput:{token:oauth.accessToken,client_id:oauth.clientId},
@@ -93,6 +94,7 @@ export async function routeAuthFixture(t:TestContext){
     const query=new URLSearchParams();
     if(op.querySchema==='HostedOAuthAuthorizeQuery'&&oauth)for(const[name,value]of Object.entries(oauth.authorizeQuery))query.set(name,value);
     if(op.querySchema==='MyTasksQuery'||op.querySchema==='WorkspaceMyTasksQuery')query.set('projectId','prj');
+    if(op.querySchema==='UnsubscribeQuery')query.set('key','00000000-0000-4000-8000-000000000002');
     if(op.querySchema==='PlacementInput'){query.set('movingCardId','card');query.set('at','first');}
     if(op.path==='/boards/{boardId}/cards'&&op.method==='GET')query.set('columnId','col');
     if(op.querySchema==='ProjectPeopleQuery'){query.set('purpose','mention');query.set('boardId','brd');}

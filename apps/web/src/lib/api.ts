@@ -131,7 +131,7 @@ async function download<T>(path: string, read: (response: Response) => Promise<T
   } finally { limit.done(); }
 }
 
-async function request<T>(path: string, { limitMs, ...options }: RequestInit & { limitMs?: number } = {}): Promise<T> {
+export async function request<T>(path: string, { limitMs, ...options }: RequestInit & { limitMs?: number } = {}): Promise<T> {
   const url = path;
   const headers = new Headers(options.headers || {});
   
@@ -195,6 +195,15 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
 }
 
 export const api = {
+  requestForm(command: {boardId:string; action:'settings'|'disable'|'replace'} | {token:string; action:'history'|'submit'; input?:{title:string;description:string;dueDate:string|null}}) {
+    return request<{data:{token?:string|null; requests?:Array<{title:string; category:'todo'|'active'|'done'}>}}>('/api/v1/request-forms', {
+      method:'POST', body:JSON.stringify(command),
+    });
+  },
+  dailySummary(enabled?: boolean) {
+    return request<{data: {available: boolean, enabled: boolean}}>('/api/v1/session/summary',
+      enabled === undefined ? {} : {method:'PUT', body:JSON.stringify({enabled, timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
+  },
   guides() { return request<{data: import("@flowboard/contracts").GuidesResponse}>("/api/v1/me/guides"); },
   saveGuide(id: import("@flowboard/contracts").GuideId, outcome: import("./guide-state").Outcome) {
     return request<{data: {available: boolean}}>("/api/v1/me/guides/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ outcome }) });
@@ -552,7 +561,7 @@ export const api = {
     return result;
   },
 
-  async undoCardMove(cardId:string,input:{expectedVersion:number;expectedBoardVersion:number},idempotencyKey:string):Promise<MutationResponse> {
+  async undoCardMove(cardId:string,input:{expectedVersion:number;expectedBoardVersion:number},idempotencyKey:string):Promise<Omit<MutationResponse, 'data'> & { data: MutationResponse['data'] & { columnId?: string } }> {
     return request(`/api/v1/cards/${encodeURIComponent(cardId)}/move-undo`,{method:'POST',headers:{'Idempotency-Key':idempotencyKey},body:JSON.stringify(input)});
   },
   async moveCard(cardId: string, input: MoveCardInput, idempotencyKey?: string): Promise<MutationResponse> {
@@ -630,7 +639,11 @@ export const api = {
   async disconnectGithub(projectId: string, connectionId: string): Promise<void> {
     await request(`/api/v1/projects/${encodeURIComponent(projectId)}/github/${encodeURIComponent(connectionId)}`, { method: 'DELETE' });
   },
-  async listCardPullRequests(cardId: string, signal?: AbortSignal): Promise<{ data: CardPullRequest[]; connected?: boolean }> {
+  async prMoves(boardId:string, input?: Pick<NonNullable<import('@flowboard/contracts').PrMovesResponse['data']>, 'opened'|'merged'|'revision'>) {
+    return request<import('@flowboard/contracts').PrMovesResponse>(`/api/v1/boards/${encodeURIComponent(boardId)}/pr-moves`,
+      input ? { method:'PUT', body:JSON.stringify({ opened:input.opened, merged:input.merged, revision:input.revision }) } : {});
+  },
+  async listCardPullRequests(cardId: string, signal?: AbortSignal): Promise<import('@flowboard/contracts').PrList> {
     return request<{ data: CardPullRequest[]; connected?: boolean }>(`/api/v1/cards/${encodeURIComponent(cardId)}/pull-requests`, signal ? { signal } : {});
   },
   async listCardActivity(cardId: string, limit = 50, cursor?: string, signal?: AbortSignal): Promise<ActivityListResponse> {

@@ -32,6 +32,7 @@ export function softKeyFor(binding: RateLimitBinding, path: string, headers: Hea
 
 export function softBindingsFor(method: string, path: string): RateLimitBinding[] {
   if (path.startsWith('/health/')) return [];
+  if (path === '/api/v1/session/unsubscribe') return ['FB_RL_WRITES'];
   if (method === 'POST' && GITHUB_DELIVERY.test(path)) return ['FB_RL_WEBHOOKS'];
   return SOFT_WRITE_METHODS.has(method) && path.startsWith('/api/v1/') ? ['FB_RL_WRITES'] : [];
 }
@@ -40,6 +41,7 @@ export function softBindingsFor(method: string, path: string): RateLimitBinding[
 
 // Limits from docs/RATE_LIMITING.md. Each bucket counts per client key in a fixed window.
 export const WINDOW_BUCKETS = {
+  unsubscribe: { limit: 60, windowSeconds: 60 },
   'auth-callback': { limit: 600, windowSeconds: 60 },
   'person-import': { limit: 5, windowSeconds: 60 },
   'person-upload-finalize': { limit: 20, windowSeconds: 60 },
@@ -99,6 +101,7 @@ export interface WindowCounter {
 export function windowBucketsFor(method: string, path: string): WindowBucket[] {
   if (path.startsWith('/health/')) return [];
   const buckets: WindowBucket[] = [];
+  if (method === 'POST' && path === '/api/v1/session/unsubscribe') buckets.push('unsubscribe');
   if (path.startsWith('/api/v1/auth/google')) buckets.push(path === '/api/v1/auth/google/callback' ? 'auth-callback' : 'auth');
   if (method === 'POST' && /^\/api\/v1\/projects\/[^/]+\/invitations(?:\/[^/]+\/resend)?$/.test(path)) buckets.push('invite');
   if (

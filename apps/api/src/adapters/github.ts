@@ -1,3 +1,4 @@
+import { movesReady, moveTrigger, moveForPull } from './pr-moves.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import {
@@ -200,7 +201,7 @@ export function disconnectGithub(pool: pg.Pool, projectId: string, connectionId:
 // --- Reading a card's pull requests -----------------------------------------------------------
 
 /** Same access as the card itself: current project membership and a grant for the card's board. */
-export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: string): Promise<{ data: CardPullRequest[]; connected: boolean }> {
+export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: string): Promise<{ data: CardPullRequest[]; connected: boolean; undoMove?: { columnId:string; number:number; version:number; boardVersion:number } }> {
   return inTransaction(pool, async (client) => {
     const missing = () => HttpError.notFound('Card not found.', 'NOT_FOUND');
     const lookup = await client.query<{ board_id: string }>("SELECT board_id FROM cards WHERE id = $1 AND state = 'active'", [cardId]);
@@ -228,7 +229,17 @@ export function listCardPullRequests(pool: pg.Pool, cardId: string, actorId: str
     const connected = (await client.query(
       "SELECT 1 FROM project_github_connections WHERE project_id = $1 AND workspace_id = $2 AND status = 'active'",
       [access.projectId, access.workspaceId])).rows.length > 0;
-    return { connected, data: result.rows.map((row) => ({
+    const latest = access.role !== 'viewer' ? (await client.query(
+      `SELECT a.safe_changes,b.structure_version,c.version FROM cards c JOIN boards b ON b.id=c.board_id
+       JOIN LATERAL (SELECT safe_changes FROM activity_log WHERE card_id=c.id AND action='card_moved'
+         ORDER BY created_at DESC,id DESC LIMIT 1) a ON true
+       JOIN columns original ON original.id=a.safe_changes->>'fromColumnId' AND original.board_id=b.id AND original.deleted_at IS NULL
+       JOIN projects p ON p.id=b.project_id
+       WHERE c.id=$1 AND NOT b.archived AND NOT p.archived AND c.duplicate_of_card_id IS NULL`, [cardId])).rows[0] : null;
+    const changes = latest?.safe_changes;
+    const undoMove = changes?.source?.type === 'github' && changes.moveVersion === latest.version
+      ? { columnId:changes.fromColumnId, number:changes.pullRequestNumber, version:latest.version, boardVersion:latest.structure_version } : undefined;
+    return { connected, ...(undoMove ? { undoMove } : {}), data: result.rows.map((row) => ({
       id: row.id, repository: row.repository, number: row.number, url: row.url, title: row.title,
       state: row.state, authorLogin: row.author_login, updatedAt: row.github_updated_at.toISOString(),
     })) };
@@ -293,8 +304,9 @@ export function isOldNews(event: Pick<PullRequestEvent, 'action' | 'state' | 'up
 }
 
 /**
- * Applies one verified pull_request delivery. Everything, including the delivery receipt, commits or
+ * Applies one verified pull_request delivery. The links, notifications and delivery receipt commit or
  * rolls back together, so a failed delivery can be sent again from GitHub and is then processed.
+ * Optional moves start only after this transaction commits.
  * Lock order: project, connection (one delivery per project at a time), boards, cards, pull request.
  * null means the connection was removed or got a new secret after the signature check.
  */
@@ -305,7 +317,34 @@ export async function applyPullRequest(pool: pg.Pool, connection: WebhookConnect
   const started = Date.now();
   for (let attempt = 1; ; attempt++) {
     try {
-      return await applyOnce(pool, connection, delivery);
+      const moves: PendingMove[] = [];
+      const result = await applyOnce(pool, connection, delivery, moves);
+      // No permission lock is taken while the delivery holds the connection or cards.
+      // Each candidate starts fresh so it cannot inherit locks from another manager.
+      for (const move of moves) {
+        if (Date.now() - started > 6500) break;
+        try {
+          await inTransaction(pool, async client => {
+            await client.query("SET LOCAL statement_timeout = '1000ms'; SET LOCAL lock_timeout = '500ms'");
+            await client.query('SAVEPOINT auto_move');
+            try {
+              await moveForPull(client, move.card, move.board, connection.projectId, move.trigger,
+                delivery.event, move.pullId, move.revision);
+            } catch (error) {
+              await client.query('ROLLBACK TO SAVEPOINT auto_move');
+              if (!(error instanceof HttpError && [403,404,409,422].includes(error.status))) throw error;
+            }
+          });
+        } catch (error) {
+          // The link and receipt are durable even if the optional move times out.
+          const sqlState = (error as { code?: unknown } | null)?.code;
+          const code = typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState)
+            ? sqlState
+            : error instanceof Error ? error.name : 'unknown';
+          console.warn(JSON.stringify({ event: 'github_move_skipped', code }));
+        }
+      }
+      return result;
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       if ((code !== '40P01' && code !== '55P03') || attempt >= MAX_ATTEMPTS) throw error;
@@ -318,7 +357,9 @@ export async function applyPullRequest(pool: pg.Pool, connection: WebhookConnect
 const MAX_ATTEMPTS = 4;
 const RETRY_WINDOW_MS = 3_000;
 
-function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: VerifiedDelivery): Promise<GithubWebhookResult | null> {
+type PendingMove = { card:string; board:string; trigger:'opened'|'merged'; pullId:string; revision:string };
+
+function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: VerifiedDelivery, moves: PendingMove[]): Promise<GithubWebhookResult | null> {
   const { event } = delivery;
   return inTransaction(pool, async (client) => {
     // GitHub gives up after 10 seconds. Fail early and clearly instead.
@@ -362,7 +403,7 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
       [connection.projectId, connection.workspaceId, numbers, pr?.id ?? null]);
     const ids = scope.rows.map((row) => row.id);
     await client.query('SELECT id FROM boards WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE', [scope.rows.map((row) => row.board_id)]);
-    await client.query('SELECT id FROM cards WHERE id = ANY($1::text[]) ORDER BY id FOR SHARE', [ids]);
+    await client.query('SELECT id FROM cards WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE', [ids]);
     // Read again under the locks: only open cards on open boards may be linked, alerted or logged.
     const cards = await client.query<{
       id: string; board_id: string; title: string; mentioned: boolean; linked: boolean; open: boolean;
@@ -390,6 +431,29 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
     const dropped = cards.rows.filter((card) => card.linked && !card.mentioned).map((card) => card.id);
     if (dropped.length > 0) {
       await client.query('DELETE FROM card_pull_requests WHERE pull_request_id = $1 AND card_id = ANY($2::text[])', [pullRequestId, dropped]);
+    }
+    const trigger = moveTrigger(event, pr?.state);
+    // Snapshot only existing rules. A rule configured after delivery must not
+    // retroactively authorize a move. Isolate even a concurrent REVOKE here.
+    if (trigger && targets.length) {
+      await client.query('SAVEPOINT move_rules');
+      try {
+        if (await movesReady(client)) {
+          const rules = await client.query<{board_id:string; revision:string}>(
+            `SELECT board_id,revision FROM board_pr_moves WHERE board_id=ANY($1::text[])
+             AND ${trigger === 'opened' ? 'opened' : 'merged'} IS NOT NULL`,
+            [targets.map(card => card.board_id)]);
+          for (const card of targets) {
+            const rule = rules.rows.find(row => row.board_id === card.board_id);
+            if (rule) moves.push({ card:card.id, board:card.board_id, trigger, pullId:pullRequestId, revision:rule.revision });
+          }
+        }
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT move_rules');
+        moves.length = 0;
+        console.warn('GitHub move settings unavailable');
+      }
+      await client.query('RELEASE SAVEPOINT move_rules');
     }
     for (const card of targets) {
       if (!card.linked) {

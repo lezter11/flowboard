@@ -44,3 +44,22 @@
   .board-app .board:not(.is-list) .card-head { row-gap: 2px; }
   .board-app .board:not(.is-list) .card-head > .due { order: 1; flex-basis: 100%; }
 }
+
+.card-approval, .card-approval form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.card-approval :is(details, select) { min-width: 0; max-width: 100%; }
+.card-approval :is(summary, button, select) {
+  min-height: 44px;
+  line-height: 1.5;
+  padding: 10px 8px;
+  color: inherit;
+  cursor: pointer;
+}
+.card-approval button { background: color-mix(in srgb, currentColor 8%, transparent); border-radius: 10px; }
+
+.card-approval select { max-width: 100%; background: Canvas; color: CanvasText; }
+.card-approval form { min-width: 0; max-width: 100%; }

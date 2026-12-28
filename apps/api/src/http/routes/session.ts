@@ -1,3 +1,5 @@
+import { requireJson } from '../require-json.ts';
+import { preference, summaryAvailable, unsubscribeHash } from '../../adapters/daily-summary.ts';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -41,6 +43,40 @@ export const sessionRoutes = new Hono<{
     limits?: Limits;
   };
 }>();
+
+sessionRoutes.get('/summary', authMiddleware, async (c) => {
+  c.header('Cache-Control','private, no-store');
+  return c.json({ data: await preference(getPool(c), c.get('actor')!.id) });
+});
+
+sessionRoutes.put('/summary', authMiddleware, async (c) => {
+  requireJson(c);
+  const input = parseOrThrow(z.object({ enabled: z.boolean(), timezone: z.string().min(1).max(80) }).strict(), await c.req.json());
+  const pool = getPool(c);
+  if (input.enabled && !(await pool.query('SELECT FROM pg_timezone_names WHERE name=$1',[input.timezone])).rowCount) {
+    throw HttpError.badRequest('Choose a valid time zone.');
+  }
+  const saved = await preference(pool,c.get('actor')!.id,input.enabled ? input.timezone : null);
+  if (!saved.available) throw HttpError.conflict('SUMMARY_UNAVAILABLE', 'Daily summaries are unavailable.');
+  return c.json({ data: saved });
+});
+
+sessionRoutes.on(['GET','POST'], '/unsubscribe', async (c) => {
+  c.header('Cache-Control','private, no-store');
+  c.header('Referrer-Policy','no-referrer');
+  c.header('Content-Security-Policy',"default-src 'none'; form-action 'self'; frame-ancestors 'none'");
+  const key = z.string().uuid().safeParse(c.req.query('key'));
+  if (!key.success) return c.text('This link is unavailable.',404);
+  if (c.req.method !== 'POST') {
+    // A form with no action keeps the current URL and its key. Scanners can safely preview it.
+    return c.html('<!doctype html><title>Flowboard</title><form method="post"><p>Turn off daily Flowboard summaries?</p><button name="List-Unsubscribe" value="One-Click">Unsubscribe</button></form>');
+  }
+  const pool = getPool(c);
+  if (!await summaryAvailable(pool)) return c.text('This link is unavailable.',404);
+  const result = await pool.query('UPDATE daily_summary SET enabled=false, unsubscribe_key=NULL WHERE unsubscribe_key=$1',[unsubscribeHash(key.data)]);
+  if (result.rowCount) return c.text('Daily email summaries are off.');
+  return c.text('This link is no longer active. You can manage daily emails in Settings.');
+});
 
 // 1. GET /api/v1/session
 sessionRoutes.get('/', authMiddleware, async (c) => {

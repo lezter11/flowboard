@@ -26,7 +26,16 @@ import { lockBoardAccess } from './board-grants-foundation.ts';
 import { getWorkspaceToday } from './boards.ts';
 import { recordActivity, type ActivitySource } from './activity.ts';
 
+interface RepeatRule {
+  frequency: NonNullable<Card['repeat']>;
+  zone: string;
+  actor: string;
+  day: number;
+}
+
 export interface CardRow {
+  repeat_available?: boolean;
+  repeat_rule?: RepeatRule | null;
   id: string;
   workspace_id: string;
   project_id: string;
@@ -34,6 +43,8 @@ export interface CardRow {
   column_id: string;
   title: string;
   description: string | null;
+  approval_available?: boolean;
+  approval?: Card['approval'];
   document_links?: CardDocumentLink[];
   duplicate_of_card_id?: string | null;
   priority: Priority;
@@ -48,6 +59,18 @@ export interface CardRow {
   updated_at: Date | string;
   // Present only on queries that compute the human key (e.g. WEB-101).
   card_key?: string;
+}
+
+// Probe optional migration columns once per call instead of serializing full card rows to JSONB.
+async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
+  const res = await db.query<{ repeat: boolean; approval: boolean }>(
+    `SELECT
+       bool_or(attname = 'repeat_rule') IS TRUE AS repeat,
+       bool_or(attname = 'approval') IS TRUE AS approval
+     FROM pg_attribute
+     WHERE attrelid = to_regclass('cards') AND attname IN ('repeat_rule', 'approval') AND NOT attisdropped`,
+  );
+  return { repeat: res.rows[0]?.repeat === true, approval: res.rows[0]?.approval === true };
 }
 
 // Human key: the stored project prefix plus the card's global sequence number. The expression
@@ -88,8 +111,10 @@ export function toCard(
     title: row.title,
     description: row.description ?? '',
     ...(row.duplicate_of_card_id ? { duplicateOfCardId: row.duplicate_of_card_id } : {}),
+    ...(row.approval_available && { approval: row.approval }),
     ...(row.document_links !== undefined ? { documentLinks: row.document_links } : {}),
     priority: row.priority,
+    ...(!row.repeat_available ? {} : {repeat: row.repeat_rule?.frequency ?? null}),
     dueDate: row.due_date,
     assigneeIds,
     position: Number(row.position),
@@ -293,6 +318,28 @@ export async function createCard(
   const assigneeIds = input.assigneeIds ?? [];
   validateLockedAssignees(assigneeSelection, client, board.project_id, boardId, assigneeIds);
 
+  return insertLockedCard(client, board, input, actorId, source);
+}
+
+// Both entry points hold the board lock. A form never accepts a column or assignees.
+export async function createRequestedCard(client: pg.ClientBase, boardId: string, actorId: string,
+  input: Pick<CreateCardAdapterInput, 'title' | 'description' | 'dueDate'>) {
+  const { rows: [board] } = await client.query(
+    `SELECT b.id,b.workspace_id,b.project_id,c.id AS column_id
+     FROM boards b JOIN columns c ON c.board_id=b.id AND c.deleted_at IS NULL
+     WHERE b.id=$1 AND NOT b.archived ORDER BY c.position,c.id LIMIT 1 FOR UPDATE OF b`, [boardId]);
+  if (!board) throw HttpError.notFound('Form unavailable.', 'NOT_FOUND');
+  return insertLockedCard(client, board, { title: input.title, description: input.description,
+    dueDate: input.dueDate, columnId: board.column_id }, actorId);
+}
+
+async function insertLockedCard(client: pg.ClientBase,
+  board: { id: string; workspace_id: string; project_id: string },
+  input: Omit<CreateCardAdapterInput, 'expectedBoardVersion'>, actorId: string, source?: ActivitySource) {
+  const boardId = board.id;
+  const trimmedTitle = input.title.trim();
+  const assigneeIds = input.assigneeIds ?? [];
+
   // Allocate a rank while holding the board lock, just as card movement does.
   const placeFirst = input.placement === 'first';
   const edge = await client.query<{ position: string }>(
@@ -422,13 +469,18 @@ export async function getCard(
 
   // A fresh statement after the authorization locks sees any edit that
   // committed before access was granted. Recheck ancestry and active state.
+  const optCols = await cardOptionalColumns(client);
+  const repeatSelect = optCols.repeat ? 'TRUE AS repeat_available, repeat_rule' : 'FALSE AS repeat_available, NULL::jsonb AS repeat_rule';
+  const approvalSelect = includeDocumentLinks
+    ? `, document_links, ${optCols.approval ? 'TRUE AS approval_available, approval' : 'FALSE AS approval_available, NULL::jsonb AS approval'}`
+    : '';
   const cardRes = await client.query<CardRow>(
     `SELECT
        id, workspace_id, project_id, board_id, column_id,
-       title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, ${repeatSelect}, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at,
-       ${CARD_KEY_SQL}, duplicate_of_card_id${includeDocumentLinks ? ', document_links' : ''}
+       ${CARD_KEY_SQL}, duplicate_of_card_id${approvalSelect}
      FROM cards
      WHERE id = $1 AND board_id = $2 AND project_id = $3 AND workspace_id = $4 AND state = 'active'
      FOR SHARE`,
@@ -523,10 +575,12 @@ export async function updateCard(
     await lockSelectedAssignees(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id, input.assigneeIds);
   await acquireWritableProjectContextLock(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id);
   // 1. Lock and fetch active card
+  const optCols = await cardOptionalColumns(client);
+  const repeatSelect = optCols.repeat ? 'TRUE AS repeat_available, repeat_rule' : 'FALSE AS repeat_available, NULL::jsonb AS repeat_rule';
   const cardRes = await client.query<CardRow>(
     `SELECT 
        id, workspace_id, project_id, board_id, column_id,
-       title, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, ${repeatSelect}, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at
      FROM cards
@@ -648,6 +702,25 @@ export async function updateCard(
   }
 
   const previousLinks = card.document_links ?? [];
+  let rule: RepeatRule | null | undefined;
+  if (input.repeat || (card.repeat_rule && (input.repeat === null || nextDueDate !== card.due_date))) {
+    if (!card.repeat_available) throw validationError('Repeat is not available yet.');
+    const frequency = input.repeat === undefined ? card.repeat_rule?.frequency : input.repeat;
+    rule = null;
+    if (frequency && nextDueDate) {
+      if (nextDueDate === '9999-12-31') {
+        throw validationError('Choose an earlier due date to repeat this card.');
+      }
+      const zone = input.repeat ? input.repeatZone : card.repeat_rule?.zone;
+      if (!zone || !/^[A-Za-z0-9_+/-]+$/.test(zone) ||
+          !(await client.query('SELECT 1 FROM pg_timezone_names WHERE name=$1', [zone])).rowCount) {
+        throw validationError('Choose a valid time zone.');
+      }
+      rule = { frequency, zone, actor: actorId,
+        day: Number(nextDueDate.slice(-2)) };
+    } else if (input.repeat) throw validationError('Set a due date to repeat this card.');
+    changes.repeat = {old: card.repeat_rule?.frequency ?? null, new: rule?.frequency ?? null};
+  }
   const nextLinks = input.documentLinks;
   if (nextLinks !== undefined && (
     previousLinks.length !== nextLinks.length
@@ -657,6 +730,8 @@ export async function updateCard(
     changes.documentLinks = { old: previousLinks.length, new: nextLinks.length };
   }
 
+  // Older databases lack repeat_rule, so only mention it when editing an available schedule.
+  const schedule = rule === undefined ? [] : [rule];
   // 6. Update card row
   const updateRes = await client.query<CardRow>(
     `UPDATE cards
@@ -665,15 +740,16 @@ export async function updateCard(
          priority = $3,
          due_date = $4,
          document_links = COALESCE($5::JSONB, document_links),
+         ${schedule.length ? 'repeat_rule = $7,' : ''}
          version = version + 1,
          updated_at = NOW()
      WHERE id = $6
      RETURNING 
        id, workspace_id, project_id, board_id, column_id,
-       title, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, ${repeatSelect}, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at`,
-    [nextTitle, nextDescription, nextPriority, nextDueDate, nextLinks === undefined ? null : JSON.stringify(nextLinks), cardId],
+    [nextTitle, nextDescription, nextPriority, nextDueDate, nextLinks === undefined ? null : JSON.stringify(nextLinks), cardId, ...schedule],
   );
 
   // 7. Increment board snapshot_version
@@ -893,7 +969,7 @@ export async function moveCard(
   cardId: string,
   input: MoveCardInput,
   actorId: string,
-  metadata?: { undoOfActivityId: string },
+  metadata?: { undoOfActivityId: string } | { pullRequestNumber: number },
   source?: ActivitySource,
 ): Promise<Card> {
   const accessCard = await client.query<{ project_id: string; board_id: string }>(
@@ -1077,7 +1153,8 @@ export async function moveCard(
     toPosition: Number(calculatedPosition),
     fromPreviousCardId,
     fromNextCardId,
-    ...(metadata?{undoOfActivityId:metadata.undoOfActivityId}:{}),
+    ...metadata,
+    ...(source?.type === 'github' ? { moveVersion: card.version + 1 } : {}),
   };
   await recordActivity(client, {
     workspaceId: card.workspace_id,

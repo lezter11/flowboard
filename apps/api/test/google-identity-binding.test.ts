@@ -137,6 +137,11 @@ test('mounted Google identity, legacy continuity and invitations with real Postg
       { version: '0039', name: '0039_card_search.sql' },
       { version: '0040', name: '0040_mcp_card_changes.sql' },
       { version: '0041', name: '0041_my_work_and_card_key_indexes.sql' },
+      { version: '0042', name: '0042_pull_request_moves.sql' },
+      { version: '0043', name: '0043_daily_summary.sql' },
+      { version: '0044', name: '0044_card_repeat.sql' },
+      { version: '0045', name: '0045_request_forms.sql' },
+      { version: '0046', name: '0046_card_approval.sql' },
     ]);
     assert.deepEqual((await runMigrations(pool)).applied, []);
     const row = (await pool.query('SELECT google_issuer, google_subject, google_email_conflict FROM users WHERE id = $1', [legacy.user.id])).rows[0];

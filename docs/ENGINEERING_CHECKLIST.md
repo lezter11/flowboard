@@ -102,3 +102,15 @@ The controls above now apply to explicit project grants, Owner/Project Manager a
 ### Guided tours — local candidate, 2026-12-26
 
 Account isolation, retry safety, additive upgrade and browser fallback are covered in [TOURS.md](TOURS.md). See [the tour report](../TOUR_REPORT.md) for local tests and open browser and review evidence. No delivery boxes promoted.
+
+Repeating cards (0044) use the existing Worker, locked grants and card creation transaction. A version check under the card lock prevents a second run from handing off the same schedule. Calendar and checklist unit checks passed. PostgreSQL race, access and migration tests and browser acceptance remain unverified.
+
+### Stage 2 verification for migrations 0042–0046
+
+Run the cards DDL during a quiet window. Check embedded SQL against disk and exercise each route with the runtime role after grants. The disposable test harness needs CREATEROLE to provision a non-owner. Check schema usage, four table DML grants and nextval access to the existing card key sequence.
+
+- **0042** Race signed delivery against grant revocation. Verify the receipt and link survive a skipped move, and test Undo after another edit.
+- **0043** Preview and consume a hashed unsubscribe key. Check concurrent budget claims, late time zones and failed delivery. Monitor the 250 production and 10 UAT daily caps against the shared 300-message allowance. Invalid caps log and stop sends.
+- **0044** Race overlapping runs, suspend the scheduler and an assignee, and check that the outgoing card keeps its approval.
+- **0045** Revoke links after archival. Verify request history isolation, no-referrer headers, hourly limits and title removal at purge.
+- **0046** Race approval against account suspension. Confirm that moves retain approval, content edits clear it and purges remove pending and decided approvals.

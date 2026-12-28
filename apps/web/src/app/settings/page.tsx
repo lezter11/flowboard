@@ -4,7 +4,7 @@ import { LoadingRows } from '@/components/ui/loading-rows';
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
 import { canLeave, describeLeaveFailure, leaveCopy } from '@/lib/leave-project';
 import { useRouter } from '@/lib/guarded-router';
@@ -58,6 +58,13 @@ function SettingsScreen() {
   const [tab, setTab] = useState<Tab>(TABS.some(([id]) => id === initial) ? (initial as Tab) : 'project');
   useEffect(() => { if (TABS.some(([id]) => id === initial)) setTab(initial as Tab); }, [initial]);
   const projects = useMemo(() => (state.status === 'ready' ? state.session.accessibleProjects : []), [state]);
+  const summaryKey = ['daily-summary', state.status==='ready'?state.session.actor.id:''];
+  const summary = useQuery({queryKey:summaryKey, queryFn:()=>api.dailySummary(), enabled:tab==='account' && state.status==='ready', retry:false});
+  const changeSummary = useMutation({
+    mutationFn:(enabled:boolean)=>api.dailySummary(enabled),
+    onSuccess:(value)=>{queryClient.setQueryData(summaryKey,value);},
+    onError:()=>{void summary.refetch();},
+  });
   const sessionActorId=state.status==='ready'?state.session.actor.id:'';
   const [rememberedProject,setRememberedProject]=useMemoryValue(['settings-context',sessionActorId,'project'],'');
   const explicitProject=params.get('project')??rememberedProject;
@@ -376,6 +383,16 @@ function SettingsScreen() {
                     </div>
                     {nameError ? <p className="field-error" id="accountNameError" role="alert">{nameError}</p> : <p className="field-help" id="accountNameHelp">Shown to your team on cards, comments and activity. 1 to 80 characters.</p>}
                   </form>
+                  {summary.data?.data.available && <div className="field">
+                    <label style={{display:'flex',alignItems:'center',gap:10,minHeight:44,cursor:'pointer'}}>
+                      <input type="checkbox" role="switch" checked={summary.data.data.enabled}
+                        aria-describedby="summaryHelp" disabled={changeSummary.isPending}
+                        onChange={event=>changeSummary.mutate(event.target.checked)} />
+                      Daily email summary
+                    </label>
+                    <p className="field-help" id="summaryHelp">We send summaries between 9 am and noon in the time zone where you turn this on. They cover overdue cards, cards due today and unread mentions and assignments. We skip quiet days. When the daily limit is reached, people who missed out get priority the next day.</p>
+                    {changeSummary.isError && <p role="alert">We couldn’t confirm the change. Please try again.</p>}
+                  </div>}
                   <div className="field"><label className="field-label" htmlFor="accountEmailField">Email</label><input className="control" id="accountEmailField" type="email" value={actor?.email ?? ''} disabled readOnly /><p className="field-help">Your email and avatar come from Google and refresh when you sign in.</p></div>
                 </div>
                 {googleAccount === 'unlinked' && canConfirmGoogle && (
