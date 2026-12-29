@@ -1,7 +1,10 @@
 'use client';
 
+import { useUpdateReload } from '@/lib/use-update-reload';
+
 /** Shown inside the app when a page breaks while drawing. The rest of Flowboard keeps working. */
-export default function PageError({ reset }: { error: Error; reset: () => void }) {
+export default function PageError({ error, reset }: { error: Error; reset: () => void }) {
+  if (useUpdateReload(error)) return <p role="status" className="state-note">Flowboard was updated. Loading the new version…</p>;
   return (
     <section role="alert" className="state-note" aria-labelledby="pageErrorTitle">
       <h2 id="pageErrorTitle">This page stopped working</h2>
