@@ -55,3 +55,25 @@ test('0039 indexes both substring search fields and preserves short and mixed-ca
     assert.deepEqual(result.data.map(card => card.id), ['card']);
   }
 });
+
+test('snapshot filters only matching counts and excludes removed, duplicate and completed work from due totals', async t => {
+  const f = await lifecycleFixture(t);
+  await f.pool.query(`INSERT INTO columns(id,workspace_id,project_id,board_id,name,color,category,position,created_at,updated_at)
+    VALUES ('done','ws','prj','brd','Done','#64748b','done',2,now(),now()),
+           ('gone','ws','prj','brd','Gone','#64748b','todo',3,now(),now())`);
+  await f.pool.query("UPDATE columns SET deleted_at=now() WHERE id='gone'");
+  await f.pool.query("UPDATE cards SET due_date=(now() AT TIME ZONE 'UTC')::date - 1 WHERE id='card'");
+  await f.pool.query(`INSERT INTO cards
+    (id,workspace_id,project_id,board_id,column_id,title,priority,position,state,due_date,duplicate_of_card_id,created_at,updated_at)
+    SELECT id,'ws','prj','brd',col,'Other','medium',pos,state,(now() AT TIME ZONE 'UTC')::date + days,original,now(),now()
+    FROM (VALUES ('today','col2',2000,'active',0,NULL),('week','col2',3000,'active',7,NULL),
+      ('later','col2',4000,'active',8,NULL),('copy','col2',5000,'active',-1,'card'),
+      ('trash','col2',6000,'trashed',-1,NULL),('finished','done',7000,'active',-1,NULL))
+    AS fixture(id,col,pos,state,days,original)`);
+  const board = await getBoardSnapshot(f.pool, 'brd', f.actors.owner!.user.id, {
+    titleQuery: 'iscuss', priority: 'medium', due: 'overdue',
+  });
+  assert.deepEqual(board.columns.map(c => [c.id, c.activeCardCount, c.matchingCardCount, c.cards.map(card => card.id)]),
+    [['col', 0, 0, []], ['col2', 4, 1, ['card']], ['done', 1, 0, []]]);
+  assert.deepEqual(board.totals, { activeCardCount: 5, matchingCardCount: 1, overdueCount: 1, dueSoonCount: 2 });
+});

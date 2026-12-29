@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import { movesReady, moveTrigger, moveForPull } from './pr-moves.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
@@ -18,14 +19,16 @@ import { notifyPullRequestFinished } from '../services/card-notifications.ts';
 import { cardNumbersIn, deriveSecret, newSalt, type PullRequestEvent, type WebhookKey } from '../services/github-webhook.ts';
 
 /**
- * True once migration 0033 has run. Checked per request, never cached, so the feature starts working
+ * True once migration 0033 has run. Retried until ready, so the feature starts working
  * without a new deploy. It asks the catalog, so a missing table causes no database error.
  */
 export async function githubTablesReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
-  const result = await db.query<{ ready: boolean }>(
-    "SELECT to_regclass('project_github_connections') IS NOT NULL AS ready",
-  );
-  return result.rows[0]?.ready === true;
+  return schemaReady('github', async () => {
+    const result = await db.query<{ ready: boolean }>(
+      "SELECT to_regclass('project_github_connections') IS NOT NULL AS ready",
+    );
+    return result.rows[0]?.ready === true;
+  });
 }
 
 export async function inTransaction<T>(pool: pg.Pool, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {

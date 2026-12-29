@@ -61,7 +61,14 @@ export async function readLastLocation(userId: string, db: pg.Pool = getPool()):
     'SELECT last_project_id, last_board_id FROM users WHERE id = $1',
     [userId],
   );
-  const row = res.rows[0];
+  return resolveLastLocation(db, userId, res.rows[0]);
+}
+
+export async function resolveLastLocation(
+  db: pg.Pool | pg.ClientBase,
+  userId: string,
+  row: { last_project_id: string | null; last_board_id: string | null } | undefined,
+): Promise<LastLocation | null> {
   if (!row?.last_project_id) return null;
   const boardId = row.last_board_id;
   if (!(await canReadLocation(db, userId, row.last_project_id, boardId))) return null;

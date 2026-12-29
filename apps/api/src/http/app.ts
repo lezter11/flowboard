@@ -61,6 +61,12 @@ declare module 'hono' {
 }
 
 export interface CreateAppOptions {
+  requestBindings?: () => {
+    pool: pg.Pool;
+    limits: Limits;
+    storage: StorageDriver | null;
+    imageVerifier: ImageVerifier | null;
+  };
   bodyLimitBytes?: number;
   deadlineMs?: number;
   imageDeadlineMs?: number;
@@ -89,12 +95,10 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
     setGlobalPool(options.pool);
   }
 
-  // Workers construct this app per request. Avoid SmartRouter's first-dispatch
-  // matcher compilation while retaining request-local middleware and pool state.
   const app = new Hono<{ Variables: { requestId: string; pool?: pg.Pool; limits?: Limits } }>({ router: new TrieRouter() });
   const limits: Limits = options?.limits ?? { ...DEFAULT_LIMITS };
   app.use('*', async (c, next) => {
-    c.set('limits', limits);
+    c.set('limits', options?.requestBindings?.().limits ?? limits);
     await next();
   });
 
@@ -117,10 +121,11 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
   app.use('*', (c, next) => c.req.path === HOSTED_MCP_PATH ? next() : browserCors(c, next));
 
   // 0b. Database pool injection middleware: binds injected pool or request-scoped worker pool to context and AsyncLocalStorage
-  if (options?.pool) {
-    const injectedPool = options.pool;
+  const injectedPool = options?.pool;
+  const bindings = options?.requestBindings;
+  if (injectedPool || bindings) {
     app.use('*', async (c, next) => {
-      const selected = readHostedMcpContext(c.req.raw)?.pool ?? injectedPool;
+      const selected = readHostedMcpContext(c.req.raw)?.pool ?? injectedPool ?? bindings!().pool;
       c.set('pool', selected);
       return poolStorage.run(selected, () => next());
     });
@@ -147,12 +152,14 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
     });
   }
 
-  if (options?.storage !== undefined) {
+  if (bindings) {
+    app.use('*', (_c, next) => runWithStorageDriver(bindings().storage, () => next()));
+  } else if (options?.storage !== undefined) {
     const scopedStorage = options.storage;
     app.use('*', (_c, next) => runWithStorageDriver(scopedStorage, () => next()));
   }
 
-  app.use('*', (_c, next) => imageVerifierStorage.run(options?.imageVerifier ?? null, () => next()));
+  app.use('*', (_c, next) => imageVerifierStorage.run(bindings?.().imageVerifier ?? options?.imageVerifier ?? null, () => next()));
 
   // 1. Correlation middleware: assigns or validates x-request-id and sets requestId in context
   app.use('*', correlationMiddleware);

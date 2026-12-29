@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import { githubTablesReady } from './github.ts';
 import { boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
@@ -1125,13 +1126,15 @@ async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Pr
 }
 
 async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
-  const res = await db.query<{ ready: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM pg_attribute
-       WHERE attrelid = to_regclass('cards') AND attname = 'approval' AND NOT attisdropped
-     ) AS ready`,
-  );
-  return res.rows[0]?.ready === true;
+  return schemaReady('boards', async () => {
+    const res = await db.query<{ ready: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM pg_attribute
+         WHERE attrelid = to_regclass('cards') AND attname = 'approval' AND NOT attisdropped
+       ) AS ready`,
+    );
+    return res.rows[0]?.ready === true;
+  });
 }
 
 function pageCardDetails(alias: 'f' | 'page', hasApproval: boolean): string {
@@ -1195,40 +1198,6 @@ export async function getBoardSnapshot(
     const asOfDate = getWorkspaceToday(bRow.timezone);
     const cardLimit = Math.max(1, Math.min(query?.cardLimitPerColumn ?? 10, 15));
 
-    // 3. Fetch columns ordered by position ASC
-    const colsRes = await client.query<{
-      id: string;
-      board_id: string;
-      name: string;
-      category: 'todo' | 'active' | 'done';
-      color: string;
-      tone: ColumnTone | null;
-      position: number;
-    }>(
-      `SELECT id, board_id, name, category, color, tone, position
-       FROM columns
-       WHERE board_id = $1 AND deleted_at IS NULL
-       ORDER BY position ASC`,
-      [boardId],
-    );
-
-    const columnsList = colsRes.rows;
-
-    // 4. Query active counts per column (ignoring filters, excluding trash)
-    const activeCountsRes = await client.query<{ column_id: string; count: string }>(
-      `SELECT col.id AS column_id, COUNT(c.id)::text AS count
-       FROM columns col
-       LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
-       WHERE col.board_id = $1 AND col.deleted_at IS NULL
-       GROUP BY col.id`,
-      [boardId],
-    );
-    const activeCountMap = new Map<string, number>();
-    for (const r of activeCountsRes.rows) {
-      activeCountMap.set(r.column_id, parseInt(r.count, 10));
-    }
-
-    // 5. Query matching counts per column (applying all filters)
     const filterClauses = buildCardFilterClauses(
       {
         titleQuery: query?.titleQuery,
@@ -1240,36 +1209,39 @@ export async function getBoardSnapshot(
       2,
     );
 
-    const matchingCountsRes = await client.query<{ column_id: string; count: string }>(
-      `SELECT col.id AS column_id, COUNT(c.id)::text AS count
+    // One row per live column, including empty ones. Only matching counts use page filters.
+    const today = '$' + (2 + filterClauses.params.length) + '::date';
+    const colsRes = await client.query<{
+      id: string;
+      board_id: string;
+      name: string;
+      category: 'todo' | 'active' | 'done';
+      color: string;
+      tone: ColumnTone | null;
+      position: number;
+      active: string;
+      matching: string;
+      overdue: string;
+      due_soon: string;
+    }>(
+      `SELECT col.id, col.board_id, col.name, col.category, col.color, col.tone, col.position,
+              COUNT(c.id) AS active,
+              COUNT(c.id) FILTER (WHERE TRUE ${filterClauses.sql}) AS matching,
+              COUNT(*) FILTER (WHERE c.board_id = $1 AND col.category <> 'done'
+                AND c.due_date < ${today}) AS overdue,
+              COUNT(*) FILTER (WHERE c.board_id = $1 AND col.category <> 'done'
+                AND c.due_date BETWEEN ${today} AND (${today} + 7)) AS due_soon
        FROM columns col
        LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
-       ${filterClauses.sql}
        WHERE col.board_id = $1 AND col.deleted_at IS NULL
-       GROUP BY col.id`,
-      [boardId, ...filterClauses.params],
+       GROUP BY col.id
+       ORDER BY col.position ASC`,
+      [boardId, ...filterClauses.params, asOfDate],
     );
-    const matchingCountMap = new Map<string, number>();
-    for (const r of matchingCountsRes.rows) {
-      matchingCountMap.set(r.column_id, parseInt(r.count, 10));
-    }
+    const columnsList = colsRes.rows;
+    const dueCounts = { overdue: 0, dueSoon: 0 };
 
-    // 5b. Board-wide due counters (ignore filters; same overdue rule as the due filter, done columns excluded).
-    const dueCountsRes = await client.query<{ overdue: string; due_soon: string }>(
-      `SELECT
-         COUNT(*) FILTER (WHERE c.due_date < $2::date)::text AS overdue,
-         COUNT(*) FILTER (WHERE c.due_date >= $2::date AND c.due_date <= ($2::date + 7))::text AS due_soon
-       FROM cards c
-       JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
-       WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL AND c.due_date IS NOT NULL AND col.category <> 'done'`,
-      [boardId, asOfDate],
-    );
-    const dueCounts = {
-      overdue: Number(dueCountsRes.rows[0]?.overdue ?? 0),
-      dueSoon: Number(dueCountsRes.rows[0]?.due_soon ?? 0),
-    };
-
-    // 6. Matching counts in this same snapshot tell us whether another page exists.
+    // Matching counts in this same snapshot tell us whether another page exists.
     const hasApproval = await approvalColumnReady(client);
     const cardsParamStart = 2 + filterClauses.params.length;
     const cardsQueryRes = await client.query<{
@@ -1337,7 +1309,7 @@ export async function getBoardSnapshot(
       list.push(cardRow);
     }
 
-    // 7. Distinct people referenced on active cards of the board
+    // Distinct people referenced on active cards of the board
     const peopleRes = await client.query<{
       id: string;
       display_name: string;
@@ -1397,13 +1369,15 @@ export async function getBoardSnapshot(
 
     await client.query('COMMIT');
 
-    // 8. Assemble column summaries
+    // Assemble column summaries
     let totalActiveCount = 0;
     let totalMatchingCount = 0;
 
     const columnSummaries = columnsList.map((col) => {
-      const activeCount = activeCountMap.get(col.id) ?? 0;
-      const matchingCount = matchingCountMap.get(col.id) ?? 0;
+      const activeCount = Number(col.active);
+      const matchingCount = Number(col.matching);
+      dueCounts.overdue += Number(col.overdue);
+      dueCounts.dueSoon += Number(col.due_soon);
       totalActiveCount += activeCount;
       totalMatchingCount += matchingCount;
 

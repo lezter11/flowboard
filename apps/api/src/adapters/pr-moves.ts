@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
 import { acquireWritableProjectContextLock, acquireWriteGrantLock } from './rbac.ts';
@@ -8,10 +9,12 @@ import type { PullRequestEvent } from '../services/github-webhook.ts';
 type Rule = { opened: string | null; merged: string | null; revision: string | null };
 
 export async function movesReady(db: pg.ClientBase) {
-  const result = await db.query(`SELECT bool_and(coalesce(
-    has_table_privilege(to_regclass('board_pr_moves'), permission), false)) AS ready
-    FROM unnest(ARRAY['SELECT','INSERT','UPDATE']) AS required(permission)`);
-  return result.rows[0].ready === true;
+  return schemaReady('pr-moves', async () => {
+    const result = await db.query(`SELECT bool_and(coalesce(
+      has_table_privilege(to_regclass('board_pr_moves'), permission), false)) AS ready
+      FROM unnest(ARRAY['SELECT','INSERT','UPDATE']) AS required(permission)`);
+    return result.rows[0].ready === true;
+  });
 }
 
 export async function settings(db: pg.ClientBase, board: string, actor: string, input?: Rule) {

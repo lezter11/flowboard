@@ -31,11 +31,13 @@ export async function lockProjectQuota(client: pg.ClientBase, projectId: string)
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:project:${projectId}`]);
 }
 
+export const ownedActiveProjectsSql = `SELECT COUNT(*)::int AS n FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+     WHERE w.owner_id = $1 AND p.archived = FALSE AND (to_jsonb(p)->>'is_sample') IS DISTINCT FROM 'true'`;
+
 /** Active owned projects across every workspace the user owns. Memberships never count. */
 export async function countOwnedActiveProjects(client: pg.Pool | pg.ClientBase, userId: string): Promise<number> {
   const res = await client.query<{ n: number }>(
-    `SELECT COUNT(*)::int AS n FROM projects p JOIN workspaces w ON w.id = p.workspace_id
-     WHERE w.owner_id = $1 AND p.archived = FALSE AND (to_jsonb(p)->>'is_sample') IS DISTINCT FROM 'true'`,
+    ownedActiveProjectsSql,
     [userId],
   );
   return res.rows[0]?.n ?? 0;
