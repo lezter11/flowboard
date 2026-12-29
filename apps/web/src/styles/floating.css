@@ -243,17 +243,17 @@ label .is-toolbar:is(.select-trigger, .select-native) { min-height: 40px; max-wi
   outline-offset: 2px;
 }
 :is(.people-search, .queue-search, .activity-search, .recovery-search):has(input.control):hover { border-color: var(--muted); }
-:is(.check-row, .connection-permission-check) input[type="checkbox"] {
+:is(.check-row, .connection-permission-check, .project-picker-row) input[type="checkbox"] {
   flex: none;
   accent-color: var(--accent);
   width: 20px;
   height: 20px;
 }
-:is(.check-row, .connection-permission-check, .people-manage-person):has(input:focus-visible) {
+:is(.check-row, .connection-permission-check, .project-picker-row, .people-manage-person):has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-:is(.check-row, .connection-permission-check, .people-manage-person):has(input:disabled) { cursor: not-allowed; }
+:is(.check-row, .connection-permission-check, .project-picker-row, .people-manage-person):has(input:disabled) { cursor: not-allowed; }
 @media (pointer: coarse) {
   .activity-toolbar .activity-filter .control, .check-row, .connection-permission-check,
   .queue-search, .recovery-search, .people-search, .activity-search, .recovery-clear { min-height: 44px; }

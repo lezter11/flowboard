@@ -542,6 +542,11 @@ try {
     const extra = edit.locator('input[type=checkbox]:not(:checked):enabled').first();
     await extra.check();
     await expect(edit.getByText('2 projects selected')).toBeVisible();
+    await t.page.setViewportSize({ width: 1280, height: 900 });
+    await t.page.screenshot({ path: path.join(out, 'change-projects-desktop.png') });
+    const bounds = await edit.locator('.project-picker').evaluate(node => { const a = node.getBoundingClientRect(), b = node.closest('.dialog').getBoundingClientRect(); return a.left > b.left && a.right < b.right; });
+    assert.equal(bounds, true, 'the project list stays inside the dialog');
+    await t.page.setViewportSize({ width: 320, height: 740 });
     await edit.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(edit).toHaveCount(0);
     await entry.getByRole('button', { name: 'Change projects' }).click();

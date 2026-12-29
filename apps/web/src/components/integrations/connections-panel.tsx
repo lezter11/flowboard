@@ -333,9 +333,10 @@ export function ConnectionsPanel({
           </div>
         </SettingsGroup>
       </div>
-      {editing && <DialogLayer open onClose={() => { if (!busy) setEditing(null); }} labelledBy="changeProjectsTitle">
+      {editing && <DialogLayer open onClose={() => { if (!busy) setEditing(null); }} labelledBy="changeProjectsTitle" className="change-projects">
         <div className="dialog-head"><h2 id="changeProjectsTitle">Change projects</h2></div>
         <div className="dialog-body">
+          <p className="field-help">The permissions you allowed for {editing.clientName} apply to every project you tick, within your role there.</p>
           {unavailable.length > 0 && <p className="field-help">Untick unavailable projects before saving.</p>}
           <ProjectPicker projects={[...available, ...unavailable.map(p => ({...p, role:'unavailable'}))]}
             selected={ids} onChange={setIds} disabled={busy} />
@@ -343,9 +344,9 @@ export function ConnectionsPanel({
         </div>
         <footer className="dialog-foot">
           <button className="btn" type="button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
-          {changed && <button className="btn primary" type="button"
-            disabled={busy || !ids.length || unavailable.some(p => ids.includes(p.id))}
-            onClick={() => void saveProjects()}>{busy ? 'Saving…' : 'Save'}</button>}
+          <button className="btn primary" type="button"
+            disabled={busy || !changed || !ids.length || unavailable.some(p => ids.includes(p.id))}
+            onClick={() => void saveProjects()}>{busy ? 'Saving…' : 'Save'}</button>
         </footer>
       </DialogLayer>}
       <DialogLayer
