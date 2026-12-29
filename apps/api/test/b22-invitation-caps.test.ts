@@ -155,7 +155,8 @@ test('B-22 resend spends the inviter buckets: a burst of resends is refused with
   const created = await invite(app, cookie, projectId, `burst.${crypto.randomUUID()}@flowboard.example`);
   const invitationId = ((await created.json()) as any).data.id as string;
   const codes: number[] = [];
-  for (let i = 0; i < 105; i++) {
+  // The limit resets each minute, so a burst can cross into a second window.
+  for (let i = 0; i < 210 && codes.at(-1) !== 429; i++) {
     const res = await app.request(`${ORIGIN}/api/v1/projects/${projectId}/invitations/${invitationId}/resend`, {
       method: 'POST',
       headers: headers(cookie, { 'idempotency-key': `b22-r-${crypto.randomUUID()}` }),

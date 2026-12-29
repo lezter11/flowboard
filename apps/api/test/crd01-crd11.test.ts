@@ -1034,6 +1034,18 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     assert.equal(bodyReplay.data.id, initialCardId);
     assert.equal(bodyReplay.data.key, bodyFirst.data.key);
 
+    // A receipt saved before keys were kept still replays, just without the key.
+    await pool.query("UPDATE idempotency_receipts SET response_body = response_body #- '{data,key}' WHERE idempotency_key = $1", [sharedKey]);
+    const oldReplay = await app.request(`/api/v1/boards/${boardAlphaId}/cards`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: charlieCookie, 'idempotency-key': sharedKey },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(oldReplay.status, 201);
+    const oldBody = (await oldReplay.json()) as any;
+    assert.equal(oldBody.data.id, initialCardId);
+    assert.equal('key' in oldBody.data, false);
+
     // 4. Replay with SAME key but DIFFERENT payload -> 409 IDEMPOTENCY_CONFLICT
     const resPayloadConflict = await app.request(`/api/v1/boards/${boardAlphaId}/cards`, {
       method: 'POST',

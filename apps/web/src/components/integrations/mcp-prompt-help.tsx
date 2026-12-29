@@ -3,7 +3,7 @@
 import { writeClipboard } from '@/lib/write-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
-import { integrationPrompt, pullRequestPrompt } from '@/lib/integration-prompt';
+import { integrationPrompt, pullRequestPrompt, quotePromptName } from '@/lib/integration-prompt';
 
 type PromptId = 'read' | 'create' | 'build';
 
@@ -56,7 +56,7 @@ function PromptCard({ id, title, help, prompt, preview, copiedId, blockedId, onC
             {copied ? 'Copied' : 'Copy'}
           </button>
         ) : (
-          <a className="btn" href="#github">Connect GitHub to use this</a>
+          <a className="btn" href="#github">Set up GitHub to use this</a>
         )}
       </div>
     </article>
@@ -69,7 +69,7 @@ export function McpPromptHelp({ githubStatus, ...destination }: Parameters<typeo
   const cardPrompt = integrationPrompt(destination);
   const readPrompt =
     'List the cards due today in ' +
-    JSON.stringify(destination.projectName || '[project]') +
+    quotePromptName(destination.projectName, '[project]') +
     ' that I can open. Include links to the cards.';
   const cardPreview = cardPrompt
     .split('\n')

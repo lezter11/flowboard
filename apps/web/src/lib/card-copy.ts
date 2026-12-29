@@ -9,7 +9,10 @@ export const MAX_BRANCH = 60;
  */
 export function branchName(key: string, title: string): string {
   const start = slug(key).slice(0, MAX_BRANCH);
-  const full = [start, slug(title)].filter(Boolean).join('-');
+  // "Fix WEB-42" on WEB-100 becomes web-100-fix-web42: a second key in the name would link and move that other card too.
+  const prefix = start.replace(/-\d+$/, '');
+  const words = prefix ? slug(title).replace(new RegExp(`(^|-)${prefix}-(?=\\d)`, 'g'), `$1${prefix}`) : slug(title);
+  const full = [start, words].filter(Boolean).join('-');
   if (full.length <= MAX_BRANCH) return full || 'card';
   const cut = full.slice(0, MAX_BRANCH + 1);
   const word = cut.lastIndexOf('-');

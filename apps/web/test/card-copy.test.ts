@@ -8,6 +8,9 @@ test('a branch name reads like the card', () => {
   assert.equal(branchName('FLO-42', 'Łódź Ærø ﬁx'), 'flo-42-lodz-aero-fix');
   assert.equal(branchName('FLO-42', '修复登录 🎉'), 'flo-42');
   assert.equal(branchName('', '🎉'), 'card');
+  // Only the card's own key may appear, or GitHub would link and move the other card as well.
+  assert.equal(branchName('WEB-100', 'Fix WEB-42 and web 7'), 'web-100-fix-web42-and-web7');
+  assert.equal(branchName('TOP-3', 'Top 10 bugs'), 'top-3-top10-bugs');
 });
 
 test('long titles are cut between words', () => {
