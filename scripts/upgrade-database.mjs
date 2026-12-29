@@ -129,6 +129,6 @@ try {
   // Driver messages can include the address or login, so show only the kind of problem.
   const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'UNKNOWN';
   const hint = untrusted(error) ? UNTRUSTED : { '28P01': 'the password was not accepted.', ENOTFOUND: 'the address was not found. On a home network, use "Session pooler" instead of "Direct connection".', EHOSTUNREACH: 'use "Session pooler" instead of "Direct connection".', ENETUNREACH: 'use "Session pooler" instead of "Direct connection".' }[code];
-  console.error(`\nIt did not finish while ${stage} (${code})${hint ? `: ${hint}` : '.'}\n${changed ? 'The upgrade itself was saved; only the permission step is left. Run this command again.' : 'A failed upgrade is undone by the database, so it is safe to run this command again.'}`);
+  console.error(`\nIt did not finish while ${stage} (${code})${hint ? `: ${hint}` : '.'}\n${changed ? 'The upgrade itself was saved; only the permission step is left. Run this command again.' : 'The upgrade that failed was undone, but earlier ones may be saved without their permissions. Do not deploy yet: run this command again until both OK lines appear.'}`);
   process.exitCode = 1;
 } finally { lines.close(); await pool.end().catch(() => {}); }

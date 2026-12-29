@@ -72,6 +72,8 @@ try {
   const snapshot = (await client.query('SELECT pg_export_snapshot() AS id')).rows[0].id;
   const tables = (await client.query(`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'r' ORDER BY 1`, [schema])).rows.map((row) => row.name);
   const expected = await count(client, schema, tables);
+  // A dump of one schema leaves extensions out, but Flowboard's search indexes need pg_trgm where production keeps it.
+  const trgm = (await client.query(`SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'`)).rows[0]?.schema;
   console.log(`\nConnected to ${target.toUpperCase()}. Found ${tables.length} tables. Saving...`);
 
   stage = 'saving the backup';
@@ -118,6 +120,7 @@ try {
       try { await probe.connect(); ready = probe; } catch { await probe.end().catch(() => {}); await new Promise((resolve) => setTimeout(resolve, 500)); }
     }
     if (!ready) throw new Error('not ready');
+    if (trgm) await ready.query(`CREATE SCHEMA IF NOT EXISTS ${pg.escapeIdentifier(trgm)}; CREATE EXTENSION pg_trgm SCHEMA ${pg.escapeIdentifier(trgm)}`);
     // Every Flowboard schema except "public" is created by the file itself.
     await run('docker', ['exec', container, 'pg_restore', '-U', 'postgres', '-d', 'postgres', '--no-owner', '--no-acl', ...(schema === 'public' ? ['--clean', '--if-exists'] : []), '--exit-on-error', '/backup.dump']);
     const restored = await count(ready, schema, tables); await ready.end();
@@ -127,7 +130,7 @@ try {
     verdict = `CHECK: the file was saved, but the restore was NOT tested (${error?.code ?? 'test database did not start'}). Start Docker and run this again.`;
   }
   const tested = verdict.startsWith('OK');
-  await writeFile(path.join(folder, `${name}.json`), JSON.stringify({ target, takenAt: new Date().toISOString(), schema, sha256: hash.digest('hex'), restoreTested: tested, pictures, rows: expected }, null, 2) + '\n', { mode: 0o600 });
+  await writeFile(path.join(folder, `${name}.json`), JSON.stringify({ target, takenAt: new Date().toISOString(), schema, sha256: hash.digest('hex'), restoreTested: tested, searchExtensionSchema: trgm ?? null, pictures, rows: expected }, null, 2) + '\n', { mode: 0o600 });
   console.log(`${verdict}\n${/ of /.test(pictures) ? 'CHECK' : withImages ? 'OK' : 'NOTE'}: pictures ${pictures}.`);
   console.log('\nThe file holds real customer data. Keep it on this computer or in a private, encrypted place.\nTell Claude what the CHECK or OK lines say; they contain no secrets.');
   if (!tested || / of /.test(pictures)) process.exitCode = 1;

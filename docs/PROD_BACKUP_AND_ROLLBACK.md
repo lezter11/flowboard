@@ -30,7 +30,7 @@ It asks for the database password (hidden), only reads, and saves one file in `~
 ## Restoring after real data loss
 
 1. Stop and write down what is wrong and since when. Take a fresh backup of the damaged database first.
-2. Restore the good file into a **new, separate** database, never over production.
+2. Restore the good file into a **new, separate** database, never over production. From upgrade 0039 on, first run `CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION pg_trgm SCHEMA extensions;` there (the backup's `.json` file names the schema under `searchExtensionSchema`), because the file does not contain extensions.
 3. Copy back only the missing rows with a reviewed script, or, if everything is lost, point Hyperdrive at the new database.
 4. Set the app login's rights again: run `node scripts/upgrade-database.mjs production ...` and check both OK lines.
 5. Pictures: a restored card can name a picture that was already deleted from R2. Put it back from `images-production`.
