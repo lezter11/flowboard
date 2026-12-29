@@ -315,6 +315,29 @@ try {
     await expect(drawer.getByText(`${text} edited`, { exact: true })).toBeVisible();
     observations.results.push({ name: 'Author edits own comment through real API', status: 'pass' });
     await page.screenshot({ path: path.join(output, 'comment-flows.png'), fullPage: true });
+
+    const approval = async () => (await api.pool.query('SELECT approval FROM cards WHERE id=$1', [fixture.cards[0].id])).rows[0].approval;
+    await drawer.getByRole('button', { name: 'Approval', exact: true }).click();
+    await drawer.getByRole('radio', { name: /Synthetic member/ }).check();
+    await drawer.getByRole('button', { name: 'Send request', exact: true }).click();
+    const review = drawer.getByRole('region', { name: 'Approval', exact: true });
+    await expect(review.getByText('Awaiting approval', { exact: true })).toBeVisible();
+    await expect(review.getByText(/due date or links cancels this approval/)).toBeVisible();
+    await pickOption(drawer, 'Priority', 'High');
+    await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(review.getByText(/The card changed, so the approval from Synthetic member.* was cancelled/)).toBeVisible();
+    assert.equal(await approval(), null);
+    await page.screenshot({ path: path.join(output, 'approval-cancelled.png'), fullPage: true });
+    await review.getByRole('button', { name: 'Ask again', exact: true }).click();
+    await expect(review.getByText('Awaiting approval', { exact: true })).toBeVisible();
+    assert.equal((await approval()).approverId, fixture.people.member.user.id);
+    await api.pool.query(`UPDATE cards SET approval=jsonb_set(approval,'{status}','"changes"'),version=version+1 WHERE id=$1`, [fixture.cards[0].id]);
+    await expect(review.getByText('Changes requested', { exact: true })).toBeVisible({ timeout: 40_000 });
+    await page.screenshot({ path: path.join(output, 'approval-changes.png'), fullPage: true });
+    await review.getByRole('button', { name: 'Ask again', exact: true }).click();
+    await expect(review.getByText('Awaiting approval', { exact: true })).toBeVisible();
+    assert.equal((await approval()).status, 'pending');
+    observations.results.push({ name: 'An edit cancels an approval, says so, and Ask again reuses the reviewer', status: 'pass' });
   }
   if(process.env.FLOWBOARD_BROWSER_EXTENDED==='true') {
     // Read-only DOM inspection verifies the real portal/inert/focus behavior.
