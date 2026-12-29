@@ -29,8 +29,28 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ sub: `synthetic-${attempt[2]}`, email: `worker-google-${attempt[2]}@flowboard.example`, email_verified: true });
 };
 
+let isolate: string | undefined;
+let firstEnv: WorkerBindings | undefined;
+let activeReads = 0;
+
 export default {
   async fetch(request: Request, env: WorkerBindings) {
+    if (new URL(request.url).pathname === '/__test/env') {
+      isolate ??= crypto.randomUUID();
+      firstEnv ??= env;
+      return Response.json({ isolate, same: firstEnv === env });
+    }
+    if (request.headers.has('x-test-overlap')) {
+      activeReads++;
+      try {
+        const response = await worker.fetch(request, env);
+        const headers = new Headers(response.headers);
+        headers.set('x-test-active', String(activeReads));
+        return new Response(response.body, { status: response.status, headers });
+      } finally {
+        activeReads--;
+      }
+    }
     if (new URL(request.url).pathname !== '/__test/rollback') return worker.fetch(request, env);
     const db = createDatabase(env.HYPERDRIVE.connectionString, 1);
     try { return Response.json(await rollbackProbe(db)); }

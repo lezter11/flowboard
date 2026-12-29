@@ -352,8 +352,8 @@ type NameRow = {
 
 const nameColumns = 'first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict';
 
-export async function readSessionState(userId: string) {
-  const pool = getPool();
+export async function readSessionState(userId: string, clientOrPool?: pg.Pool | pg.ClientBase) {
+  const pool = clientOrPool ?? getPool();
   const res = await pool.query<NameRow & {
     last_project_id: string | null;
     last_board_id: string | null;

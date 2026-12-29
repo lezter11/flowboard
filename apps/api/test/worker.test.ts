@@ -53,6 +53,11 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       await harness.listen();
       const worker = harness.getWorker('flowboard-api-test');
 
+      const identity = async () => (await worker.fetch('https://localhost/__test/env')).json();
+      const first = await identity();
+      assert.deepEqual(await identity(), first);
+      assert.equal((first as { same: boolean }).same, true);
+
       const insecure = await worker.fetch('http://flowboard-app-uat.pages.dev/api/v1/session', {
         headers: { authorization: 'Bearer synthetic-transport-test', 'x-forwarded-proto': 'https' },
       });
@@ -108,6 +113,17 @@ test('local workerd: shared HTTP routes, real pg/Kysely query, transaction rollb
       const seeded = await createDevUserAndSession(testEmail, 'Worker R4 User', setupPool);
       const sessionCookie = `flowboard_session=${seeded.session.id}`;
       const userId = seeded.user.id;
+
+      const peer = await createDevUserAndSession('peer-' + testEmail, 'Worker Peer', setupPool);
+      const active = await Promise.all([seeded, peer].map(async actor => {
+        const response = await worker.fetch('https://localhost/api/v1/session', {
+          headers: { Cookie: 'flowboard_session=' + actor.session.id, 'x-test-overlap': '1' },
+        });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json() as { data: { actor: { id: string } } }).data.actor.id, actor.user.id);
+        return response.headers.get('x-test-active');
+      }));
+      assert.ok(active.includes('2'), 'session reads ran serially');
 
       // 6. Authenticated GET /api/v1/session via Worker
       const sessionRes = await worker.fetch('https://localhost/api/v1/session', {

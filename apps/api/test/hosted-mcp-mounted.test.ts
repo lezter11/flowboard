@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
+import worker, { type WorkerBindings } from '../src/runtime/worker.ts';
 import { createApp } from '../src/http/app.ts';
 import { getPool, closePool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
@@ -627,6 +628,57 @@ test('actual mounted create, project edit and disconnect serialize in both lock 
     await pool.query('DROP TRIGGER IF EXISTS mcp_hold_create ON cards');
     await pool.query('DROP FUNCTION IF EXISTS mcp_hold_create()');
   }
+});
+
+test('nested Worker board tool keeps the member pool and grants across an owner session read', { timeout: 15000 }, async t => {
+  const grant = await issue('member');
+  const url = new URL(process.env['DATABASE_URL']!);
+  url.searchParams.set('options', '-c search_path=' + schema);
+  const env = { APP_ORIGIN: origin, HYPERDRIVE: { connectionString: url.href } } as WorkerBindings;
+  let resume!: () => void;
+  let signal!: () => void;
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const entered = new Promise<void>(resolve => { signal = resolve; });
+  const query = pg.Client.prototype.query;
+  let outer: pg.Pool | undefined;
+  let ordinary: pg.Pool | undefined;
+  let nested: pg.Pool | undefined;
+  t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, sql: string, ...args: unknown[]) {
+    if (typeof sql === 'string') {
+      if (sql.includes('FROM mcp_oauth_access_tokens a')) outer = getPool();
+      if (sql.includes('FROM sessions s')) ordinary = getPool();
+      if (sql.includes('JOIN board_grants bg ON bg.board_id = b.id') && sql.includes('ORDER BY b.created_at')) {
+        nested = getPool();
+        signal();
+        return blocked.then(() => {
+          assert.equal(getPool(), outer);
+          assert.equal((args[0] as string[])[1], 'mcp_member');
+          return Reflect.apply(query, this, [sql, ...args]);
+        });
+      }
+    }
+    return Reflect.apply(query, this, [sql, ...args]);
+  });
+  const call = worker.fetch(new Request(origin + root, { method: 'POST',
+    headers: { authorization: 'Bearer ' + grant.access_token, accept: 'application/json, text/event-stream',
+      'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'flowboard_list_boards', arguments: { projectId: 'mcp_project_a' },
+    } }),
+  }), env);
+  try {
+    await Promise.race([entered, call.then(response => assert.fail('Tool returned before nested board query: ' + response.status))]);
+    const session = await worker.fetch(new Request(origin + '/api/v1/session', { headers: { cookie: cookies['owner']! } }), env);
+    assert.equal(session.status, 200);
+    assert.equal((await json(session)).data.actor.id, 'mcp_owner');
+    assert.ok(ordinary && outer);
+    assert.notEqual(ordinary, outer);
+    assert.equal(nested, outer);
+  } finally {
+    resume();
+  }
+  const result = (await json(await call)).result;
+  assert.deepEqual(JSON.parse(result.content[0].text).map((board: { id: string }) => board.id), ['mcp_board_a']);
 });
 
 test('actual production Worker uses Node-issued OAuth and a single request connection for create/replay', { timeout: 60000 }, async t => {

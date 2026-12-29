@@ -1,6 +1,8 @@
+import type { ExecutionContext } from 'hono';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
+import { createApp } from '../src/http/app.ts';
 import { getPool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { withSchemaCache } from '../src/adapters/schema-ready.ts';
 import { pinnedBoardsReady } from '../src/adapters/pinned-boards.ts';
@@ -90,4 +92,91 @@ test('Worker isolates slow, failed and successful session reads and leaves the N
   assert.deepEqual(closed, ['broken', 'fast', 'slow']);
   assert.deepEqual(seen, [...Array(3).fill('fast/fast'), ...Array(3).fill('slow/slow')]);
   assert.equal(getPool(), fallback);
+});
+
+test('Worker errors preserve the failing response and retry readiness only for schema or grant changes', async t => {
+  const env = { HYPERDRIVE: { connectionString: 'postgres://localhost/test' } } as WorkerBindings;
+  let probes = 0;
+  let fault: string | undefined;
+  t.mock.method(pg.Pool.prototype, 'query', async (sql: string) => {
+    if (sql.includes('FROM sessions')) return { rows: [{ session_id: 's', user_id: 'owner',
+      display_name: 'Owner', email: 'owner@example.org', avatar_url: null,
+      expires_at: new Date(Date.now() + 60000), session_created_at: new Date() }] };
+    if (sql.includes('has_table_privilege')) {
+      probes++;
+      return { rows: [{ ready: !fault }] };
+    }
+    if (sql.includes('FROM pinned_boards') && fault) throw Object.assign(new Error('database failure'), { code: fault });
+    return { rowCount: 1, rows: [] };
+  });
+  const pins = () => worker.fetch(new Request('https://example.org/api/v1/me/pinned-boards', {
+    headers: { cookie: 'flowboard_session=synthetic' },
+  }), env);
+  for (const code of ['42501', '42P01', '42703', '40001']) {
+    assert.equal((await (await pins()).json()).data.available, true);
+    const before = probes;
+    fault = code;
+    assert.equal((await pins()).status, code === '40001' ? 503 : 500);
+    assert.equal(probes, before);
+    const retry = await pins();
+    if (code === '40001') {
+      assert.equal(retry.status, 503);
+      assert.equal(probes, before);
+    } else {
+      assert.equal(retry.status, 200);
+      assert.equal((await retry.json()).data.available, false);
+      assert.equal(probes, before + 1);
+    }
+    fault = undefined;
+  }
+});
+
+test('timed-out MCP verification holds only its own Worker pool until settlement', { timeout: 5000 }, async t => {
+  let unblock!: () => void;
+  let signal!: (pool: pg.Pool) => void;
+  const gate = new Promise<void>(resolve => { unblock = resolve; });
+  const entered = new Promise<pg.Pool>(resolve => { signal = resolve; });
+  const closed: pg.Pool[] = [];
+  t.mock.method(pg.Pool.prototype, 'end', async function (this: pg.Pool) { closed.push(this); });
+  t.mock.method(pg.Pool.prototype, 'query', async function (this: pg.Pool, sql: string) {
+    if (sql.includes('FROM mcp_oauth_access_tokens')) {
+      signal(this);
+      await gate;
+      assert.equal(getPool(), this);
+    }
+    return { rows: [] };
+  });
+  const env = { APP_ORIGIN: 'https://example.org', HYPERDRIVE: { connectionString: 'postgres://localhost/test' } } as WorkerBindings;
+  const pending: Promise<unknown>[] = [];
+  const ctx = { waitUntil(work: Promise<unknown>) { pending.push(work); } } as ExecutionContext;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = worker.fetch(new Request(env.APP_ORIGIN + '/api/v1/mcp', {
+    method: 'POST', headers: { authorization: 'Bearer flw_mcp_access_' + 'a'.repeat(64) },
+  }), env, ctx);
+  const held = await entered;
+  try {
+    t.mock.timers.tick(25_000);
+    assert.equal((await slow).status, 504);
+    const fast = await worker.fetch(new Request('https://example.org/api/v1/session'), env);
+    assert.equal(fast.status, 401);
+    assert.equal(closed.length, 1);
+    assert.notEqual(closed[0], held);
+  } finally {
+    unblock();
+    await Promise.all(pending);
+  }
+  assert.equal(closed.length, 2);
+  assert.equal(closed[1], held);
+});
+
+test('mixed Worker and static bindings fail before the app installs a global pool', async () => {
+  const pool = new pg.Pool();
+  try {
+    assert.throws(() => createApp(undefined, {
+      pool,
+      requestBindings: () => assert.fail('bindings must not run'),
+    }), /requestBindings/);
+  } finally {
+    await pool.end();
+  }
 });

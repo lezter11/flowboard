@@ -20,7 +20,6 @@ function read(env: WorkerBindings, token: string, path: string) {
 
 test('mounted Worker owner reads stay within warm pg budgets including auth, BEGIN and COMMIT', async t => {
   const f = await lifecycleFixture(t);
-  const env = bindings(f.schema);
   const token = f.actors.owner!.session.id;
   const query = pg.Client.prototype.query;
   const counter = t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, ...args: unknown[]) {
@@ -30,13 +29,25 @@ test('mounted Worker owner reads stay within warm pg budgets including auth, BEG
     ['session', 4], ['boards/brd', 9], ['cards/card', 8], ['projects/prj/boards', 7],
     ['notifications', 5], ['me/pinned-boards', 3], ['me/guides', 3],
   ] as const) {
+    const env = bindings(f.schema);
+    const node = await f.request('GET', '/' + path);
+    assert.equal(node.status, 200, await node.clone().text());
+    const expected = await node.json();
+    let cold = 0;
     for (const warm of [false, true]) {
       counter.mock.resetCalls();
       const response = await read(env, token, path);
-      assert.equal(response.status, 200, await response.text());
+      assert.equal(response.status, 200, await response.clone().text());
       const count = counter.mock.callCount();
       t.diagnostic(path + (warm ? ' warm ' : ' cold ') + count);
-      if (warm) assert.ok(count > 0 && count <= budget, path + ' used ' + count);
+      assert.deepEqual(await response.json(), expected, path);
+      if (!warm) cold = count;
+      else {
+        assert.ok(count > 0 && count <= budget, path + ' used ' + count);
+        if (['boards/brd', 'cards/card', 'me/pinned-boards', 'me/guides'].includes(path)) {
+          assert.ok(count < cold, path + ' did not skip a readiness check');
+        }
+      }
     }
   }
 });
@@ -82,13 +93,35 @@ test('overlapping Worker sessions keep schema, credentials and limits local even
 test('Worker observes migration 0037 without sharing a positive with an older schema', async t => {
   const old = await lifecycleFixture(t, 36);
   const other = await lifecycleFixture(t, 36);
-  async function available(f: typeof old) {
-    const response = await read(bindings(f.schema), f.actors.owner!.session.id, 'me/pinned-boards');
+  async function available(f: typeof old, env: WorkerBindings) {
+    const response = await read(env, f.actors.owner!.session.id, 'me/pinned-boards');
     assert.equal(response.status, 200);
     return (await response.json()).data.available;
   }
-  assert.equal(await available(old), false);
+  const env = bindings(old.schema);
+  const second = bindings(other.schema);
+  assert.equal(await available(old, env), false);
   await runMigrations(old.pool);
-  assert.equal(await available(old), true);
-  assert.equal(await available(other), false);
+  assert.equal(await available(old, env), true);
+  assert.equal(await available(other, second), false);
+});
+
+test('a missing pinned_boards table invalidates a warm Worker answer until restored', async t => {
+  const f = await lifecycleFixture(t);
+  const env = bindings(f.schema);
+  const pins = () => read(env, f.actors.owner!.session.id, 'me/pinned-boards');
+  async function check(available: boolean) {
+    const response = await pins();
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).data.available, available);
+  }
+  await check(true);
+  await f.pool.query('ALTER TABLE pinned_boards RENAME TO hidden_pins');
+  try {
+    assert.equal((await pins()).status, 500);
+    await check(false);
+  } finally {
+    await f.pool.query('ALTER TABLE hidden_pins RENAME TO pinned_boards');
+  }
+  await check(true);
 });

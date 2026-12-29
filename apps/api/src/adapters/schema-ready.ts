@@ -9,7 +9,13 @@ export function withSchemaCache<T>(env: object, run: () => T): T {
   return environments.run(env, run);
 }
 
-/** Remembers a yes for the life of the isolate. A no is asked again, so a migration takes effect without a deploy. */
+export function invalidateSchemaOnError(error: Error) {
+  if (!('code' in error) || !['42501', '42P01', '42703'].includes(String(error.code))) return;
+  const env = environments.getStore();
+  if (env) positives.delete(env);
+}
+
+/** Remembers a yes until a grant, table or column fails. A no is asked again, so a migration takes effect without a deploy. */
 export async function schemaReady(check: string, probe: () => Promise<boolean>): Promise<boolean> {
   const env = environments.getStore();
   if (!env) return probe();
