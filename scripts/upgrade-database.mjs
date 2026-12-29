@@ -7,6 +7,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import pg from 'pg';
+import { grantRuntime, unusableTables } from './lib/runtime-grants.ts';
 import { databaseTls, untrusted, UNTRUSTED } from './lib/database-tls.mjs';
 import { runMigrations } from '../apps/api/src/adapters/migrations.ts';
 
@@ -98,8 +99,7 @@ try {
   const missing = (await readdir(new URL('../database/migrations/', import.meta.url))).filter((name) => /^\d{4}_.*\.sql$/.test(name) && !done.has(name.slice(0, 4))).sort();
   // Look tables up by their id: a name check would also be tried on system tables.
   const TABLES = `FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${pg.escapeLiteral(schema)} AND c.relkind = 'r'`;
-  const unusable = async () => (await rows(`SELECT c.relname AS name ${TABLES} AND c.relname <> 'schema_migrations'
-    AND NOT (has_table_privilege($1, c.oid, 'SELECT') AND has_table_privilege($1, c.oid, 'INSERT') AND has_table_privilege($1, c.oid, 'UPDATE') AND has_table_privilege($1, c.oid, 'DELETE')) ORDER BY 1`, [role])).map((row) => row.name);
+  const unusable = () => unusableTables(pool, schema, role);
   const listed = async () => (await rows(`SELECT c.relname AS name ${TABLES}`)).map((row) => row.name);
   const before = new Set(await listed());
   console.log(`\nConnected to ${target.toUpperCase()}. Password accepted. Found Flowboard's tables.`);
@@ -115,8 +115,7 @@ try {
   const needs = new Set([...(await listed()).filter((name) => !before.has(name)), ...await unusable()]);
   for (const name of needs) {
     const id = pg.escapeIdentifier(name);
-    // The same rights the app login already has on its other tables, and nothing for Supabase's public web logins.
-    await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ${pg.escapeIdentifier(schema)}.${id} TO ${pg.escapeIdentifier(role)}`);
+    await grantRuntime(pool, schema, name, role);
     for (const { rolname } of await rows(`SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')`)) await pool.query(`REVOKE ALL ON TABLE ${pg.escapeIdentifier(schema)}.${id} FROM ${pg.escapeIdentifier(rolname)}`);
   }
   if (needs.size) console.log(`Permissions set on: ${[...needs].join(', ')}`);

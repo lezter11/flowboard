@@ -31,6 +31,26 @@
 .connection-entry-head p { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
 .connection-empty p { color: var(--muted); line-height: 1.6; }
 .connection-prompt-text { min-height: 240px; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-picker { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+.project-picker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.project-picker-head span { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.project-picker-box { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.project-picker-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.project-picker-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 11px 11px 0 0; }
+.project-picker-search input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; }
+.project-picker-list { max-height: 264px; overflow-y: auto; }
+.project-picker-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+.project-picker-row + .project-picker-row { border-top: 1px solid var(--line); }
+.project-picker-row:hover { background: var(--surface-2); }
+.project-picker-row:has(input:checked) { background: var(--accent-soft); }
+.project-picker-row:has(input:disabled) { color: var(--muted); }
+.project-picker-name { flex: 1; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+.project-picker-row small { flex: none; color: var(--muted); font-size: 12px; }
+.project-picker-none { margin: 0; padding: 20px 14px; color: var(--muted); font-size: 13px; text-align: center; }
+.change-projects { width: min(520px, 100%); }
+.change-projects .dialog-body { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.change-projects .dialog-body > * { min-width: 0; margin: 0; }
+:is(.connect-section, .change-projects) .field-help { font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 480px) {
   .connect-top { padding: 20px 16px; }
   .connect-main { margin-top: 8px; }

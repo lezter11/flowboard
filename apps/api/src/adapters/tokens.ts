@@ -162,9 +162,11 @@ export async function lockPersonalAccessToken(
     throw HttpError.forbidden('Choose a project when issuing this token.', 'TOKEN_PROJECT_FORBIDDEN');
   }
   if (row.project_id && row.project_id !== input.projectId) {
-    throw input.hideProjectMismatch
-      ? HttpError.notFound('Card not found.', 'NOT_FOUND')
-      : HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
+    if (input.hideProjectMismatch) {
+      const boardRoute = input.requiredScope === 'boards:read' || input.requiredScope === 'cards:create';
+      throw HttpError.notFound(boardRoute ? 'Board not found.' : 'Card not found.');
+    }
+    throw HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
   }
 }
 

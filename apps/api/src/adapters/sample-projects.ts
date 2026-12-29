@@ -22,6 +22,13 @@ const children = [
 ] as const;
 
 export async function removeSample(client: pg.ClientBase, owner: string, id: string, name: string) {
+  await client.query('SELECT id FROM users WHERE id=$1 FOR KEY SHARE', [owner]);
+  // Before 0047 only the legacy project FK can cascade into a connection.
+  const grants = await client.query("SELECT to_regclass('mcp_oauth_connection_projects') AS relation");
+  const affected = grants.rows[0].relation
+    ? 'SELECT connection_id FROM mcp_oauth_connection_projects WHERE project_id=$1'
+    : 'SELECT id FROM mcp_oauth_connections WHERE project_id=$1';
+  await client.query(`SELECT id FROM mcp_oauth_connections WHERE id IN (${affected}) ORDER BY id FOR UPDATE`, [id]);
   // Same lock order as every member's write: workspace (shared, so other projects keep working), memberships, board grants,
   // then the project. Taking the project first deadlocks against a write that already holds its membership row.
   const mine = await client.query(

@@ -85,7 +85,7 @@ export async function routeAuthFixture(t:TestContext){
       ConnectGithubInput:{repositories:['acme/website']},RotateGithubSecretInput:{expectedVersion:1},GithubWebhookInput:{action:'opened'},
       ...(oauth?{HostedMcpMessageInput:{jsonrpc:'2.0',id:1,method:'tools/list'},HostedOAuthRegisterInput:{client_name:'Matrix public client',redirect_uris:[oauth.callback]},
         HostedOAuthTokenInput:oauth.tokenInput('unknown-synthetic-code'),HostedOAuthRevokeInput:{token:oauth.accessToken,client_id:oauth.clientId},
-        HostedMcpDecisionInput:{decision:'allow',projectId:'prj',csrfToken:oauth.pending.csrfToken}}:{}),
+        HostedMcpProjectsInput:{projectIds:['prj']},HostedMcpDecisionInput:{decision:'allow',projectId:'prj',csrfToken:oauth.pending.csrfToken}}:{}),
     };
     let body=op.requestSchema?inputs[op.requestSchema]:undefined;
     if(op.requestSchema){assert.ok(body!==undefined,`No typed body factory for ${op.requestSchema}`);const validated=OPENAPI_SCHEMAS[op.requestSchema]!.schema.safeParse(body);assert.equal(validated.success,true,`Invalid body fixture for ${op.requestSchema}`);}

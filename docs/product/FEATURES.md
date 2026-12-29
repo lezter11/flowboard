@@ -153,15 +153,17 @@ In Settings → Integrations → Claude, **Build it and open a pull request** he
 
 Flowboard supports **two** ways to connect an AI assistant (Claude) to the same API and permission checks. Neither connection grants more access than the human user currently has, and every call re-checks project membership and board grants (`packages/mcp/README.md`, `docs/HOSTED_MCP_SPEC.md`, `apps/api/src/http/middleware/token-policy.ts`).
 
+Claude accepts one connector per address. Choose projects when you connect, then use **Change projects** to edit the list without signing in again. If you can edit Marketing and only view Sales, Claude can write in Marketing with your approval and can only read Sales. Your board access still applies. Adding a project keeps the connection’s original permissions.
+
 ### 8.1 Comparison
 
 | Aspect | Hosted Claude connector (OAuth) | Local stdio MCP server (PAT) |
 | --- | --- | --- |
 | **Who can use it** | Any signed-in colleague | Developers running Node locally |
-| **Where to manage** | `/connect` (consent page) and `/settings?tab=connections` (connector URL, copyable sample prompt, active connections, Disconnect) | No UI screen. Issued/listed/revoked via signed-in API: `POST/GET /api/v1/tokens`, `DELETE /api/v1/tokens/:tokenId` |
+| **Where to manage** | `/connect` (consent page) and `/settings?tab=connections` (connector URL, copyable sample prompt, active connections, Change projects, Disconnect) | No UI screen. Issued/listed/revoked via signed-in API: `POST/GET /api/v1/tokens`, `DELETE /api/v1/tokens/:tokenId` |
 | **Endpoint / transport** | Streamable HTTP JSON-RPC at `POST /api/v1/mcp` (stateless per request; `GET`/`DELETE` return `405`) | Local stdio process `packages/mcp/dist/index.js` (`flowboard-mcp`) calling HTTPS API |
 | **Auth credential** | OAuth 2.1 + PKCE (`S256`), opaque `flw_mcp_access_...` (15 min) + optional `flw_mcp_refresh_...` (7-day idle, 30-day absolute). Supports `claude.ai` client metadata documents (CIMD) and dynamic client registration (DCR) for `https://claude.ai/api/mcp/auth_callback` only | Personal Access Token `flw_pat_...` (default **30 days**, min `1`, max **`90 days`**; **`projectId` required** when creating a new token) |
-| **Project scope** | **Exactly one** approved project per connection | **Required single `projectId`** on creation (must be a project the caller can read). Older tokens without a project cannot use the new assignment list or change routes |
+| **Project scope** | 1–20 explicitly selected projects. Use **Change projects** in Settings to add or remove projects on the existing Claude connection. New projects start unchecked. | **Required single `projectId`** on creation (must be a project the caller can read). Older tokens without a project cannot use the new assignment list or change routes |
 | **Available scopes & consent default** | Read access by default. Separate unchecked boxes for creation (`cards:create`) and changes (`cards:change`, requires migration `0040_mcp_card_changes.sql`, **not yet applied to UAT or production**). Existing grants stay as approved. Optional `offline_access` renews granted access. | Issue a project token with the read scopes needed, then add `cards:create` or `cards:change` explicitly. |
 | **Allowed REST routes** | Internal dispatch only; OAuth tokens are rejected on ordinary REST routes | Only the 10 allowlisted routes in `apps/api/src/http/middleware/token-policy.ts` (see below) |
 | **Activity provenance** | `safeChanges.source.type = "mcp_oauth"` (connection ID + SHA-256 of `operationId`) | `safeChanges.source.type = "personal_access_token"` (credential ID + SHA-256 of `operationId`) |

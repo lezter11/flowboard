@@ -15,7 +15,7 @@ interface LockOptions {
 export async function lockMachineCredential(
   c: Context,
   client: pg.ClientBase,
-  projectId: string,
+  projectId: string | null,
   requiredScope: TokenScope,
   options?: LockOptions,
 ): Promise<{ tokenId: string; oauth: boolean } | null> {
@@ -39,6 +39,7 @@ export async function lockMachineCredential(
   } else {
     // Keep this credential's authorization stable until the transaction commits
     // or rolls back. Revocation must take the conflicting row lock.
+    if (!projectId) throw HttpError.forbidden('Choose a project.');
     await lockPersonalAccessToken(client, {
       tokenId, userId: actor.id, projectId, requiredScope,
       ...(options?.requireProject ? { requireProject: true } : {}),

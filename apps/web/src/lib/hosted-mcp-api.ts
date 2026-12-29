@@ -49,6 +49,10 @@ export const hostedMcpApi = {
   async connections() {
     return request(`${ROOT}/connections`, value => hostedMcpConnectionsResponseSchema.parse(value).data);
   },
+  async changeProjects(connectionId: string, projectIds: string[]) {
+    return request(`${ROOT}/connections/${encodeURIComponent(connectionId)}/projects`, () => undefined,
+      { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectIds }) }, 204);
+  },
   async disconnect(connectionId: string) {
     return request(`${ROOT}/connections/${encodeURIComponent(connectionId)}`, () => undefined, { method: 'DELETE' }, 204);
   },

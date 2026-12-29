@@ -42,11 +42,12 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
     throw HttpError.forbidden(`Token lacks required scope: ${matched.policy.scope}`, 'TOKEN_SCOPE_REQUIRED');
   }
 
+  const hosted = c.get('machineCredentialKind') === 'mcp_oauth';
   const projectRestriction = c.get('tokenProjectId');
-  if (!projectRestriction && (matched.policy.resource === 'tasks' || matched.policy.scope === 'cards:change')) {
+  if (!hosted && !projectRestriction && (matched.policy.resource === 'tasks' || matched.policy.scope === 'cards:change')) {
     throw HttpError.forbidden('Choose a project when issuing this token.', 'TOKEN_PROJECT_FORBIDDEN');
   }
-  if (!projectRestriction || matched.policy.resource === 'directory') return;
+  if ((!hosted && !projectRestriction) || matched.policy.resource === 'directory') return;
 
   let projectId = matched.resourceId;
   if (matched.policy.resource === 'tasks') {
@@ -66,18 +67,20 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
     );
     projectId = result.rows[0]?.project_id;
   }
-  if (!projectId) {
-    throw HttpError.notFound(
-      matched.policy.resource === 'card' ? 'Card not found.' : 'Resource not found.',
-      'NOT_FOUND',
-    );
-  }
-  if (projectId !== projectRestriction) {
-    // Match lockBoardAccess on card routes so project-bound tokens cannot probe
-    // whether a card ID exists (or is trashed/purged) in another project.
-    if (matched.policy.resource === 'card') {
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
+  const resourceMissing = () => HttpError.notFound(
+    matched.policy.resource === 'card' ? 'Card not found.' :
+      matched.policy.resource === 'board' ? 'Board not found.' : 'Resource not found.',
+    'NOT_FOUND',
+  );
+  if (!projectId) throw resourceMissing();
+  // Only project-addressed routes may reveal a project restriction.
+  // The transaction checks the grant again under the connection lock.
+  const allowed = hosted
+    ? (await getPool().query('SELECT 1 FROM mcp_oauth_connection_projects WHERE connection_id=$1 AND project_id=$2',
+        [c.get('tokenId'), projectId])).rowCount
+    : projectId === projectRestriction;
+  if (!allowed) {
+    if (matched.policy.resource === 'card' || matched.policy.resource === 'board') throw resourceMissing();
     throw HttpError.forbidden('Token is restricted to a different project.', 'TOKEN_PROJECT_FORBIDDEN');
   }
 }

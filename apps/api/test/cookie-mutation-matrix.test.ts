@@ -26,12 +26,19 @@ test('generated cookie resource mutation isolation with genuine authorized contr
     const mounted=[...new Set(f.app.routes.filter(r=>r.method!=='ALL').map(r=>r.method+' '+normalize(r.path)))].sort();assert.deepEqual(mounted,OPENAPI_ROUTES.map(key).sort(),'Generated inventory must equal actual mounted methods/paths');
     result.inventory.push({operation:key(op),requestSchema:op.requestSchema??op.requestKind??null,classification:retired(op)?'retired410':consentDecision(op)?'browser-session-csrf-bound-consent':ownConnection(op)?'actor-owned-nondisclosing-disconnect':ownUnpin(op)?'actor-owned-nondisclosing-unpin':op.path.startsWith('/tokens/')||op.path.startsWith('/notifications/')?'actor-owned-target':'resource-scoped',setupProof:f.setupProof});
     const fixture=await f.command();
+    if(op.path==='/mcp/connections/{connectionId}/projects'){
+      // Replace a different initial project so both the compatibility column and the grants change.
+      await f.pool.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('old_prj','ws','Previous',now(),now())");
+      await f.pool.query("INSERT INTO mcp_oauth_connection_projects(connection_id,project_id) VALUES($1,'old_prj')",[f.oauth!.connectionId]);
+      await f.pool.query("UPDATE mcp_oauth_connections SET project_id='old_prj' WHERE id=$1",[f.oauth!.connectionId]);
+      await f.pool.query("DELETE FROM mcp_oauth_connection_projects WHERE connection_id=$1 AND project_id='prj'",[f.oauth!.connectionId]);
+    }
     const deny=async(actor:string,expected:number,variant=actor)=>{
       const before=await f.fingerprint();
       const response=await f.app.request(fixture.url,{...fixture.init,headers:{...(fixture.init.headers as Record<string,string>),...f.headers(actor)}});
       const text=await response.text();let body:any;try{body=JSON.parse(text);}catch{}
       const after=await f.fingerprint(),allEffects=Object.keys(before).filter(k=>before[k]!==after[k]);
-      const counterEffects:string[]=consentDecision(op)?allEffects.filter(k=>k==='rate_limit_windows'):[],effects=allEffects.filter(k=>!counterEffects.includes(k));
+      const counterEffects:string[]=op.path.startsWith('/mcp/')?allEffects.filter(k=>k==='rate_limit_windows'):[],effects=allEffects.filter(k=>!counterEffects.includes(k));
       const cell={operation:key(op),variant,expected,actual:response.status,code:body?.error?.code??body?.error??null,hasData:!!body&&Object.hasOwn(body,'data'),effects,counterEffects,typedBody:fixture.typedBody,querySchema:fixture.querySchema};result.cells.push(cell);
       assert.equal(response.status,expected,`${key(op)} ${variant} status`);assert.equal(cell.hasData,false,'Denied command must not return data');assert.equal(text.includes('PRIVATE_MATRIX'),false,'Denied command must not disclose seeded private content');assert.deepEqual(effects,[],'Denied command must preserve every application table, sequence, storage mutation count');
     };
@@ -43,7 +50,11 @@ test('generated cookie resource mutation isolation with genuine authorized contr
     const after=await f.fingerprint(),effects=Object.keys(before).filter(k=>before[k]!==after[k]);
     const expected=Object.keys(op.responses).map(Number).find(status=>status>=200&&status<300);const control={operation:key(op),actor,expected,actual:response.status,code:body?.error?.code??null,passed:response.status===expected,effects};result.controls.push(control);
     assert.equal(response.status,expected,`${key(op)} authorized genuine control must succeed (safe code ${control.code??'none'})`);
-    if(ownConnection(op)||ownUnpin(op)){
+    if(op.path==='/mcp/connections/{connectionId}/projects'){
+      assert.equal(text,'');
+      assert.deepEqual(effects.sort(),['mcp_oauth_connection_projects','mcp_oauth_connections','rate_limit_windows']);
+      assert.deepEqual((await f.pool.query('SELECT project_id FROM mcp_oauth_connection_projects WHERE connection_id=$1',[f.oauth!.connectionId])).rows,[{project_id:'prj'}]);
+    }else if(ownConnection(op)||ownUnpin(op)){
       assert.equal(text,'',ownUnpin(op)?'Unpin204 has no JSON envelope':'Disconnect204 has no JSON envelope');assert.equal(body,undefined);
       if(ownConnection(op)){
         assert.deepEqual(effects,['mcp_oauth_connections']);

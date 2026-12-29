@@ -23,6 +23,7 @@ Owned-project and board/member/invitation quotas are enforced inside transaction
 | Columns per board | `12` | Per board | `apps/api/src/adapters/boards.ts`, `packages/contracts/src/boards.ts` | No |
 | Finalized + unexpired staged images per card | `10` | Per card | `apps/api/src/adapters/images.ts` | No |
 | Active personal access tokens (PATs) | `20` | Per person | `apps/api/src/adapters/tokens.ts` | No |
+| Selected hosted MCP projects | `1–20` distinct | Per connection, including edits | `packages/contracts/src/hosted-mcp.ts` | No |
 | Active hosted MCP OAuth connections | `20` | Per person | `apps/api/src/adapters/hosted-oauth.ts` | No |
 | Retained dynamic OAuth client registrations | `5,000` | Global (eviction checks for pending authorizations after acquiring the exclusive registry lock) | `apps/api/src/adapters/hosted-oauth.ts` | No |
 | Repositories in GitHub allow-list | `20` | Per project connection | `packages/contracts/src/github.ts` | No |

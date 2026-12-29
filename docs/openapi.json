@@ -7050,8 +7050,8 @@
     "/api/v1/mcp/authorization-requests/{requestId}/decision": {
       "post": {
         "operationId": "post_api_v1_mcp_authorization_requests_requestId_decision",
-        "summary": "Approve one explicit project or deny the browser-bound request",
-        "description": "Session plus exact Origin, one-use CSRF, browser/request/session binding. Approval requires projectId; backend selects the stored callback. Returns an API data envelope with redirectUrl for top-level navigation; never access/code/verifier fields.",
+        "summary": "Approve explicit projects or deny the browser-bound request",
+        "description": "Session plus exact Origin, one-use CSRF, browser/request/session binding. Approval requires projectIds (1–20 distinct IDs) or legacy projectId; backend selects the stored callback. Returns an API data envelope with redirectUrl for top-level navigation; never access/code/verifier fields.",
         "security": [
           {
             "sessionCookie": []
@@ -7070,7 +7070,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Approve one explicit project or deny the browser-bound request",
+            "description": "Approve explicit projects or deny the browser-bound request",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -7295,6 +7295,97 @@
             }
           }
         },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/hosted-oauth.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
+    "/api/v1/mcp/connections/{connectionId}/projects": {
+      "put": {
+        "operationId": "put_api_v1_mcp_connections_connectionId_projects",
+        "summary": "Replace the projects of your connection without changing scopes",
+        "description": "Replace the projects of your connection without changing scopes",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Replace the projects of your connection without changing scopes",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Protocol failures use HostedOAuthError. Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HostedOAuthError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostedMcpProjectsInput"
+              }
+            }
+          }
+        },
+        "x-max-request-bytes": 16384,
         "x-minimum-project-role": "authenticated",
         "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
         "x-runtime-source": "apps/api/src/http/routes/hosted-oauth.ts",
@@ -23191,7 +23282,8 @@
                     "id": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                     },
                     "name": {
                       "type": "string",
@@ -23271,6 +23363,32 @@
           "redirectOrigin": {
             "type": "string",
             "format": "uri"
+          },
+          "projects": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
           },
           "projectId": {
             "type": "string",
@@ -23364,6 +23482,32 @@
                   "type": "string",
                   "format": "uri"
                 },
+                "projects": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "projectId": {
                   "type": "string",
                   "minLength": 1,
@@ -23439,6 +23583,17 @@
       "HostedMcpDecisionInput": {
         "type": "object",
         "properties": {
+          "projectIds": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            }
+          },
           "decision": {
             "type": "string",
             "enum": [
@@ -23455,7 +23610,8 @@
           "projectId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
           },
           "csrfToken": {
             "type": "string",
@@ -23564,6 +23720,28 @@
         "additionalProperties": {},
         "x-zod-source": "apps/api/src/services/hosted-mcp-transport.ts; apps/api/src/http/routes/hosted-mcp.ts",
         "description": "One JSON-RPC request or notification; no batches, max128KiB and depth32. Method-specific params are intentionally unknown here and validated by the installed MCP SDK and tool contracts; this is not an unrestricted fallback for a missing schema. SDK accepts supported protocol versions including2025-11-25.",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "HostedMcpProjectsInput": {
+        "type": "object",
+        "properties": {
+          "projectIds": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            }
+          }
+        },
+        "required": [
+          "projectIds"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:hostedMcpProjectsInputSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "HostedMcpResourceMetadata": {

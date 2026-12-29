@@ -10,6 +10,14 @@
 
 **Spec:** [HOSTED_MCP_SPEC.md](HOSTED_MCP_SPEC.md). User selected this direction and authorized build/test/UAT; implementation details are Architect choices rather than additional user promises.
 
+## CLA-19 · Changing projects
+
+A single Claude URL can serve several projects. Apply 0047 **before** the API in a quiet window. Foreign key validation runs immediately with a three-second lock timeout. If it times out, retry the migration after traffic drains. Migration 0047 copies existing selections and mirrors inserts from earlier servers. Verify the runtime role has SELECT, INSERT, DELETE and only column-level UPDATE (`added_at`) on the grant table. Before migration hosted token verification fails closed and consent returns 503. The grant table is the authority. A checked project still needs current membership and board access. The extra database lookup lets removing Marketing stop the next call even with a previously issued token. A token carrying a fixed project list would keep stale access until expiry.
+
+Settings locks the user, session, owned connection for update, then project access in sorted ID order. It inserts grants before deleting obsolete ones. Tool transactions share-lock the user, connection, grant and credential and keep existing project and board checks. Refresh locks the user and connection before validating grants. This makes an edit wait for an in-flight write and its receipt. Account removal and retention delete the connection and cascade its grants. Deleting a project removes only its grant. Sample deletion locks the owner and affected connections by ID before project access rows. A concurrent new grant can still cause a deadlock. The transaction rolls back and returns retryable 503. Losing the last grant revokes the connection and deletes access tokens, refresh tokens and authorization codes.
+
+**Rollback.** Keep 0047 installed when reverting the application. The compatibility column points to one selected project and becomes null when none survive. A previous server can lose visibility of a connection until redeployment. It cannot regain a removed selection. Its new inserts still create grants. During rollback, restrict edits to the new API. Reapply the new API to restore the full picker. Verify the compatibility project is still a grant before reopening traffic. A new server with no grant table refuses access.
+
 ## Strategic delivery plan — user-directed 60-minute development target
 
 The user requested a full strategy, Architect-led assembly/review and parallel builders, aiming to finish development in60minutes without compromising quality. This supersedes the earlier broad estimate as a target, not a guarantee. Deep testing, independent acceptance, CI and deployment are tracked separately; ordinary compile checks and focused developer regressions remain part of responsible development. At60minutes report the real state and remaining work rather than mark incomplete work done.
@@ -19,7 +27,7 @@ The user requested a full strategy, Architect-led assembly/review and parallel b
 1. In Claude, add the Flowboard hosted connector URL.
 2. The browser opens Flowboard sign-in if needed, preserving the pending connection safely.
 3. The consent screen shows who is asking, the callback host, requested actions, continuing-access duration and a project chooser.
-4. The user selects one project and approves, or denies without granting anything.
+4. The user selects 1–20 projects and approves, or denies without granting anything.
 5. Claude returns connected and can discover permitted boards/columns, search cards and create a card in an explicitly chosen destination.
 6. Flowboard's personal Connections screen shows the connection and lets the same user disconnect it. Subsequent requests stop working after revocation.
 
@@ -107,7 +115,7 @@ Keep all failed commands and review rounds. Reproduce important findings indepen
 |---|---|
 | OAuth admitted as an ordinary API credential | Exact MCP entry gate plus private Request identity; OAuth bearer rejected by REST/session/PAT-admin routes; forged identity headers tested. |
 | Credential theft or token/code copies | Hashed opaque state, one-use short codes, S256, exact resource/callback/client binding, no logs/browser storage, scope/TTL/rotation/revocation tests. |
-| Leaking a hidden board/project | Consent restricts one project; existing current board grants and safe projections apply inside every tool and retry. |
+| Leaking a hidden board/project | Consent restricts access to selected projects; existing current board grants and safe projections apply inside every tool and retry. |
 | Refresh racing a write or producing duplicate cards | Connection-scoped stable receipt identity, credential row locks and current-grant checks in the existing transaction; separate-connection race tests. |
 | Worker deadlock/connection amplification | Reuse one trusted request-scoped pool, release verification queries before dispatch and never hold a transaction while checking out the same sole connection again. |
 | Client metadata SSRF/registration flooding | Exact HTTPS trusted origin, no redirects/cookies, fetch byte/time bounds, metadata identity/callback checks; rate/retention caps preserve live clients. |
@@ -123,7 +131,7 @@ For a failed upload, check live versions before retrying. For a migration failur
 
 ### Deliberately outside this delivery
 
-Company machine-to-machine client_credentials and durable fleet incident identity; MCP update/delete-card tools; generalized third-party redirect registration/native loopback production clients; offline writes; multi-project consent in one connection; automatic approval without user consent; SDK major migration; public connector-directory publication. These require separate explicit scope and acceptance, not shortcuts within this feature.
+Company machine-to-machine client_credentials and durable fleet incident identity; MCP update/delete-card tools; generalized third-party redirect registration/native loopback production clients; offline writes; automatic approval without user consent; SDK major migration; public connector-directory publication. These require separate explicit scope and acceptance, not shortcuts within this feature.
 
 ### Progress reporting and checkpoints
 
@@ -132,7 +140,7 @@ Update the checkbox list below after each actual milestone. Each status report s
 ## Global constraints and review focus
 
 - UAT only after passing local/independent gates; production excluded. Current UAT d1c81f4 stays available during local work.
-- Single explicit project consent; live board authority; exactly five tools, existing stdio/PAT behavior preserved.
+- Explicit consent for each project; live board authority; exactly five tools, existing stdio/PAT behavior preserved.
 - Test actor/session/browser swaps, code/refresh races, revoked grants at retry time, callback/CIMD SSRF tricks and single-connection Worker dispatch deadlocks.
 - Reuse stable connection-based receipt identity across refresh; never fake a PAT or trust identity headers.
 - Preserve prior failed/passing evidence and unrelated checkout work; score cannot waive required failures.

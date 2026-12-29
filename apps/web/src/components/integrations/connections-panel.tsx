@@ -21,6 +21,7 @@ import { CONNECTION_PERMISSIONS } from '@/lib/hosted-mcp-state';
 import { useSession } from '@/lib/session';
 import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
+import { ProjectPicker } from './project-picker';
 import { ConnectionDuration } from './connection-duration';
 import type { githubPromptBlock } from '@/lib/integration-prompt';
 import { McpPromptHelp } from './mcp-prompt-help';
@@ -40,7 +41,7 @@ export function ConnectionsPanel({
   boardName?: string;
   columnName?: string;
 }) {
-  const { refetch: refetchSession } = useSession();
+  const { state, refetch: refetchSession } = useSession();
   const query = useQuery({
     queryKey: ['hosted-connections', actorId],
     queryFn: () => hostedMcpApi.connections(),
@@ -54,6 +55,14 @@ export function ConnectionsPanel({
     queryFn: () => hostedMcpApi.connectorUrl(),
     retry: false,
   });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = query.data?.find(connection => connection.id === editingId);
+  const [ids, setIds] = useState<string[]>([]);
+  const available = state.status === 'ready' ? state.session.accessibleProjects
+    .filter(p => !p.isArchived).map(p => ({id:p.id, name:p.name, role:p.isOwned ? 'owner' : p.role})) : [];
+  const current = editing?.projects ?? [];
+  const unavailable = current.filter(p => !available.some(a => a.id === p.id));
+  const changed = ids.length !== current.length || current.some(p => !ids.includes(p.id));
   const [selected, setSelected] = useState<HostedMcpConnection | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -72,9 +81,32 @@ export function ConnectionsPanel({
   useEffect(() => {
     if (query.isError) {
       setSelected(null);
+      setEditingId(null);
       refetchSession();
     }
   }, [query.isError]);
+  const saveProjects = async () => {
+    if (!editing || state.status !== 'ready' || submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await hostedMcpApi.changeProjects(editing.id,ids);
+      if (!alive.current) return;
+      setEditingId(null);
+      setNotice('Projects updated.');
+      await query.refetch();
+    } catch (err) {
+      if (alive.current) {
+        setError(err);
+        refetchSession();
+        await query.refetch();
+      }
+    } finally {
+      submitting.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
   const disconnect = async () => {
     if (!selected || submitting.current) return;
     submitting.current = true;
@@ -138,7 +170,7 @@ export function ConnectionsPanel({
         title="Copy this address"
         help={
           connections.length
-            ? 'Use the same address to connect another project.'
+            ? 'To add a project, choose Change projects.'
             : 'This is the connector address for Flowboard.'
         }
       >
@@ -178,8 +210,8 @@ export function ConnectionsPanel({
       />
       <Step
         number={3}
-        title="Sign in and choose a project"
-        help="Click Connect, sign in to Flowboard, choose a project, review the permissions and click Allow connection."
+        title="Sign in and choose projects"
+        help="Click Connect, sign in to Flowboard, choose projects, review the permissions and click Allow connection."
       />
     </>
   );
@@ -223,7 +255,7 @@ export function ConnectionsPanel({
                       <div className="connection-entry-head">
                         <div>
                           <h4>{connection.clientName}</h4>
-                          <p>{connection.projectName}</p>
+                          <p>{connection.projects?.map(p => p.name).join(', ') ?? connection.projectName}</p>
                         </div>
                       </div>
                       <dl className="connection-origins">
@@ -270,6 +302,12 @@ export function ConnectionsPanel({
                         </div>
                       </dl>
                       <div className="row">
+                        {connection.projects && <button className="btn" type="button" onClick={() => {
+                          setError(null);
+                          setEditingId(connection.id);
+                          setIds(connection.projects?.map(p => p.id) ?? []);
+                          refetchSession();
+                        }}>Change projects</button>}
                         <button
                           className="btn ghost pref-danger"
                           type="button"
@@ -286,7 +324,7 @@ export function ConnectionsPanel({
                 </ul>
                 {connections.length ? (
                   <details className="pref-more">
-                    <summary className="btn ghost">Connect another project</summary>
+                    <summary className="btn ghost">Set up another Claude account or app</summary>
                     {setup}
                   </details>
                 ) : (
@@ -298,6 +336,26 @@ export function ConnectionsPanel({
           </div>
         </SettingsGroup>
       </div>
+      {editing && <DialogLayer open onClose={() => { if (!busy) setEditingId(null); }} labelledBy="changeProjectsTitle" className="change-projects">
+        <div className="dialog-head"><h2 id="changeProjectsTitle">Change projects</h2></div>
+        <div className="dialog-body">
+          <p className="field-help">The permissions you allowed for {editing.clientName} apply to every project you tick, within your role there.</p>
+          {state.status === 'loading' ? <p role="status">Loading projects…</p> :
+            state.status !== 'ready' ? <ErrorNote text={state.status === 'error' ? state.message : 'Sign in to change projects.'} /> :
+            <>
+              {unavailable.length > 0 && <p className="field-help">Untick unavailable projects before saving.</p>}
+              <ProjectPicker projects={[...available, ...unavailable.map(p => ({...p, role:'unavailable'}))]}
+                selected={ids} onChange={setIds} disabled={busy} />
+            </>}
+          {error != null && <ErrorNote text="Could not confirm your changes. Check the projects in Settings before trying to save again." focusOnMount />}
+        </div>
+        <footer className="dialog-foot">
+          <button className="btn" type="button" disabled={busy} onClick={() => setEditingId(null)}>Cancel</button>
+          <button className="btn primary" type="button"
+            disabled={busy || state.status !== 'ready' || !changed || !ids.length || unavailable.some(p => ids.includes(p.id))}
+            onClick={() => void saveProjects()}>{busy ? 'Saving…' : 'Save'}</button>
+        </footer>
+      </DialogLayer>}
       <DialogLayer
         open={!!selected}
         onClose={() => {
@@ -313,7 +371,7 @@ export function ConnectionsPanel({
         </div>
         <div className="dialog-body">
           <p id="disconnectCopy" className="confirm-copy">
-            Disconnect {selected?.clientName} from {selected?.projectName}? This app will no longer be able to
+            Disconnect {selected?.clientName} from {selected?.projects?.map(p => p.name).join(', ') ?? selected?.projectName}? This app will no longer be able to
             read, create or change cards using this connection. Cards it already created will remain.
           </p>
           {error != null && <ErrorNote error={error} focusOnMount />}

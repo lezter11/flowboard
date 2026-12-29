@@ -1,3 +1,7 @@
+import { hashSessionToken } from '../src/adapters/session.ts';
+import { grantRuntime, unusableTables } from '../../../scripts/lib/runtime-grants.ts';
+import { runMigrations } from '../src/adapters/migrations.ts';
+import { changeHostedProjects, hashHostedSecret, verifyHostedAccessToken, lockHostedOAuthCredential } from '../src/adapters/hosted-oauth.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
@@ -303,4 +307,74 @@ test('suspend keeps approval metadata while permanent removal clears approval an
     await removeAccount(client, viewer.email);
     assert.equal(Number((await pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version), snapAfter);
   } finally { client.release(); }
+});
+
+test('0047 and the upgrade helper keep the runtime login restricted through both grant triggers', async t => {
+  const { pool, actors, schema } = await lifecycleFixture(t, 46, true);
+  const role = (await pool.query('SELECT current_user AS login')).rows[0].login;
+  const admin = new pg.Pool({ connectionString: importTestDatabaseUrl(), options: `-c search_path=${schema}` });
+  t.after(() => admin.end());
+  await runMigrations(admin);
+  const table = 'mcp_oauth_connection_projects';
+  const usable = async () => assert.ok(!(await unusableTables(admin, schema, role)).includes(table));
+  await usable();
+  await admin.query(`REVOKE UPDATE (added_at) ON ${table} FROM "${role}"`);
+  assert.ok((await unusableTables(admin, schema, role)).includes(table));
+  await grantRuntime(admin, schema, table, role);
+  await usable();
+  // Repair a previous broad upgrade as well as a missing column grant.
+  await admin.query(`GRANT UPDATE ON ${table} TO "${role}"`);
+  assert.ok((await unusableTables(admin, schema, role)).includes(table));
+  await grantRuntime(admin, schema, table, role);
+  await usable();
+  await pool.query(`INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes)
+    VALUES ('restricted',$1,'prj','client','Test','resource','{projects:read}')`, [actors.owner!.user.id]);
+  const token = 'flw_mcp_access_' + 'a'.repeat(64);
+  await pool.query(`INSERT INTO mcp_oauth_access_tokens(id,token_hash,connection_id,resource,scopes)
+    VALUES ('access',$1,'restricted','resource','{projects:read}')`, [hashHostedSecret(token)]);
+  const principal = await verifyHostedAccessToken(pool, token, 'resource');
+  assert.ok(principal);
+  await pool.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('also','ws','Also',now(),now())");
+  const edit = (projectIds:string[]) => changeHostedProjects(pool, {
+    connectionId:principal.connectionId, userId:principal.actor.id, sessionHash:hashSessionToken(actors.owner!.session.id),
+    googleEmailSession:false, projectIds,
+  });
+  await edit(['prj','also']);
+  await edit(['prj']);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await lockHostedOAuthCredential(client, {connectionId:principal.connectionId, accessTokenId:principal.accessTokenId,
+      userId:principal.actor.id, projectId:'prj', requiredScope:'projects:read', resource:'resource'});
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+  for (const column of ['project_id','connection_id']) {
+    await assert.rejects(pool.query(`UPDATE ${table} SET ${column}=${column}`), {code:'42501'});
+  }
+  await pool.query(`DELETE FROM ${table} WHERE connection_id='restricted'`);
+  assert.equal((await pool.query("SELECT revocation_reason FROM mcp_oauth_connections WHERE id='restricted'")).rows[0].revocation_reason,'no_projects');
+  assert.equal(await verifyHostedAccessToken(pool, token, 'resource'), null);
+  assert.equal((await pool.query('SELECT FROM mcp_oauth_access_tokens')).rowCount,0);
+});
+
+test('account removal cascades all selections and credentials for a shared connection', async t => {
+  const { pool, actors } = await lifecycleFixture(t);
+  const member = actors.member!.user;
+  await pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES ('second','ws','Second',now(),now());
+    INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+      SELECT 'second_member','second','ws',user_id,'member','active',now(),now() FROM project_memberships WHERE id='pm_member'`);
+  await pool.query(`INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes)
+    VALUES ('multi',$1,'prj','client','Test','resource','{projects:read}')`, [member.id]);
+  await pool.query(`INSERT INTO mcp_oauth_connection_projects VALUES ('multi','second',now());
+    INSERT INTO mcp_oauth_access_tokens(id,token_hash,connection_id,resource,scopes)
+    VALUES ('access',repeat('a',64),'multi','resource','{projects:read}')`);
+  const client = await pool.connect();
+  try { await removeAccount(client, member.email); } finally { client.release(); }
+  for (const table of ['connections','connection_projects','access_tokens']) {
+    assert.equal((await pool.query(`SELECT FROM mcp_oauth_${table}`)).rowCount,0);
+  }
+  assert.equal((await pool.query('SELECT FROM projects')).rowCount,2);
 });

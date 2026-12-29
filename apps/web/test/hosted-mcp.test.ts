@@ -67,3 +67,13 @@ test('permission copy covers every token scope including card changes', () => {
   assert.match(state.CONNECTION_PERMISSIONS['cards:change'], /comment/i);
   assert.match(state.CONNECTION_PERMISSIONS['cards:change'], /assign/i);
 });
+
+test('consent needs a selected writer and names the read-only part of a mixed choice', () => {
+  const projects = [{id:'a',role:'viewer'}, {id:'b',role:'member'}];
+  assert.equal(state.selectedProjectAccess(projects,[]).canWrite,false);
+  assert.equal(state.selectedProjectAccess(projects,['a']).canWrite,false);
+  const mixed = state.selectedProjectAccess(projects,['a','b']);
+  assert.equal(mixed.canWrite,true);
+  assert.deepEqual(mixed.viewers,[projects[0]]);
+  assert.equal(state.selectedProjectAccess([{id:'b',role:'viewer'}],['b']).canWrite,false);
+});

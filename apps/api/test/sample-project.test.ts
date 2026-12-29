@@ -67,7 +67,7 @@ test('Walkthrough owner-only sample removal', async t => {
       'idempotency-key':crypto.randomUUID()},body:JSON.stringify({name:'Practice'})};
     assert.equal((await app.request(url,options)).status,403);
     const actor = (await app.request('/api/v1/session',{headers:{cookie:cookies.get('owner')!}}));
-    const principal = {actor:(await actor.json() as any).data.user,projectId:sample.id,scopes:['projects:read'] as ['projects:read'],
+    const principal = {actor:(await actor.json() as any).data.user,scopes:['projects:read'] as ['projects:read'],
       resource:'http://localhost/api/v1/mcp',connectionId:'test',accessTokenId:'test'};
     const mcp = await dispatchHostedMcpRequest(async request => app.fetch(request),new Request(url,options),principal,pool);
     assert.equal(mcp.status,403);

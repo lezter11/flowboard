@@ -1,5 +1,7 @@
 # Engineering checklist: 50 concerns
 
+CLA-19 · Project selection changes cover transaction ordering, restricted runtime grants, credential cleanup and hidden board IDs. PostgreSQL races, upgrade and browser scenarios await execution and independent review. [Rollout and rollback](HOSTED_MCP_PLAN.md).
+
 Claude and GitHub card linking reuses the project search join and stores the card identifier in create receipts. Tests cover old receipts, replay and branch naming.
 
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
@@ -116,3 +118,5 @@ Run the cards DDL during a quiet window. Check embedded SQL against disk and exe
 - **0044** Race overlapping runs, suspend the scheduler and an assignee, and check that the outgoing card keeps its approval.
 - **0045** Revoke links after archival. Verify request history isolation, no-referrer headers, hourly limits and title removal at purge.
 - **0046** Race approval against account suspension. Confirm that moves retain approval, content edits clear it and purges remove pending and decided approvals.
+
+CLA-19 implementation evidence pending review. The hosted MCP grant table, session-only replacement and per-tool credential locks cover tenant access and concurrent changes. PostgreSQL migration, role, race and browser checks still require execution. See [rollout and rollback](HOSTED_MCP_PLAN.md).

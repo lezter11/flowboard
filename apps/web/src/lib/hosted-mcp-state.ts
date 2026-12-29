@@ -36,9 +36,18 @@ export function mergeAuthorizationPage(current: HostedMcpAuthorizationView, inco
 }
 
 export const CONNECTION_PERMISSIONS = {
-  'projects:read': 'Read this project’s name',
+  'projects:read': 'Read the selected project names',
   'boards:read': 'Read names and columns of boards you can open',
   'cards:read': 'Search and read cards you can open',
   'cards:change': 'Move cards, add comments (up to 2,000 characters) and change assignments — text on a card can influence Claude, including what it writes into comments',
   'cards:create': 'Create cards where your role allows',
 } as const;
+
+
+export function selectedProjectAccess<T extends {id:string; role:string}>(projects: T[], ids: string[]) {
+  const selected = projects.filter(project => ids.includes(project.id));
+  return {
+    canWrite: selected.some(project => project.role !== 'viewer' && project.role !== 'unavailable'),
+    viewers: selected.filter(project => project.role === 'viewer'),
+  };
+}
