@@ -645,7 +645,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
                 <li key={id} className="board-legend-item" data-tone={boardTone(i)}>
                   <i aria-hidden="true" />
                   <span className="board-legend-name">{info?.name ?? 'Board'}</span>
-                  <span className="board-legend-count">{info ? `${info.snap.totals.activeCardCount} cards` : ''}</span>
+                  <span className="board-legend-count">{info ? `${info.snap.totals.activeCardCount} card${info.snap.totals.activeCardCount === 1 ? '' : 's'}` : ''}</span>
                   {info && !can(role, 'edit') ? <span className="role-chip">{ROLE_META[role].label}</span> : null}
                   {info?.isArchived ? <span className="role-chip">Read-only</span> : null}
                   {bad ? <span className="board-legend-warn" role="status">{bad.lost ? 'No longer available' : 'Could not refresh'}</span> : null}

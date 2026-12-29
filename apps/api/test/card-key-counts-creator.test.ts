@@ -55,6 +55,13 @@ test('card key, description excerpt, due counters and createdBy are granted-only
       assert.equal(new Set(ids).size, 3);
     });
 
+    await t.test('project search returns the same key as creation', async () => {
+      const res = await app.request('/api/v1/projects/p/cards/search?query=overdue', { headers: as(manager.session) });
+      assert.equal(res.status, 200);
+      const { data } = await res.json() as { data: { id: string; key?: string }[] };
+      assert.equal(data.find(card => card.id === overdue.id)?.key, overdue.key);
+    });
+
     await t.test('snapshot: key, descriptionExcerpt (plain text, <=160), and board-wide overdue and due-soon counts', async () => {
       const res = await app.request(`/api/v1/boards/${boardId}`, { headers: { cookie: `flowboard_session=${manager.session.id}` } });
       assert.equal(res.status, 200);
@@ -87,6 +94,10 @@ test('card key, description excerpt, due counters and createdBy are granted-only
         const detail = await app.request(`/api/v1/cards/${overdue.id}`, { headers: { cookie: `flowboard_session=${who.session.id}` } });
         assert.equal(detail.status, 404);
         assert.ok(!(await detail.text()).includes('Manager Person'), 'createdBy must not leak');
+        const search = await app.request('/api/v1/projects/p/cards/search?query=overdue', { headers: { cookie: `flowboard_session=${who.session.id}` } });
+        const found = await search.text();
+        assert.ok(search.status === 404 || (search.status === 200 && JSON.parse(found).data.length === 0), `${search.status} ${found}`);
+        assert.doesNotMatch(found, /WEB-\d/, 'search must not leak a card key');
       }
     });
   } finally {

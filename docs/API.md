@@ -1,5 +1,9 @@
 # API contract v0.3
 
+## Card keys
+
+Card creation, project search, card detail and My tasks include the optional card key (for example `FLO-24`). Create retries preserve the key in the minimal receipt. Older receipts may omit the key.
+
 ## Personal pinned boards
 
 A signed-in browser session can use `/api/v1/me/pinned-boards`. A pin belongs to the person who saved it. The workspace owner can pin any active board in an active project they own. Every other role, including a viewer, needs active project membership and a grant for that board.

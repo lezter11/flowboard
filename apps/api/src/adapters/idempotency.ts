@@ -14,7 +14,8 @@ export interface ReplayReceiptResult {
  * Keep only identifiers/version markers so trash/purge cannot be bypassed through
  * an old card or comment response stored in this table.
  */
-function minimalReceiptOutcome(responseBody: unknown): unknown {
+function minimalReceiptOutcome(responseBody: unknown, methodPath: string): unknown {
+  const cardCreate = /^\/api\/v1\/boards\/[^/]+\/cards$/.test(methodPath);
   const parseValue = (value: unknown): unknown => {
     if (Array.isArray(value)) {
       return value.map(parseValue);
@@ -33,6 +34,11 @@ function minimalReceiptOutcome(responseBody: unknown): unknown {
       if (typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean') {
         outcome[key] = field;
       }
+    }
+
+    // The human card identifier is safe on create retries. Other resources can have unrelated keys.
+    if (cardCreate && typeof record.key === 'string' && /^[A-Z0-9]{1,16}-[1-9][0-9]{0,14}$/.test(record.key)) {
+      outcome.key = record.key;
     }
 
     // Preserve only the response envelope and safe operation identifiers. An
@@ -143,7 +149,7 @@ export async function lookupReceipt(
         : receipt.response_body;
     return {
       statusCode: receipt.status_code,
-      responseBody: minimalReceiptOutcome(responseBody),
+      responseBody: minimalReceiptOutcome(responseBody, methodPath),
       replayed: true,
     };
   }
@@ -226,7 +232,7 @@ export async function saveReceipt(
       methodPathHash,
       bodyHash,
       statusCode,
-      JSON.stringify(minimalReceiptOutcome(responseBody)),
+      JSON.stringify(minimalReceiptOutcome(responseBody, methodPath)),
       expiresAt.toISOString(),
       now.toISOString(),
     ],
@@ -267,7 +273,7 @@ export async function saveReceipt(
 
     return {
       statusCode: winner.status_code,
-      responseBody: minimalReceiptOutcome(parsedWinnerBody),
+      responseBody: minimalReceiptOutcome(parsedWinnerBody, methodPath),
       replayed: true,
     };
   }

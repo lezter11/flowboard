@@ -450,6 +450,9 @@ test('actual production Worker uses Node-issued OAuth and a single request conne
     assert.notEqual(replayed.result?.isError, true);
     const second = JSON.parse(replayed.result.content[0].text);
     assert.equal(first.id, second.id);
+    assert.match(first.key, /^PRJ-[1-9][0-9]*$/);
+    assert.equal(second.key, first.key);
+    assert.equal(second.branchName, first.branchName);
     assert.equal(second.replayed, true);
     assert.equal((await pool.query('SELECT count(*)::int n FROM cards WHERE id=$1', [first.id])).rows[0].n, 1);
     t.diagnostic('Actual production Worker + single request-scoped pg pool + isolated PostgreSQL schema; no hosted deployment claim.');

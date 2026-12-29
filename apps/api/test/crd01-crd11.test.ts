@@ -1,3 +1,4 @@
+import { saveReceipt } from '../src/adapters/idempotency.ts';
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { runMigrations } from '../src/adapters/migrations.ts';
@@ -1032,6 +1033,19 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     const bodyReplay = (await resReplay.json()) as any;
     assert.equal(bodyReplay.replayed, true);
     assert.equal(bodyReplay.data.id, initialCardId);
+    assert.equal(bodyReplay.data.key, bodyFirst.data.key);
+
+    // A receipt saved before keys were kept still replays, just without the key.
+    await pool.query("UPDATE idempotency_receipts SET response_body = response_body #- '{data,key}' WHERE idempotency_key = $1", [sharedKey]);
+    const oldReplay = await app.request(`/api/v1/boards/${boardAlphaId}/cards`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: charlieCookie, 'idempotency-key': sharedKey },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(oldReplay.status, 201);
+    const oldBody = (await oldReplay.json()) as any;
+    assert.equal(oldBody.data.id, initialCardId);
+    assert.equal('key' in oldBody.data, false);
 
     // 4. Replay with SAME key but DIFFERENT payload -> 409 IDEMPOTENCY_CONFLICT
     const resPayloadConflict = await app.request(`/api/v1/boards/${boardAlphaId}/cards`, {
@@ -1140,6 +1154,22 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     assert.ok(!overdueBody.data.some((c) => c.id === overdueCardDoneId), 'Card in Done column must NOT be overdue');
   });
 
+  await t.test('CRD-11: only a card create keeps a key in its receipt', async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const [path, kept] of [[`/api/v1/boards/${boardAlphaId}/cards`, true], [`/api/v1/cards/${boardAlphaId}`, false], [`/api/v1/boards/${boardAlphaId}/columns`, false]] as const) {
+        const id = `idem_key_filter_${crypto.randomUUID()}`;
+        await saveReceipt(client, charlieUserId, 'project', projectAlphaId, id, path, {}, 200, { data: { id: 'x', key: 'WEB-1', title: 'private' } });
+        const { rows } = await client.query('SELECT response_body FROM idempotency_receipts WHERE idempotency_key = $1', [id]);
+        assert.deepEqual(rows[0].response_body, { data: kept ? { id: 'x', key: 'WEB-1' } : { id: 'x' } }, path);
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   await t.test('CRD-11: Receipt replay rechecks current role and stores only a minimal outcome', async () => {
     const boardVersion = await pool.query<{ structure_version: number }>(
       'SELECT structure_version FROM boards WHERE id = $1',
@@ -1173,6 +1203,7 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     assert.deepEqual(receipt.rows[0]!.response_body, {
       data: {
         id: createdBody.data.id,
+        key: createdBody.data.key,
         projectId: projectAlphaId,
         state: 'active',
         version: createdBody.data.version,

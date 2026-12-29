@@ -4,6 +4,8 @@ Status, 29 December 2026: works with a real repository on UAT. One pull request 
 
 ## What it does
 
+Claude can read the key from create, search, get and list-my-cards results. Create also suggests a `branchName` when the key is available. Put the key in the branch name or pull request title so Flowboard can link the card.
+
 GitHub tells Flowboard when a pull request changes. If the pull request names a card, the card shows it.
 
 Example: the card "Fix login" has the key `WEB-101`. You name your branch `web-101-fix-login`. When you open the pull request, the card shows it as Open. When you merge it, the card shows Merged and its assignees get an inbox alert.

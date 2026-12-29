@@ -22,6 +22,7 @@ import { useSession } from '@/lib/session';
 import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ConnectionDuration } from './connection-duration';
+import type { githubPromptBlock } from '@/lib/integration-prompt';
 import { McpPromptHelp } from './mcp-prompt-help';
 
 const timestamp = (value: string) =>
@@ -34,6 +35,7 @@ export function ConnectionsPanel({
 }: {
   overview: HTMLDivElement | null;
   actorId: string;
+  githubBlock: ReturnType<typeof githubPromptBlock>;
   projectName?: string;
   boardName?: string;
   columnName?: string;

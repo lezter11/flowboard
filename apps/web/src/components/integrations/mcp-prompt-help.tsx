@@ -3,15 +3,74 @@
 import { writeClipboard } from '@/lib/write-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
-import { integrationPrompt } from '@/lib/integration-prompt';
+import { integrationPrompt, pullRequestPrompt, quotePromptName, type githubPromptBlock } from '@/lib/integration-prompt';
 
-type PromptId = 'read' | 'create';
+type PromptId = 'read' | 'create' | 'build';
 
-export function McpPromptHelp(destination: Parameters<typeof integrationPrompt>[0]) {
+type PromptProps = {
+  id: PromptId;
+  title: string;
+  help: string;
+  prompt: string;
+  preview?: string;
+  block?: ReturnType<typeof githubPromptBlock>;
+  copiedId: PromptId | null;
+  blockedId: PromptId | null;
+  onCopy: (id: PromptId, value: string) => Promise<void>;
+};
+
+function PromptCard({ id, title, help, prompt, preview, block, copiedId, blockedId, onCopy }: PromptProps) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const blocked = blockedId === id;
+  const copied = copiedId === id;
+  useEffect(() => {
+    if (blocked) {
+      field.current?.focus();
+      field.current?.select();
+    }
+  }, [blocked]);
+
+  return (
+    <article className="pref-prompt-card">
+      <h5>{title}</h5>
+      <p>{help}</p>
+      {prompt && (blocked ? (
+        <textarea
+          className="control"
+          id={id === 'create' ? 'cardPrompt' : id + 'Prompt'}
+          ref={field}
+          aria-label={title + ' prompt'}
+          rows={id === 'read' ? 3 : 6}
+          value={prompt}
+          readOnly
+          spellCheck={false}
+        />
+      ) : (
+        <div className="pref-prompt-preview">
+          <span>{preview ?? prompt}</span>
+        </div>
+      ))}
+      <div className="pref-prompt-actions">
+        {prompt ? (
+          <button className="btn" type="button" aria-label={'Copy prompt: ' + title} onClick={() => void onCopy(id, prompt)}>
+            <Icon name={copied ? 'check' : 'copy'} />
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        ) : (
+          block?.link ? <a className="btn" href="#github">{block.text}</a> : <span className="field-help">{block?.text}</span>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function McpPromptHelp({ githubBlock, ...destination }: Parameters<typeof integrationPrompt>[0] & {
+  githubBlock: ReturnType<typeof githubPromptBlock>;
+}) {
   const cardPrompt = integrationPrompt(destination);
   const readPrompt =
     'List the cards due today in ' +
-    JSON.stringify(destination.projectName || '[project]') +
+    quotePromptName(destination.projectName, '[project]') +
     ' that I can open. Include links to the cards.';
   const cardPreview = cardPrompt
     .split('\n')
@@ -22,31 +81,19 @@ export function McpPromptHelp(destination: Parameters<typeof integrationPrompt>[
   const [notice, setNotice] = useState('');
   const [copiedId, setCopiedId] = useState<PromptId | null>(null);
   const [blockedId, setBlockedId] = useState<PromptId | null>(null);
-  const readField = useRef<HTMLTextAreaElement>(null);
-  const cardField = useRef<HTMLTextAreaElement>(null);
-
   useEffect(() => {
     if (!copiedId) return;
     const timer = window.setTimeout(() => setCopiedId(null), 2000);
     return () => window.clearTimeout(timer);
   }, [copiedId]);
 
-  useEffect(() => {
-    if (blockedId === 'read') {
-      readField.current?.focus();
-      readField.current?.select();
-    } else if (blockedId === 'create') {
-      cardField.current?.focus();
-      cardField.current?.select();
-    }
-  }, [blockedId]);
-
   const copyPrompt = async (id: PromptId, value: string) => {
     try {
       await writeClipboard(value);
       setBlockedId(null);
       setCopiedId(id);
-      setNotice('Prompt copied. Replace the bracketed details before sending it to your AI app.');
+      setNotice(id === 'build' ? 'Prompt copied. Replace [describe the work] before sending it to Claude.' :
+        'Prompt copied. Replace the bracketed details before sending it to your AI app.');
     } catch {
       setCopiedId(null);
       setBlockedId(id);
@@ -54,72 +101,43 @@ export function McpPromptHelp(destination: Parameters<typeof integrationPrompt>[
     }
   };
 
+  const copy = { copiedId, blockedId, onCopy: copyPrompt };
+  const buildPrompt = githubBlock ? '' : pullRequestPrompt(destination);
+
   return (
     <section className="pref-prompts" aria-labelledby="tryPromptTitle">
       <h4 id="tryPromptTitle">Try a prompt</h4>
       <div className="pref-prompt-grid">
-        <article className="pref-prompt-card">
-          <h5>Find work due today</h5>
-          <p>Ask Claude for cards due today in your project.</p>
-          {blockedId === 'read' ? (
-            <textarea
-              className="control"
-              id="readPrompt"
-              ref={readField}
-              aria-label="Find work due today prompt"
-              rows={3}
-              value={readPrompt}
-              readOnly
-            />
-          ) : (
-            <div className="pref-prompt-preview">
-              <span>{readPrompt}</span>
-            </div>
-          )}
-          <div className="pref-prompt-actions">
-            <button
-              className="btn"
-              type="button"
-              aria-label="Copy prompt: Find work due today"
-              onClick={() => void copyPrompt('read', readPrompt)}
-            >
-              <Icon name={copiedId === 'read' ? 'check' : 'copy'} />
-              {copiedId === 'read' ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </article>
-        <article className="pref-prompt-card">
-          <h5>Create a card</h5>
-          <p>Replace the bracketed details before sending.</p>
-          {blockedId === 'create' ? (
-            <textarea
-              className="control"
-              id="cardPrompt"
-              ref={cardField}
-              aria-label="Create a card prompt"
-              rows={6}
-              value={cardPrompt}
-              readOnly
-              spellCheck={false}
-            />
-          ) : (
-            <div className="pref-prompt-preview">
-              <span>{cardPreview}</span>
-            </div>
-          )}
-          <div className="pref-prompt-actions">
-            <button
-              className="btn"
-              type="button"
-              aria-label="Copy prompt: Create a card"
-              onClick={() => void copyPrompt('create', cardPrompt)}
-            >
-              <Icon name={copiedId === 'create' ? 'check' : 'copy'} />
-              {copiedId === 'create' ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        </article>
+        <PromptCard
+          {...copy}
+          id="read"
+          title="Find work due today"
+          help="Ask Claude for cards due today in your project."
+          prompt={readPrompt}
+        />
+        <PromptCard
+          {...copy}
+          id="create"
+          title="Create a card"
+          help="Replace the bracketed details before sending."
+          prompt={cardPrompt}
+          preview={cardPreview}
+        />
+        <PromptCard
+          {...copy}
+          id="build"
+          title="Build it and open a pull request"
+          help="Claude makes the card, names the branch and opens the pull request."
+          prompt={buildPrompt}
+          block={githubBlock}
+          preview={buildPrompt.split('\n')[0]}
+        />
       </div>
+      <p className="field-help">
+        The pull request prompt needs a Claude that can work on your code, such as Claude Code,
+        and GitHub connected to this project. Cards move by themselves once
+        you turn it on in Board options, Pull request moves.
+      </p>
       <details className="pref-tips">
         <summary className="btn ghost">
           <Icon name="chevron-right" />

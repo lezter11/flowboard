@@ -75,7 +75,7 @@ function Column(props: Props) {
   const visible = collapse ? shown.slice(0, 5) : shown;
   const hiddenCount = shown.length - visible.length;
   const total = column.activeCardCount;
-  const countLabel = filtering ? `${shown.length} of ${total} cards` : `${total} cards`;
+  const countLabel = filtering ? `${shown.length} of ${total} card${total === 1 ? '' : 's'}` : `${total} card${total === 1 ? '' : 's'}`;
   const unloaded = Math.max(0, column.matchingCardCount - column.cards.length);
   const layoutKey = `${view === 'list' ? props.listKey : ''}${composerOpen}${visible.map((card) => card.id).join()}`;
   // Each column listens for its own drop position and its own dragged card, nothing else.

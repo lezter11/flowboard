@@ -132,6 +132,7 @@ export function toCard(
 
 export function toCardSummary(
   row: {
+    card_key?: string;
     id: string;
     board_id: string;
     column_id: string;
@@ -148,6 +149,7 @@ export function toCardSummary(
   imageCount: number,
 ): CardSummary {
   return {
+    ...(row.card_key ? { key: row.card_key } : {}),
     id: row.id,
     boardId: row.board_id,
     columnId: row.column_id,
@@ -1334,6 +1336,7 @@ export async function searchProjectCards(
   const sql = `
     SELECT 
       c.id, c.board_id, c.column_id, c.title, c.priority,
+      p.key_prefix || '-' || c.card_number::text AS card_key,
       to_char(c.due_date, 'YYYY-MM-DD') AS due_date, c.position::TEXT,
       c.version, c.created_at, c.updated_at
     FROM cards c
@@ -1350,6 +1353,7 @@ export async function searchProjectCards(
     board_id: string;
     column_id: string;
     title: string;
+    card_key: string;
     priority: Priority;
     due_date: string | null;
     position: string;
@@ -1567,7 +1571,6 @@ export async function getMyTasks(
       commentCounts.get(r.id) ?? 0,
       imageCounts.get(r.id) ?? 0,
     ),
-    key: r.card_key,
     projectName: r.project_name,
     boardName: r.board_name,
     columnTitle: r.column_title,
