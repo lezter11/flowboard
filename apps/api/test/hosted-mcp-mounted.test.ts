@@ -652,6 +652,8 @@ test('actual production Worker uses Node-issued OAuth and a single request conne
     assert.ok(created.result, JSON.stringify({ status: createdResponse.status, code: created.error?.code, message: created.error?.message }));
     assert.notEqual(created.result?.isError, true, created.result?.content?.[0]?.text ?? 'Missing Worker tool result');
     const first = JSON.parse(created.result.content[0].text);
+    const used = await pool.query('SELECT last_used_at FROM mcp_oauth_connections WHERE last_used_at > clock_timestamp() - INTERVAL \'1 minute\'');
+    assert.equal(used.rowCount, 1, 'a real tool call through the Worker is noted for Settings');
     const replayed = await json(await send());
     assert.notEqual(replayed.result?.isError, true);
     const second = JSON.parse(replayed.result.content[0].text);

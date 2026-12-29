@@ -125,6 +125,17 @@ test('code binds PKCE and exchanges once; tokens are hashes and project grant is
     assert.ok(await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`),'a held connection does not make the call wait');
   }finally{await holder.query('ROLLBACK');holder.release();}
   assert.equal(await lastUse(),null);
+  await pool.query("UPDATE mcp_oauth_connections SET last_used_at=clock_timestamp()-INTERVAL '6 minutes' WHERE id=$1",[principal.connectionId]);
+  await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`);assert.ok(Date.now()-(await lastUse())!.getTime()<60_000,'an older time is renewed');
+  // A token that no longer works is never a use.
+  for(const [off,on] of [["UPDATE mcp_oauth_connections SET revoked_at=clock_timestamp() WHERE id=$1","UPDATE mcp_oauth_connections SET revoked_at=NULL WHERE id=$1"],
+    ["UPDATE mcp_oauth_connections SET created_at=created_at-INTERVAL '2 days',expires_at=clock_timestamp()-INTERVAL '1 second' WHERE id=$1","UPDATE mcp_oauth_connections SET created_at=clock_timestamp(),expires_at=clock_timestamp()+INTERVAL '30 days' WHERE id=$1"],
+    ["UPDATE users SET suspended_at=clock_timestamp() WHERE id=(SELECT user_id FROM mcp_oauth_connections WHERE id=$1)","UPDATE users SET suspended_at=NULL WHERE id=(SELECT user_id FROM mcp_oauth_connections WHERE id=$1)"]] as const){
+    await clear();await pool.query(off,[principal.connectionId]);
+    assert.equal(await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`),null);assert.equal(await lastUse(),null,off);
+    await pool.query(on,[principal.connectionId]);
+  }
+  assert.ok(await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`));
   const stored=await pool.query('SELECT token_hash FROM mcp_oauth_access_tokens WHERE id=$1',[principal!.accessTokenId]);assert.notEqual(stored.rows[0].token_hash,tokens.access_token);assert.match(stored.rows[0].token_hash,/^[a-f0-9]{64}$/);
   const second=await exchange(clientId,pending.code);assert.equal(second.status,400);assert.equal((await json(second)).error,'invalid_grant');
 });

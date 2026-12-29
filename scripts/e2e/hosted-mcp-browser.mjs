@@ -581,8 +581,8 @@ try {
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
     const row = t.page.locator(`[data-connection-id="${connectionId}"]`);
     // The app has just used this connection.
-    await expect(row).toContainText('Last used');
-    await expect(row).not.toContainText('Not recorded');
+    const used = row.locator('dt', { hasText: 'Last used' }).locator('xpath=following-sibling::dd').locator('time');
+    assert.ok(Math.abs(Date.now() - Date.parse(await used.getAttribute('datetime'))) < 120_000, 'Settings shows when the app last used it');
     await row.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const dialog = t.page.getByRole('dialog', { name: 'Disconnect app?', exact: true });
     await expect(dialog).toContainText(fixture.project.name);
