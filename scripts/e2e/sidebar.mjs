@@ -257,6 +257,19 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await expect(palette).toHaveCount(0);
   await expect(search).toBeFocused();
 
+  // A page opened before a deploy asks for a file that is gone: it loads again by itself, once.
+  {
+    const file = '**/_next/static/chunks/app/trash/page*.js*';
+    let missing = 0;
+    await page.goto(`${base}/inbox`, { waitUntil: 'networkidle' });
+    await page.route(file, route => { missing++; return missing === 1 ? route.fulfill({ status: 404, contentType: 'text/html', body: 'gone' }) : route.continue(); });
+    await rail.getByRole('link', { name: 'Trash', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Trash', exact: true, level: 1 })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('This page stopped working')).toHaveCount(0);
+    assert.ok(missing >= 1, 'the missing file was asked for');
+    await page.unroute(file);
+  }
+
   // Pages opened without a project in the address show the one the sidebar highlights, not the first in the list.
   {
     const session = '**/api/v1/session';
