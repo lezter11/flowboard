@@ -123,6 +123,10 @@ function AcceptScreen() {
       const res = await api.acceptInvitation(token, key.current);
       tokenRef.current = null;
       await queryClient.invalidateQueries({ queryKey: ['session'] });
+      if (res.data.boardId) {
+        window.location.replace(`/board?id=${encodeURIComponent(res.data.boardId)}`);
+        return;
+      }
       setOutcome({ kind: 'accepted', projectId: res.data.projectId, role: res.data.role });
     } catch (error) {
       // No name saved yet: send the person to the name step, keep the link in memory and accept again once it is saved.
@@ -197,7 +201,7 @@ function AcceptScreen() {
 
                 {view.status === 'valid' && (
                   <>
-                    <div className="invite-role"><Icon name="shield" /><span><strong>What happens next</strong><span>Your account joins the project with the role the invitation names. Board access is granted separately by an Owner.</span></span></div>
+                    <div className="invite-role"><Icon name="shield" /><span><strong>What happens next</strong><span>Your account joins the project with the role the invitation names. Any boards included in your invitation will open up when you join.</span></span></div>
                     <div className="invite-actions">
                       {signedIn
                         ? <button className="btn primary" type="button" data-accept disabled={outcome.kind === 'accepting' || !hasToken} onClick={() => void accept()}><Icon name="check-circle" /> {outcome.kind === 'accepting' ? 'Accepting…' : 'Accept invitation'}</button>

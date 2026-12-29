@@ -57,7 +57,7 @@ export function acceptedCopy(role: string): { title: string; lead: string; noteT
     title: "You're in. Welcome aboard.",
     lead: `You joined as ${roleWithArticle(role)}. This invitation link is now used up.`,
     noteTitle: 'Next step',
-    note: 'You will not see any boards yet. Ask the project Owner to give you access to the boards you need, then they will appear in the project.',
+    note: 'Open the project to see your boards. If you need more access, ask the project Owner.',
     footer: 'The invitation link has been used and cannot be opened again.',
   };
 }

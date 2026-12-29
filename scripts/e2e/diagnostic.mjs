@@ -394,6 +394,56 @@ try {
   }
   if (process.env.FLOWBOARD_BROWSER_ROLE_FLOWS === 'true') {
     const base = 'http://127.0.0.1:44932';
+    {
+      const { project, board, hiddenBoard, people, call } = await api.fixture();
+      const other = (await call('owner', 'POST', '/api/v1/projects', { name: 'Starting project' })).data;
+      const third = (await call('owner', 'POST', `/api/v1/projects/${project.id}/boards`, { name: 'Design' })).data;
+      const invited = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      await invited.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+      const tab = await invited.newPage();
+      const signInAs = async role => {
+        await invited.addCookies([{ name: 'flowboard_session', value: people[role].session.id,
+          domain: '127.0.0.1', path: '/', sameSite: 'Lax', httpOnly: true }]);
+      };
+      const openInvite = async id => {
+        await tab.goto(`${base}/people?project=${id}`, { waitUntil: 'networkidle' });
+        await tab.locator('.people-actions').getByRole('button', { name: 'Invite people' }).click();
+      };
+      const picker = tab.getByRole('group', { name: 'Boards', exact: true });
+      const option = name => picker.getByRole('checkbox', { name, exact: true });
+      await signInAs('owner');
+      await openInvite(other.id);
+      await tab.getByLabel('Email addresses').fill(people.outsider.user.email);
+      await chooseValue(tab.getByRole('combobox', { name: 'Project', exact: true }), project.id);
+      await option(third.name).check();
+      await option(board.name).check();
+      await expect(option(hiddenBoard.name)).not.toBeChecked();
+      await tab.screenshot({ path: path.join(output, 'invite-boards.png') });
+      const created = tab.waitForResponse(response => response.url().endsWith(`/projects/${project.id}/invitations`) && response.request().method() === 'POST');
+      await tab.getByRole('button', { name: 'Create invitation', exact: true }).click();
+      const response = await created;
+      assert.equal(response.status(), 201);
+      const { token } = (await response.json()).data;
+      assert.ok(token);
+      await expect(tab.getByText(`${board.name}, ${third.name}`, { exact: true })).toBeVisible();
+      await tab.screenshot({ path: path.join(output, 'invite-sent.png') });
+      await signInAs('outsider');
+      await tab.goto(`${base}/invitations/accept?token=${encodeURIComponent(token)}`);
+      await tab.getByRole('button', { name: 'Accept invitation' }).click();
+      await tab.waitForURL(url => url.pathname === '/board' && url.searchParams.get('id') === board.id);
+      const sidebar = tab.locator('#rail').getByRole('region', { name: `${project.name} boards`, exact: true });
+      await expect(sidebar.locator('a[href^="/board?"]')).toHaveCount(2);
+      for (const item of [board, third]) await expect(sidebar.getByRole('link', { name: item.name, exact: true })).toBeVisible();
+      await expect(sidebar.getByText(hiddenBoard.name, { exact: true })).toHaveCount(0);
+      await tab.screenshot({ path: path.join(output, 'invite-landed.png') });
+      await signInAs('manager');
+      await openInvite(project.id);
+      await expect(option(board.name)).toBeVisible();
+      await expect(option(hiddenBoard.name)).toHaveCount(0);
+      await expect(option(third.name)).toHaveCount(0);
+      await invited.close();
+      observations.results.push({ name: 'Owner selects two of three boards in another project, invitee lands on the first and sees both, manager can offer only their own board', status: 'pass' });
+    }
     await sidebarFlow({ page, expect, fixture, base, output });
     observations.results.push({ name: 'Sidebar opens boards, adds a card with N, keeps the project on Inbox, leaves a merged view and lets one-letter keys be turned off', status: 'pass' });
     for (const role of ['owner','manager','member','viewer']) {

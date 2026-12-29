@@ -42,6 +42,8 @@ export const createInvitationInputSchema = z.object({
     .toLowerCase()
     .refine(isValidInvitationEmail, { message: 'Invalid email address format' }),
   role: projectRoleSchema,
+  boardIds: z.array(z.string().min(1).max(255).regex(/^[^\0]+$/)).max(100)
+    .refine(ids => new Set(ids).size === ids.length, 'Choose each board once.').optional(),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationInputSchema>;
 
@@ -77,6 +79,8 @@ export const invitationSchema = z.object({
   createdAt: utcIsoTimestampSchema,
   updatedAt: utcIsoTimestampSchema,
   token: z.string().optional(),
+  boards: z.array(z.object({ id: z.string().min(1), name: z.string() })).optional(),
+  otherBoards: z.number().int().nonnegative().optional(),
   // List-only safe delivery summary; create/resend payloads remain compatible.
   delivery: invitationDeliverySchema.optional(),
 });
@@ -93,6 +97,7 @@ export const acceptInvitationResultSchema = z.object({
   projectId: z.string().min(1),
   workspaceId: z.string().min(1).optional(),
   role: projectRoleSchema,
+  boardId: z.string().min(1).nullable().optional(),
   membershipId: z.string().min(1).optional(),
 });
 export type AcceptInvitationResult = z.infer<typeof acceptInvitationResultSchema>;

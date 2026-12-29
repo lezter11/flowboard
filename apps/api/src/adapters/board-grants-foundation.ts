@@ -120,17 +120,25 @@ export async function changeBoardGrant(
   if (BigInt(revision.rows[0].access_revision) !== expectedAccessRevision) {
     throw HttpError.conflict('Board access changed. Refresh and try again.', 'STALE_ACCESS_REVISION');
   }
+  return writeLockedGrant(client, boardId, row.project_id, row.workspace_id, targetId, actorId, allow);
+}
+
+/** Caller holds membership and board locks and has checked authority for this specific operation. */
+export async function writeLockedGrant(
+  client: pg.ClientBase, boardId: string, projectId: string, workspaceId: string,
+  targetId: string, actorId: string, allow: boolean,
+): Promise<boolean> {
   const result = allow
     ? await client.query(`INSERT INTO board_grants (board_id, project_id, workspace_id, user_id, granted_by)
         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (board_id, user_id) DO NOTHING RETURNING board_id`,
-      [boardId, row.project_id, row.workspace_id, targetId, actorId])
+      [boardId, projectId, workspaceId, targetId, actorId])
     : await client.query('DELETE FROM board_grants WHERE board_id = $1 AND project_id = $2 AND user_id = $3 RETURNING board_id',
-      [boardId, row.project_id, targetId]);
+      [boardId, projectId, targetId]);
   if (!result.rowCount) return false;
   await client.query('UPDATE boards SET access_revision = access_revision + 1 WHERE id = $1', [boardId]);
   await recordActivity(client, {
-    workspaceId: row.workspace_id,
-    projectId: row.project_id,
+    workspaceId: workspaceId,
+    projectId: projectId,
     boardId,
     visibilityScope: 'board',
     actorId,

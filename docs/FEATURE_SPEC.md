@@ -12,13 +12,15 @@ The user selected a hosted Claude connector with browser Google sign-in, explici
 
 Confirmed: an owner manages multiple projects; invitees see/work only in granted projects; owner sees all card activity; custom Kanban columns and draggable cards; full detail popup with title, description, priority, due date, assigned people, comments, image attachments, Save and Delete; deleted cards restorable for 24 hours; downloadable Excel template and upload-to-cards; Backend feature verification precedes UI implementation. Research agents for this task use GPT-6 Luna. User explicitly chose **owner and delegated project managers** for inviting/removing people and deleting/restoring cards.
 
-Proposed defaults: one owner per workspace; one or more boards per project; project roles manager/member/viewer; all boards inherit project access; no board-only guest grants; plain-text description/comments; multi-assignee cards; image types PNG/JPEG/WebP; create-only XLSX import; exact 24-hour server-clock restore boundary. These choices are detailed below so the user can adjust them before affected implementation.
+Proposed defaults: one owner per workspace; one or more boards per project; project roles manager/member/viewer; boards require individual access; no board-only guest grants; plain-text description/comments; multi-assignee cards; image types PNG/JPEG/WebP; create-only XLSX import; exact 24-hour server-clock restore boundary. These choices are detailed below so the user can adjust them before affected implementation.
 
 ## 2. People, projects and permissions
 
 Account = a person's login identity. Workspace = an owner's container for projects. A project grant = permission for that person inside one named project. Being a workspace member or owning another workspace does not imply access to sibling projects.
 
-Example: Shubham owns Website and Operations. Priya is manager of Website and Sam is a member there. Priya and Sam can access every board under Website, but neither can discover Operations. Priya can invite a Website member; only Shubham can make that person a manager or transfer workspace ownership.
+Example: Shubham owns Website and Operations. Priya is manager of Website and Sam is a member there. Priya and Sam can open only their assigned Website boards. Neither can discover Operations. Priya can invite a Website member; only Shubham can make that person a manager or transfer workspace ownership.
+
+Owners and Project Managers choose a project and optional boards when inviting people. For example, Priya can select Design if she can open it. If she loses Design before Sam accepts, Sam still joins Website and skips Design. The Owner alone can change board access directly. Resending keeps the choices. A new invitation starts with its own choices.
 
 | Action | Workspace owner | Project manager | Project member | Project viewer |
 |---|---|---|---|---|

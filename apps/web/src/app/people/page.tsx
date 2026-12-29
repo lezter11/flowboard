@@ -171,7 +171,7 @@ function PeopleScreen() {
           <div className="overview-metric viewers"><span className="metric-dot" aria-hidden="true" /><span><strong>{waiting ? '—' : count('viewer')}</strong> {count('viewer') === 1 ? 'viewer' : 'viewers'}</span></div>
         </section>
         <section className="people-directory" aria-labelledby="teamTitle">
-          <div className="directory-head"><div><h2 id="teamTitle">Project team</h2><p>Board access is managed separately.</p></div><span className="directory-count">{waiting ? '—' : filtered.length} {filtered.length === 1 ? 'person' : 'people'}</span></div>
+          <div className="directory-head"><div><h2 id="teamTitle">Project team</h2><p>Choose boards when you invite someone.</p></div><span className="directory-count">{waiting ? '—' : filtered.length} {filtered.length === 1 ? 'person' : 'people'}</span></div>
           <div className="directory-toolbar">
             <label className="people-search" htmlFor="peopleSearch"><Icon name="search" /><span className="sr-only">Search people</span><input className="control" id="peopleSearch" type="search" placeholder="Search people" autoComplete="off" value={q} onChange={(event) => setQ(event.target.value)} /></label>
             <label className="people-filter"><span className="sr-only">Project</span>
@@ -199,7 +199,7 @@ function PeopleScreen() {
             ))}
           </div>
         </section>
-        <p className="people-foot"><Icon name="info" />Roles come from project membership. Invite people by email; they see no boards until the Owner gives them board access.</p>
+        <p className="people-foot"><Icon name="info" />Choose a project role and the boards people can open when you invite them. The Owner can change board access later.</p>
       </div>
       {project && <InviteDialog projectId={project.id} projectName={project.name} actorRole={normalizeRole(project.role)} archived={!!project.isArchived} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
       <DialogLayer open={accessOpen && isOwnerOfProject && directoryAllowed} onClose={() => { if (!setGrant.isPending) setAccessOpen(false); }} labelledBy="boardAccessTitle" describedBy="boardAccessHelp" className="wide">

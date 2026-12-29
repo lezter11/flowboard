@@ -3,7 +3,11 @@
   align-items: start;
   gap: 16px;
 }
-.invite-dialog .invite-form > :first-child { grid-column: 1 / -1; }
+.invite-dialog .invite-form > :is(.dialog-field:not(.role-and-help), .project-picker) { grid-column: 1 / -1; }
+.invite-dialog .project-picker-search input { min-height: 44px; }
+@media (pointer: coarse) {
+  .invite-dialog :is(.btn, .select-trigger, .select-native, .dialog-close) { min-height: 44px; }
+}
 .invite-dialog #inviteEmail {
   min-height: 116px;
   padding: 12px;
@@ -23,7 +27,6 @@
 .invite-dialog .invite-form .btn { margin: 0; }
 .invite-dialog .invite-form .btn.primary { grid-column: 2; align-self: end; }
 .invite-dialog .invite-form .btn:not(.primary) { grid-column: 1 / -1; justify-self: start; }
-.invite-dialog .invite-access-note { font-size: 13px; padding: 12px; line-height: 1.5; }
 .invite-dialog .history-filter { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .invite-dialog .history-filter h3 { margin: 0; font-size: 16px; }
 .invite-dialog .history-filter .is-field { width: min(180px,100%); }

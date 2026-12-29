@@ -36,6 +36,10 @@ function minimalReceiptOutcome(responseBody: unknown, methodPath: string): unkno
       }
     }
 
+    if (methodPath === '/api/v1/invitations/accept' && typeof record.boardId === 'string') {
+      outcome.boardId = record.boardId;
+    }
+
     // The human card identifier is safe on create retries. Other resources can have unrelated keys.
     if (cardCreate && typeof record.key === 'string' && /^[A-Z0-9]{1,16}-[1-9][0-9]{0,14}$/.test(record.key)) {
       outcome.key = record.key;
