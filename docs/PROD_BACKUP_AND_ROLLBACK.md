@@ -47,9 +47,10 @@ It asks for the database password (hidden), only reads, and saves one file in `~
 ## Undoing a release
 
 1. **Pages first:** Cloudflare > Workers & Pages > `flowboard-app` > Deployments > the previous one > Rollback.
-2. **Then the Worker:** `npx wrangler rollback VERSION_ID` in `apps/api`.
-3. Leave the database as it is. The added tables do no harm.
-4. Write down what happened in the release record.
+2. If anyone approved Claude changes since upgrade 0040, first run the four `UPDATE` statements in the header of `database/migrations/0040_mcp_card_changes.sql`. The version before it cannot read that permission. Those people reconnect Claude later.
+3. **Then the Worker:** `npx wrangler rollback VERSION_ID` in `apps/api`.
+4. Leave the database as it is. The added tables do no harm.
+5. Write down what happened in the release record.
 
 Exception: rolling back past the Google account binding release (upgrades 0030 and 0031) reopens an account-matching weakness. Prefer a fix forward there.
 
