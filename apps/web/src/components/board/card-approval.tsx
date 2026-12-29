@@ -78,6 +78,8 @@ export function CardApproval({ card, actorId, editable, saved, names }: {
     <div className="section-head">
       <h2 id="approvalHeading">Approval</h2>
       {reviewer && editable && !open && <div className="section-actions">
+        {askAgain && <button className="btn sm primary" type="button" disabled={busy}
+          onClick={() => submit.mutate({ action: 'request', approverId: reviewer.approverId })}>{busy ? 'Sending…' : 'Ask again'}</button>}
         <button className="btn sm" ref={trigger} type="button" disabled={busy} onClick={show}>Change reviewer</button>
       </div>}
     </div>
@@ -89,10 +91,6 @@ export function CardApproval({ card, actorId, editable, saved, names }: {
     {cancelled && <p className="approval-note" role="status">The card changed, so the approval from {name} was cancelled.</p>}
     {approval && editable && !open && approval.status !== 'changes' &&
       <p className="approval-note">Changing the title, description, priority, due date or links cancels this approval.</p>}
-    {askAgain && <div className="approval-actions">
-      <button className="btn sm primary" type="button" disabled={busy}
-        onClick={() => submit.mutate({ action: 'request', approverId: reviewer.approverId })}>{busy ? 'Sending…' : 'Ask again'}</button>
-    </div>}
     {review && !open && <div className="approval-actions">
       <button className="btn primary sm" type="button" disabled={busy} onClick={() => submit.mutate({ action: 'approved' })}>Approve</button>
       <button className="btn sm" type="button" disabled={busy} onClick={() => submit.mutate({ action: 'changes' })}>Ask for changes</button>
