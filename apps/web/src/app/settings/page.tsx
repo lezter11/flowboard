@@ -727,9 +727,9 @@ function SettingsScreen() {
                     overview={overview}
                     key={actor.id}
                     actorId={actor.id}
-                    githubStatus={!canManageGithub ? 'unknown' :
-                      integration?.available && integration.connection && !integration.connection.needsNewSecret && !project.isArchived
-                        ? 'connected' : 'disconnected'}
+                    // Unknown also covers loading, a failed read and people who may not read this setting.
+                    githubStatus={!integration ? 'unknown' :
+                      integration.available && integration.connection && !integration.connection.needsNewSecret ? 'connected' : 'disconnected'}
                     projectName={project?.isArchived ? undefined : project?.name}
                     boardName={board?.isArchived || project?.isArchived ? undefined : board?.name}
                     columnName={

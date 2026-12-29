@@ -94,6 +94,8 @@ test('card key, description excerpt, due counters and createdBy are granted-only
         const detail = await app.request(`/api/v1/cards/${overdue.id}`, { headers: { cookie: `flowboard_session=${who.session.id}` } });
         assert.equal(detail.status, 404);
         assert.ok(!(await detail.text()).includes('Manager Person'), 'createdBy must not leak');
+        const search = await app.request('/api/v1/projects/p/cards/search?query=overdue', { headers: { cookie: `flowboard_session=${who.session.id}` } });
+        assert.doesNotMatch(await search.text(), /WEB-\d/, 'search must not leak a card key');
       }
     });
   } finally {

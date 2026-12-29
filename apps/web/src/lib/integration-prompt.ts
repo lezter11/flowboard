@@ -14,7 +14,7 @@ First look up the boards and columns I can access. Ask me if the destination or 
 If I ask for an assignment, confirm the exact person ID and use the new card version to assign them separately.
 If creation times out or its outcome is unclear, reuse the same operation ID and unchanged input when retrying; do not create a second card.`;
 
-function quotePromptName(value: string | undefined, placeholder: string): string {
+export function quotePromptName(value: string | undefined, placeholder: string): string {
   if (!value) return placeholder;
   const cleaned = value
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')

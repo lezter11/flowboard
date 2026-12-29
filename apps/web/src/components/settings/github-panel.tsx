@@ -89,7 +89,7 @@ export function useGithubSettings(projectId: string | undefined, actorId: string
     enabled: !!projectId && !!actorId,
     retry: false,
   });
-  usePollKeys([queryKey], !!projectId && !!query.data?.connection);
+  usePollKeys([queryKey], !!projectId && !!actorId && !!query.data?.connection);
   return { queryKey, query };
 }
 
