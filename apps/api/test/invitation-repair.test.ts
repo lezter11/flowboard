@@ -6,6 +6,8 @@ import pg from 'pg';
 import { createApp } from '../src/http/app.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
 import { createDevUserAndSession } from '../src/adapters/session.ts';
+// @ts-expect-error plain script without types
+import { removeAccount } from '../../../scripts/lib/account-removal.mjs';
 import { acceptInvitation } from '../src/adapters/invitations.ts';
 import { deliverInvitationNow } from '../src/adapters/invitation-delivery.ts';
 import { processOutboxLease } from '../src/adapters/notifications.ts';
@@ -271,7 +273,7 @@ extraTest('invitation repair: migration0022 indexes are present/idempotent and l
   finally { f.pool.connect = originalConnect; }
   assert.equal(response!.status, 200);
   assert.equal((await response!.json() as any).data.length, 100);
-  assert.equal(captured.length, 1, 'one bounded history/delivery SQL statement, no per-invitation app query');
+  assert.equal(captured.length, 2, 'one history/delivery statement and one for every board on the page, never one per invitation');
   const plan = await f.pool.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${captured[0]!.text}`, captured[0]!.values);
   if (process.env['FLOWBOARD_INVITATION_PLAN_PATH']) await writeFile(process.env['FLOWBOARD_INVITATION_PLAN_PATH'], JSON.stringify({
     environment: 'Synthetic105-row fresh schema, PostgreSQL local only; not production benchmark',
@@ -307,4 +309,305 @@ extraTest('invitation repair: expiry filter and latest delivery attempt produce 
   assert.equal(pendingPage.data.length, 1);
   assert.equal(pendingPage.data[0].id, active.id);
   assert.deepEqual(pendingPage.data[0].delivery, { status: 'pending', canRetry: false });
+});
+
+const invitations = '/projects/project_invite/invitations';
+
+async function boardFixture(t: TestContext) {
+  const f = await fixture(t);
+  const { pool, request, actors } = f;
+  await pool.query(`INSERT INTO boards(id,workspace_id,project_id,name,archived,created_at,updated_at) VALUES
+    ('first','ws_invite','project_invite','First',false,NOW()-INTERVAL '1 hour',NOW()),
+    ('second','ws_invite','project_invite','Second',false,NOW(),NOW()),
+    ('private','ws_invite','project_invite','Owner only',false,NOW(),NOW()),
+    ('old','ws_invite','project_invite','Archived',true,NOW(),NOW()),
+    ('sibling','ws_invite','project_other','Sibling',false,NOW(),NOW())`);
+  const manager = actors.manager!.user.id;
+  await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)
+    VALUES ('first','project_invite','ws_invite',$1,$2),('second','project_invite','ws_invite',$1,$2)`,
+    [manager, actors.owner!.user.id]);
+  const create = (boardIds?: string[], actor = 'owner', recipient = 'invitee', key?: string) =>
+    request(invitations, actor, 'POST', { email: actors[recipient]!.user.email, role: 'member', boardIds }, key);
+  const grants = async (recipient = 'invitee') => (await pool.query(
+    'SELECT board_id, granted_by FROM board_grants WHERE user_id=$1 ORDER BY board_id', [actors[recipient]!.user.id])).rows;
+  return { ...f, create, grants, manager };
+}
+
+async function data(response: Response, status = 200) {
+  assert.equal(response.status, status, await response.clone().text());
+  return (await response.json() as any).data;
+}
+
+extraTest('board invitations reject the entire selection without identifying unavailable boards', async t => {
+  const f = await boardFixture(t);
+  assert.equal((await f.create(['first', 'first'])).status, 422);
+  assert.equal((await f.create(Array.from({length: 101}, (_, n) => 'board_' + n))).status, 422);
+  for (const actor of ['member', 'viewer']) assert.equal((await f.create(['first'], actor)).status, 403);
+  assert.equal((await f.request(invitations, 'manager', 'POST', {
+    email: f.actors.invitee!.user.email, role: 'manager', boardIds: ['first'],
+  })).status, 403);
+  for (const method of ['PUT', 'DELETE']) {
+    assert.equal((await f.request(`/boards/first/grants/${f.actors.member!.user.id}`, 'manager', method,
+      { expectedAccessRevision: '1' })).status, 404);
+  }
+  let reason: unknown;
+  for (const board of ['missing', 'old', 'private', 'sibling']) {
+    const response = await f.create(['first', board], 'manager');
+    assert.equal(response.status, 404);
+    const { requestId: _, ...error } = (await response.json() as any).error;
+    reason ??= error;
+    assert.deepEqual(error, reason);
+  }
+  for (const board of ['sibling', 'old', 'missing']) {
+    const response = await f.create([board]);
+    assert.equal(response.status, 404);
+    const { requestId: _, ...error } = (await response.json() as any).error;
+    assert.deepEqual(error, reason);
+  }
+  assert.equal((await f.pool.query('SELECT id FROM project_invitations')).rowCount, 0);
+  assert.equal((await f.pool.query('SELECT id FROM outbox')).rowCount, 0);
+  assert.equal((await f.archive()).status, 200);
+  assert.equal((await f.create(['first'])).status, 409);
+});
+
+extraTest('owner bulk, resend, caller-specific history, receipts and grant audit', async t => {
+  const f = await boardFixture(t);
+  const ids = ['private', 'first'];
+  const key = crypto.randomUUID();
+  const [first, second] = await Promise.all([
+    f.create(ids, 'owner', 'invitee', key).then(r => data(r, 201)),
+    f.create(ids, 'owner', 'outsider').then(r => data(r, 201)),
+  ]);
+  assert.equal((await f.create([...ids].reverse(), 'owner', 'invitee', key)).status, 201);
+  assert.equal((await f.create(['first'], 'owner', 'invitee', key)).status, 409);
+  const history = await data(await f.request(invitations, 'manager'));
+  assert.equal(history.length, 2);
+  for (const row of history) {
+    assert.deepEqual(row.boards, [{ id: 'first', name: 'First' }]);
+    assert.ok(!JSON.stringify(row).includes('Owner only'));
+    assert.ok(!('otherBoards' in row), 'hidden boards are not even counted');
+  }
+  const hidden = await data(await f.request(`${invitations}/${first.id}/resend`, 'manager', 'POST'));
+  assert.deepEqual(hidden.boards, [{ id: 'first', name: 'First' }]);
+  const resent = await data(await f.request(`${invitations}/${first.id}/resend`, 'owner', 'POST'));
+  assert.deepEqual(resent.boards, first.boards);
+  assert.equal((await f.accept(first.token)).status, 400);
+  const acceptKey = crypto.randomUUID();
+  assert.equal((await data(await f.accept(resent.token, acceptKey))).boardId, 'first');
+  assert.equal((await data(await f.accept(resent.token, acceptKey))).boardId, 'first');
+  assert.equal((await data(await f.request('/invitations/accept', 'outsider', 'POST', { token: second.token }))).boardId, 'first');
+  for (const actor of ['invitee', 'outsider']) {
+    assert.deepEqual(await f.grants(actor), ['first', 'private'].map(board_id => ({ board_id, granted_by: f.actors.owner!.user.id })));
+  }
+  assert.deepEqual((await f.pool.query("SELECT access_revision::int AS rev FROM boards WHERE id IN ('first','private')")).rows, [{ rev: 3 }, { rev: 3 }]);
+  assert.equal((await f.pool.query("SELECT id FROM activity_log WHERE action='board_access_granted' AND actor_id=$1", [f.actors.owner!.user.id])).rowCount, 4);
+  const revoke = await f.request(`/boards/first/grants/${f.actors.invitee!.user.id}`, 'owner', 'DELETE', { expectedAccessRevision: '3' });
+  assert.equal(revoke.status, 200);
+  assert.notEqual((await data(await f.accept(resent.token, acceptKey))).boardId, 'first');
+  assert.equal((await f.grants()).length, 1);
+});
+
+extraTest('manager revalidation keeps only grants still held, revoke cancels redemption', async t => {
+  const f = await boardFixture(t);
+  const revoked = await data(await f.create(['first'], 'manager'), 201);
+  assert.equal((await f.request(`${invitations}/${revoked.id}/revoke`, 'manager', 'POST')).status, 200);
+  assert.equal((await f.accept(revoked.token)).status, 400);
+  const key = crypto.randomUUID();
+  const invite = await data(await f.create(['first', 'second'], 'manager', 'invitee', key), 201);
+  assert.equal((await f.request(`/boards/first/grants/${f.manager}`, 'owner', 'DELETE', { expectedAccessRevision: '1' })).status, 200);
+  const replay = await data(await f.create(['first', 'second'], 'manager', 'invitee', key), 201);
+  assert.deepEqual(replay.boards, [{ id: 'second', name: 'Second' }]);
+  assert.equal((await data(await f.accept(invite.token))).boardId, 'second');
+  assert.deepEqual(await f.grants(), [{ board_id: 'second', granted_by: f.manager }]);
+  assert.equal((await f.request('/projects/project_invite/leave', 'invitee', 'POST')).status, 200);
+  const fresh = await data(await f.create(['private']), 201);
+  assert.equal((await data(await f.accept(fresh.token))).boardId, 'private');
+  assert.deepEqual(await f.grants(), [{ board_id: 'private', granted_by: f.actors.owner!.user.id }]);
+});
+
+for (const [change, sql] of [
+  ['manager demotion', "UPDATE project_memberships SET role='member' WHERE id='pm_manager'"],
+  ['manager suspension', "UPDATE users SET suspended_at=NOW() WHERE id=(SELECT user_id FROM project_memberships WHERE id='pm_manager')"],
+  ['manager removal', "UPDATE project_memberships SET status='removed' WHERE id='pm_manager'"],
+  ['grant revocation', "DELETE FROM board_grants WHERE board_id='first'"],
+  ['board archive', "UPDATE boards SET archived=true WHERE id='first'"],
+] as const) {
+  extraTest(`accept waits for concurrent ${change} and still creates membership`, async t => {
+    const f = await boardFixture(t);
+    const invite = await data(await f.create(['first'], 'manager'), 201);
+    const writer = await f.pool.connect();
+    try {
+      await writer.query('BEGIN');
+      assert.equal((await writer.query(sql)).rowCount, 1);
+      const accept = f.accept(invite.token);
+      await waitBlocked(f.pool, f.schema, 1);
+      await writer.query('COMMIT');
+      assert.equal((await data(await accept)).boardId, null);
+      assert.deepEqual(await f.grants(), []);
+      assert.equal((await f.pool.query("SELECT id FROM project_memberships WHERE user_id=$1 AND status='active'", [f.actors.invitee!.user.id])).rowCount, 1);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
+  });
+}
+
+extraTest('two simultaneous accepts for the same boards commit once each and skip a deleted board', async t => {
+  const f = await boardFixture(t);
+  const a = await data(await f.create(['first', 'second', 'private']), 201);
+  const b = await data(await f.create(['second', 'first'], 'manager', 'outsider'), 201);
+  await f.pool.query("DELETE FROM boards WHERE id='private'");
+  const history = await data(await f.request(invitations));
+  for (const row of history) {
+    assert.deepEqual(row.boards.map((b: { id: string }) => b.id), ['first', 'second']);
+  }
+  const gate = await f.pool.connect();
+  try {
+    await gate.query('BEGIN');
+    await gate.query("SELECT id FROM boards WHERE id='first' FOR UPDATE");
+    const accepts = Promise.all([f.accept(a.token), f.request('/invitations/accept', 'outsider', 'POST', { token: b.token })]);
+    await waitBlocked(f.pool, f.schema, 2);
+    await gate.query('COMMIT');
+    for (const response of await accepts) assert.equal((await data(response)).boardId, 'first');
+    for (const actor of ['invitee', 'outsider']) assert.deepEqual((await f.grants(actor)).map(r => r.board_id), ['first', 'second']);
+  } finally {
+    await gate.query('ROLLBACK');
+    gate.release();
+  }
+});
+
+extraTest('before 0048, legacy create, list, resend, revoke and accept work and explicit boards fail closed', async t => {
+  const f = await boardFixture(t);
+  await f.pool.query('ALTER TABLE project_invitations DROP COLUMN board_ids');
+  const unavailable = await f.create(['first']);
+  assert.equal(unavailable.status, 409);
+  assert.equal((await unavailable.json() as any).error.code, 'INVITATION_BOARDS_UNAVAILABLE');
+  const key = crypto.randomUUID();
+  const legacy = await data(await f.create(undefined, 'owner', 'invitee', key), 201);
+  assert.equal((await f.create([], 'owner', 'invitee', key)).status, 201);
+  assert.equal((await data(await f.request(invitations))).length, 1);
+  const resent = await data(await f.request(`${invitations}/${legacy.id}/resend`, 'owner', 'POST'));
+  assert.equal((await data(await f.accept(resent.token))).boardId, null);
+  assert.deepEqual(await f.grants(), []);
+  const pending = await data(await f.create([], 'owner', 'outsider'), 201);
+  assert.equal((await f.request(`${invitations}/${pending.id}/revoke`, 'owner', 'POST')).status, 200);
+});
+
+extraTest('board access comes from the original inviter, never from the person who resends', async t => {
+  const f = await boardFixture(t);
+  const fromOwner = await data(await f.create(['private']), 201);
+  const byManager = await data(await f.request(`${invitations}/${fromOwner.id}/resend`, 'manager', 'POST'));
+  assert.deepEqual(byManager.boards, []);
+  assert.equal((await data(await f.accept(byManager.token))).boardId, 'private');
+  assert.deepEqual(await f.grants(), [{ board_id: 'private', granted_by: f.actors.owner!.user.id }]);
+  const fromManager = await data(await f.create(['first', 'second'], 'manager', 'outsider'), 201);
+  assert.equal((await f.request(`/boards/first/grants/${f.manager}`, 'owner', 'DELETE', { expectedAccessRevision: '1' })).status, 200);
+  const byOwner = await data(await f.request(`${invitations}/${fromManager.id}/resend`, 'owner', 'POST'));
+  assert.equal((await data(await f.request('/invitations/accept', 'outsider', 'POST', { token: byOwner.token }))).boardId, 'second');
+  assert.deepEqual(await f.grants('outsider'), [{ board_id: 'second', granted_by: f.manager }]);
+});
+
+// Both ID orders: the accept and the removal each lock two accounts, so one fixed order is what keeps them apart.
+for (const inviterFirst of [true, false]) {
+  extraTest(`accept and removing the inviter in favour of the invited person never deadlock (${inviterFirst ? 'inviter' : 'invitee'} first)`, async t => {
+    const f = await boardFixture(t);
+    const [low, high] = ['usr_00000000', 'usr_zzzzzzzz'];
+    await f.pool.query("INSERT INTO workspaces(id,name,timezone,owner_id,created_at,updated_at) VALUES ('ws_two','Two','UTC',$1,NOW(),NOW())", [f.manager]);
+    const ids = { manager: inviterFirst ? low : high, invitee: inviterFirst ? high : low };
+    // Give the two people known IDs. Every reference moves with them.
+    const refs = (await f.pool.query(`SELECT c.conrelid::regclass::text AS tab, a.attname AS col, c.conname AS con FROM pg_constraint c
+      JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+      WHERE c.contype='f' AND c.confrelid='users'::regclass AND cardinality(c.conkey)=1`)).rows;
+    const move = await f.pool.connect();
+    try {
+      await move.query("SET session_replication_role=replica");
+      for (const [name, id] of Object.entries(ids)) {
+        const old = f.actors[name]!.user.id;
+        await move.query('UPDATE users SET id=$2 WHERE id=$1', [old, id]);
+        for (const ref of refs) await move.query(`UPDATE ${ref.tab} SET "${ref.col}"=$2 WHERE "${ref.col}"=$1`, [old, id]);
+        f.actors[name]!.user.id = id;
+      }
+      await move.query('UPDATE board_grants SET user_id=$2 WHERE user_id=$1', [f.manager, ids.manager]);
+      await move.query("SET session_replication_role=DEFAULT");
+    } finally { move.release(); }
+    await f.pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES ('project_two','ws_two','Two',NOW(),NOW())`);
+    await f.pool.query(`INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,version,created_at,updated_at)
+      VALUES ('pm_two','project_two','ws_two',$1,'manager','active',1,NOW(),NOW())`, [ids.invitee]);
+    const invite = await data(await f.create(['first'], 'manager'), 201);
+    const gate = await f.pool.connect(), remover = await f.pool.connect();
+    const deadlocks: string[] = [];
+    const query = remover.query.bind(remover);
+    (remover as any).query = async (...args: any[]) => { try { return await (query as any)(...args); } catch (error: any) { deadlocks.push(error.code); throw error; } };
+    try {
+      await gate.query('BEGIN');
+      await gate.query('SELECT id FROM users WHERE id=ANY($1) ORDER BY id FOR UPDATE', [[low, high]]);
+      const accept = f.accept(invite.token);
+      await waitBlocked(f.pool, f.schema, 1);
+      const removal = removeAccount(remover, 'manager@flowboard.example', { successor: { id: ids.invitee, email: 'invitee@flowboard.example' } });
+      await waitBlocked(f.pool, f.schema, 2);
+      await gate.query('COMMIT');
+      const response = await accept;
+      assert.equal(response.status, 200, await response.clone().text());
+      await removal;
+      assert.deepEqual(deadlocks, []);
+      const boardId = (await response.json() as any).data.boardId;
+      assert.deepEqual((await f.grants()).map(row => row.board_id), boardId ? ['first'] : []);
+    } finally {
+      await gate.query('ROLLBACK');
+      gate.release(); (remover as any).query = query; remover.release();
+    }
+  });
+}
+
+for (const [change, run] of [
+  ['grant change', (f: any) => f.request(`/boards/first/grants/${f.manager}`, 'owner', 'DELETE', { expectedAccessRevision: '1' })],
+  ['member removal', (f: any) => f.request(`/projects/project_invite/members/${f.manager}`, 'owner', 'PATCH', { role: 'manager', status: 'removed', expectedVersion: 1 })],
+  ['role change', (f: any) => f.request(`/projects/project_invite/members/${f.manager}`, 'owner', 'PATCH', { role: 'viewer', status: 'active', expectedVersion: 1 })],
+  ['inviter leaving', (f: any) => f.request('/projects/project_invite/leave', 'manager', 'POST')],
+  ['project archive', (f: any) => f.archive()],
+] as const) {
+  extraTest(`mounted ${change} beside an accept: no deadlock, and access follows whichever finished first`, async t => {
+    for (const acceptFirst of [true, false]) {
+      const f = await boardFixture(t);
+      const invite = await data(await f.create(['first', 'second'], 'manager'), 201);
+      const gate = await f.pool.connect();
+      try {
+        await gate.query('BEGIN');
+        await gate.query("SELECT id FROM workspaces WHERE id='ws_invite' FOR UPDATE");
+        const start = [() => f.accept(invite.token), () => run(f)];
+        if (!acceptFirst) start.reverse();
+        const first = start[0]!();
+        await waitBlocked(f.pool, f.schema, 1);
+        const second = start[1]!();
+        await waitBlocked(f.pool, f.schema, 2);
+        await gate.query('COMMIT');
+        const answers = await Promise.all([first, second]);
+        const [accepted, changed] = acceptFirst ? answers : [...answers].reverse();
+        assert.equal(changed!.status, 200, await changed!.clone().text());
+        if (change === 'project archive' && accepted!.status !== 200) {
+          assert.equal(accepted!.status, 409);
+          assert.deepEqual(await f.grants(), []);
+          continue;
+        }
+        const { boardId } = await data(accepted!);
+        const grants = (await f.grants()).map(row => row.board_id);
+        assert.equal(boardId, grants[0] ?? null);
+        if (change === 'grant change') assert.ok(grants.includes('second'));
+        else assert.ok(grants.length === 0 || grants.length === 2, 'all of the inviter\u2019s boards or none');
+      } finally {
+        await gate.query('ROLLBACK');
+        gate.release();
+      }
+    }
+  });
+}
+
+extraTest('an inviter who becomes the invited person is told they are already a member', async t => {
+  const f = await boardFixture(t);
+  const invite = await data(await f.create(['first'], 'manager'), 201);
+  await f.pool.query("UPDATE users SET email='moved@flowboard.example' WHERE id=$1", [f.actors.invitee!.user.id]);
+  await f.pool.query("UPDATE users SET email='invitee@flowboard.example' WHERE id=$1", [f.manager]);
+  const response = await f.request('/invitations/accept', 'manager', 'POST', { token: invite.token });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json() as any).error.code, 'ALREADY_MEMBER');
 });

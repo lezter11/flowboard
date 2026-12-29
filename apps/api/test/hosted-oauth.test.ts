@@ -316,7 +316,7 @@ test('0046 fails closed before 0047, then supports old inserts and a safe rollba
     });
   } finally { cookie = previous; }
 
-  assert.deepEqual((await runMigrations(db)).applied.map(m => m.version), ['0047']);
+  assert.deepEqual((await runMigrations(db)).applied.map(m => m.version), ['0047', '0048']);
   assert.equal((await verifyHostedAccessToken(db, token, origin+root))?.connectionId, 'before_upgrade');
   await insertLegacy('after_upgrade');
   const grants = () => db.query('SELECT connection_id,project_id FROM mcp_oauth_connection_projects ORDER BY connection_id');

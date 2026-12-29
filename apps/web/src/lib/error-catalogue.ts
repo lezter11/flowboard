@@ -281,6 +281,7 @@ export const CATALOGUE: Record<string, Entry> = {
   // People and invitations
   ALREADY_MEMBER: (f, c) => c.role === 'owner' || c.role === 'manager' ? { title: 'They are already in this project', body: 'Change their role in People instead.', action: 'people' as ActionKind } : { title: 'You’re already in this project', body: 'Open it from your projects.', action: 'projects' as ActionKind },
   INVITATION_ALREADY_EXISTS: e('That email already has an invitation', 'Send it again instead of creating a second one.'),
+  INVITATION_BOARDS_UNAVAILABLE: e('Boards can’t be added to invitations yet', 'Untick the boards and invite them, or try again after the next update.'),
   INVITATION_EXPIRED: e('This invitation has expired', 'Ask the person who invited you to send a new one.'),
   INVALID_INVITATION: e('This invitation link isn’t valid', 'It may be incomplete, already used or replaced. Ask for a new one.'),
   INVITATION_SUPERSEDED: e('This invitation is out of date', 'Ask for a new invitation.'),

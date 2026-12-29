@@ -1,3 +1,4 @@
+import { firstAccessibleBoard, singleSelection } from '../../adapters/invitation-boards.ts';
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import {
@@ -21,6 +22,7 @@ import { limitsOf } from '../../services/limits.ts';
 import {
   createInvitation,
   acceptInvitation,
+  prepareAcceptance,
   lockActiveInvitationActor,
   resendInvitation,
   revokeInvitation,
@@ -52,6 +54,8 @@ invitationsRoutes.post('/projects/:projectId/invitations', authMiddleware, async
 
   const rawBody = await c.req.json();
   const body = parseOrThrow(createInvitationInputSchema, rawBody);
+  if (body.boardIds?.length) body.boardIds.sort();
+  else delete body.boardIds;
 
   const pool = getPool();
   const client = await pool.connect();
@@ -80,9 +84,11 @@ invitationsRoutes.post('/projects/:projectId/invitations', authMiddleware, async
     );
 
     if (replay) {
+      const data = (replay.responseBody as { data: { id: string } }).data;
+      const selection = await singleSelection(client, projectId, actor.id, data.id);
       await client.query('ROLLBACK');
       return c.json(
-        { ...(replay.responseBody as object), replayed: true },
+        { data: { ...data, ...selection }, replayed: true },
         replay.statusCode as any,
       );
     }
@@ -96,31 +102,20 @@ invitationsRoutes.post('/projects/:projectId/invitations', authMiddleware, async
     await consumeInvitationScopeLimits(client, actor.id, projectId);
     await assertInvitationSeats(client, projectId, limitsOf(c));
 
-    const { invitation, rawToken, outboxId } = await createInvitation(
+    const { invitation, outboxId } = await createInvitation(
       client,
       actor,
       projectId,
       body.email,
       body.role,
       idempotencyKey,
+      body.boardIds,
     );
 
     await client.query('COMMIT');
     sendInvitationEmailSoon(c, outboxId);
 
-    const responseData = {
-      id: invitation.id,
-      projectId: invitation.projectId,
-      email: invitation.email,
-      role: invitation.role,
-      status: invitation.status,
-      invitedBy: invitation.invitedBy,
-      expiresAt: invitation.expiresAt,
-      createdAt: invitation.createdAt,
-      updatedAt: invitation.updatedAt,
-      token: rawToken,
-    };
-    invitationSchema.parse(responseData);
+    const responseData = invitationSchema.parse(invitation);
 
     return c.json(
       {
@@ -165,12 +160,7 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
 
   try {
     await client.query('BEGIN');
-    await lockActiveInvitationActor(client, actor.id);
-    // Project quota lock before the workspace and invitation locks (B-22, F-04). The project is read by token, unlocked.
-    const owningProject = await client.query<{ project_id: string }>('SELECT project_id FROM project_invitations WHERE token_hash = $1', [crypto.createHash('sha256').update(body.token).digest('hex')]);
-    if (!owningProject.rows[0]) throw HttpError.badRequest('Invitation not found or no longer pending.', 'INVALID_INVITATION');
-    await lockProjectQuota(client, owningProject.rows[0].project_id);
-    await acquireWritableProjectContextLock(client, owningProject.rows[0].project_id);
+    const source = await prepareAcceptance(client, actor.id, crypto.createHash('sha256').update(body.token).digest('hex'));
 
     const methodPath = '/api/v1/invitations/accept';
     const replay = await checkOrReplayReceipt(
@@ -202,6 +192,8 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
         if (!check || (check.owner_id !== actor.id && membership.rows[0]?.status !== 'active')) {
           throw HttpError.notFound('Project not found or access revoked.', 'NOT_FOUND');
         }
+        respData.boardId = respData.boardId
+          ? await firstAccessibleBoard(client, respData.projectId, actor.id, [respData.boardId]) : null;
       }
       await client.query('ROLLBACK');
       return c.json(
@@ -210,7 +202,7 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
       );
     }
 
-    const result = await acceptInvitation(client, actor, body.token, limitsOf(c));
+    const result = await acceptInvitation(client, actor, body.token, limitsOf(c), source);
 
     const responsePayload = {
       data: {
@@ -218,6 +210,7 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
         projectId: result.projectId,
         workspaceId: result.workspaceId,
         role: result.role,
+        boardId: result.boardId,
       },
     };
 
@@ -348,9 +341,11 @@ invitationsRoutes.post(
       );
 
       if (replay) {
+        const data = (replay.responseBody as { data: { id: string } }).data;
+        const selection = await singleSelection(client, projectId, actor.id, data.id);
         await client.query('ROLLBACK');
         return c.json(
-          { ...(replay.responseBody as object), replayed: true },
+          { data: { ...data, ...selection }, replayed: true },
           replay.statusCode as any,
         );
       }
@@ -359,7 +354,7 @@ invitationsRoutes.post(
       await consumeInvitationScopeLimits(client, actor.id, projectId);
       await assertInvitationSeats(client, projectId, limitsOf(c));
 
-      const { invitation, rawToken, outboxId } = await resendInvitation(
+      const { invitation, outboxId } = await resendInvitation(
         client,
         actor,
         projectId,
@@ -370,19 +365,7 @@ invitationsRoutes.post(
       await client.query('COMMIT');
       sendInvitationEmailSoon(c, outboxId);
 
-      const responseData = {
-        id: invitation.id,
-        projectId: invitation.projectId,
-        email: invitation.email,
-        role: invitation.role,
-        status: invitation.status,
-        invitedBy: invitation.invitedBy,
-        expiresAt: invitation.expiresAt,
-        createdAt: invitation.createdAt,
-        updatedAt: invitation.updatedAt,
-        token: rawToken,
-      };
-      invitationSchema.parse(responseData);
+      const responseData = invitationSchema.parse(invitation);
 
       return c.json(
         {

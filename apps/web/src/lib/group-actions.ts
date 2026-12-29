@@ -37,11 +37,13 @@ function inviteErrorOutcome(error: unknown): { status: string; retry: boolean; s
       return { status, retry: false, stop: true };
     }
     if (code === 'READ_ONLY_CONTEXT') return { status: 'This project is archived.', retry: false, stop: true };
+    if (code === 'INVITATION_BOARDS_UNAVAILABLE') return { status: 'Boards can’t be added to invitations yet.', retry: false, stop: true };
     if (code === 'NAME_REQUIRED') return { status: 'Add your name in Settings first.', retry: false, stop: true };
     if (code === 'IDEMPOTENCY_CONFLICT') return { status: 'This request was already used for a different invitation.', retry: false, stop: false };
     return { status: 'Check existing members and invitations.', retry: false, stop: false };
   }
-  return { status: 'Could not send this invitation.', retry: false, stop: httpStatus === 404 };
+  if (httpStatus === 404) return { status: 'Not sent. A board or the project is no longer available.', retry: false, stop: true };
+  return { status: 'Could not send this invitation.', retry: false, stop: false };
 }
 
 export async function inviteRows(rows: InviteResult[], send: (email: string, key: string) => Promise<unknown>,

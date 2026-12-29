@@ -565,7 +565,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
       {undoRequest&&<p className="note" role="status">We could not confirm that Undo worked. Try it again before you move another card. <button className="btn sm" type="button" disabled={undoBusy||state.status!=='ready'} onClick={()=>void retryUndo(undoRequest)}>Try Undo again</button></p>}
       {formOpen && !merged && can(role, 'manageBoard') && <RequestSettings archived={board.isArchived || !!projectArchived} key={board.id} boardId={board.id} onClose={() => setFormOpen(false)} />}
       <NewBoardDialog readOnly={projectArchived} projectId={board.projectId} projectName={project?.name} role={role} open={newBoardOpen} onClose={() => setNewBoardOpen(false)} />
-      {can(role, 'invite') && !board.isArchived && <InviteDialog projectId={board.projectId} projectName={project?.name ?? 'this project'} actorRole={role} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
+      {can(role, 'invite') && !board.isArchived && <InviteDialog boardId={board.id} projectId={board.projectId} projectName={project?.name ?? 'this project'} actorRole={role} open={inviteOpen} onClose={() => setInviteOpen(false)} />}
       {movesOpen && actorId && !merged && !projectArchived && !board.isArchived && can(role, 'manageBoard') &&
         <PrMovesDialog key={board.id} boardId={board.id} actorId={actorId} close={() => setMovesOpen(false)} />}
       {!merged && can(role, 'manageBoard') && <ColumnsDialog readOnly={board.isArchived} boardId={board.id} open={columnsOpen} onClose={() => setColumnsOpen(false)} />}

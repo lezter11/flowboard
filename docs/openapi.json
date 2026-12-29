@@ -13861,6 +13861,17 @@
                   "viewer"
                 ]
               },
+              "boardId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "membershipId": {
                 "type": "string",
                 "minLength": 1
@@ -13905,6 +13916,17 @@
                   "viewer"
                 ]
               },
+              "boardId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "membershipId": {
                 "type": "string",
                 "minLength": 1
@@ -13947,6 +13969,17 @@
               "manager",
               "member",
               "viewer"
+            ]
+          },
+          "boardId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "membershipId": {
@@ -21111,6 +21144,16 @@
               "member",
               "viewer"
             ]
+          },
+          "boardIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^\\0]+$"
+            }
           }
         },
         "required": [
@@ -27507,6 +27550,26 @@
           "token": {
             "type": "string"
           },
+          "boards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
           "delivery": {
             "type": "object",
             "properties": {
@@ -27652,6 +27715,26 @@
                 "token": {
                   "type": "string"
                 },
+                "boards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "delivery": {
                   "type": "object",
                   "properties": {
@@ -27757,6 +27840,26 @@
               "token": {
                 "type": "string"
               },
+              "boards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "delivery": {
                 "type": "object",
                 "properties": {
@@ -27853,6 +27956,26 @@
               },
               "token": {
                 "type": "string"
+              },
+              "boards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "delivery": {
                 "type": "object",
@@ -33881,6 +34004,7 @@
           "INVALID_UPLOAD_STATE",
           "INVALID_WORKBOOK",
           "INVITATION_ALREADY_EXISTS",
+          "INVITATION_BOARDS_UNAVAILABLE",
           "INVITATION_EXPIRED",
           "INVITATION_SUPERSEDED",
           "MACRO_OR_EXECUTABLE_REJECTED",
@@ -35703,6 +35827,10 @@
     },
     "INVITATION_ALREADY_EXISTS": {
       "status": 400,
+      "hasDetails": false
+    },
+    "INVITATION_BOARDS_UNAVAILABLE": {
+      "status": 409,
       "hasDetails": false
     },
     "INVITATION_EXPIRED": {

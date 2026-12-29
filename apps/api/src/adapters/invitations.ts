@@ -1,3 +1,4 @@
+import { eligibleBoards, grantInvitationBoards, invitationBoards, invitationBoardsReady, lockInvitationAccounts, lockInviterRole, singleSelection } from './invitation-boards.ts';
 import { lockProjectQuota, countActiveMembers, countPendingInvitations, quotaExceeded } from './quotas.ts';
 import { DEFAULT_LIMITS, type Limits } from '../services/limits.ts';
 import crypto from 'node:crypto';
@@ -51,6 +52,7 @@ export interface AcceptInvitationResult {
   workspaceId: string;
   role: ProjectRole;
   membershipId: string;
+  boardId: string | null;
 }
 
 /**
@@ -63,6 +65,7 @@ export async function createInvitation(
   email: string,
   role: ProjectRole,
   idempotencyKey: string,
+  boardIds: string[] = [],
 ): Promise<CreateInvitationResult> {
   const normalizedEmail = email.trim().toLowerCase();
 
@@ -123,6 +126,14 @@ export async function createInvitation(
   // Project Manager can invite member or viewer only.
   if (actorRole === 'manager' && role === 'manager') {
     throw HttpError.forbidden('Only workspace owners can invite managers.', 'FORBIDDEN');
+  }
+
+  if (boardIds.length) {
+    if (!await invitationBoardsReady(client)) {
+      throw HttpError.conflict('Board invitations are not available yet. Try again after the database update.', 'INVITATION_BOARDS_UNAVAILABLE');
+    }
+    const boards = await eligibleBoards(client, projectId, actor.id, actorRole === 'owner', boardIds, false);
+    if (boards.length !== boardIds.length) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
   }
 
   // 3. Fencing: Ensure recipient email is not workspace owner or an active project member
@@ -202,6 +213,10 @@ export async function createInvitation(
     throw new Error('Failed to create invitation record');
   }
 
+  if (boardIds.length) {
+    await client.query('UPDATE project_invitations SET board_ids=$2 WHERE id=$1', [invId, boardIds]);
+  }
+
   // 5. Insert outbox record for asynchronous email delivery. The raw token is needed to build the
   // accept link at send time; it leaves the payload when the row settles (invitation-delivery.ts).
   const outboxId = 'out_' + crypto.randomUUID();
@@ -226,6 +241,7 @@ export async function createInvitation(
   );
 
   const invitation: Invitation = {
+    ...await singleSelection(client, projectId, actor.id, invRow.id),
     id: invRow.id,
     projectId: invRow.project_id,
     email: invRow.email,
@@ -273,7 +289,7 @@ export async function createInvitation(
     projectId,
     idempotencyKey,
     methodPath,
-    { email: normalizedEmail, role },
+    { email: normalizedEmail, role, ...(boardIds.length ? { boardIds } : {}) },
     201,
     responsePayload,
   );
@@ -295,26 +311,33 @@ export async function lockActiveInvitationActor(client: pg.ClientBase, userId: s
 /**
  * Accepts a matching project invitation using a raw single-use token.
  */
+export async function prepareAcceptance(client: pg.ClientBase, recipientId: string, hash: string) {
+  const source = await lockInvitationAccounts(client, recipientId, hash);
+  await lockProjectQuota(client, source.project_id);
+  const role = source.active ? await lockInviterRole(client, source.project_id, source.invited_by) : null;
+  await acquireWritableProjectContextLock(client, source.project_id);
+  return { ...source, role };
+}
+
 export async function acceptInvitation(
   client: pg.ClientBase,
   actor: { id: string },
   rawToken: string,
   limits: Limits = { ...DEFAULT_LIMITS },
+  lockedSource?: Awaited<ReturnType<typeof prepareAcceptance>>,
 ): Promise<AcceptInvitationResult> {
-  const recipient = await lockActiveInvitationActor(client, actor.id);
   // 1. Compute SHA-256 of rawToken
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-  // F-04: the project quota lock comes before the invitation row lock, the order create and resend use.
-  const owning = await client.query<{ project_id: string }>('SELECT project_id FROM project_invitations WHERE token_hash = $1', [tokenHash]);
-  if (owning.rows[0]) {
-    await lockProjectQuota(client, owning.rows[0].project_id);
-    await acquireWritableProjectContextLock(client, owning.rows[0].project_id);
-  }
+  const source = lockedSource ?? await prepareAcceptance(client, actor.id, tokenHash);
+  const { recipient } = source;
+  const ready = await invitationBoardsReady(client);
 
   // 2. Query project_invitations locking the row for update
   const invRes = await client.query<{
     id: string;
+    invited_by: string;
+    board_ids: string[] | null;
     project_id: string;
     workspace_id: string;
     email: string;
@@ -324,7 +347,8 @@ export async function acceptInvitation(
     created_at: Date;
     updated_at: Date;
   }>(
-    `SELECT id, project_id, workspace_id, email, role, status, expires_at, created_at, updated_at
+    `SELECT id, project_id, workspace_id, email, role, status, expires_at, created_at, updated_at,
+       invited_by, ${ready ? 'board_ids' : 'NULL::text[] AS board_ids'}
      FROM project_invitations
      WHERE token_hash = $1
      FOR UPDATE`,
@@ -336,7 +360,7 @@ export async function acceptInvitation(
   }
 
   const invitation = invRes.rows[0];
-  if (invitation.status !== 'pending') {
+  if (invitation.status !== 'pending' || invitation.project_id !== source.project_id || invitation.invited_by !== source.invited_by) {
     throw HttpError.badRequest('Invitation not found or no longer pending.', 'INVALID_INVITATION');
   }
 
@@ -369,6 +393,11 @@ export async function acceptInvitation(
       'User is already an active member of this project.',
       'ALREADY_MEMBER',
     );
+  }
+
+  // The inviter's membership is already locked for reading. Stop here rather than ask for more on the same row.
+  if (source.role && source.invited_by === actor.id) {
+    throw HttpError.badRequest('User is already an active member of this project.', 'ALREADY_MEMBER');
   }
 
   // 4c. Verify existing project membership status and revocation timestamp fence
@@ -441,6 +470,7 @@ export async function acceptInvitation(
     safeChanges: { invitationId: invitation.id, role: invitation.role },
   });
 
+  const boardId = await grantInvitationBoards(client, invitation, actor.id, source.role);
   const finalMemberId = membershipRes.rows[0]?.id ?? memberId;
 
   return {
@@ -449,6 +479,7 @@ export async function acceptInvitation(
     workspaceId: invitation.workspace_id,
     role: invitation.role as ProjectRole,
     membershipId: finalMemberId,
+    boardId,
   };
 }
 
@@ -639,6 +670,7 @@ export async function resendInvitation(
   );
 
   const invitation: Invitation = {
+    ...await singleSelection(client, projectId, actor.id, updatedRow.id),
     id: updatedRow.id,
     projectId: updatedRow.project_id,
     email: updatedRow.email,
@@ -931,11 +963,13 @@ export async function listInvitations(
       ) delivery ON TRUE ORDER BY page.created_at DESC,page.id DESC`,
     [projectId, snapshotAt, options.status ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1]);
   const visible = result.rows.slice(0, limit);
+  const selections = await invitationBoards(client, projectId, actor.id, visible.map(row => row.id));
   const data: Invitation[] = visible.map((row) => {
     let deliveryStatus: InvitationDelivery['status'] = 'unknown';
     if (row.delivery_status === 'delivered' || row.delivery_status === 'failed') deliveryStatus = row.delivery_status;
     else if (row.delivery_status === 'pending' || row.delivery_status === 'processing') deliveryStatus = (row.delivery_retries ?? 0) > 0 ? 'retrying' : 'pending';
-    return { id: row.id, projectId: row.project_id, email: row.email, role: row.role, status: row.status,
+    return { ...(selections.get(row.id) ?? { boards: [] }),
+      id: row.id, projectId: row.project_id, email: row.email, role: row.role, status: row.status,
       invitedBy: row.invited_by, expiresAt: new Date(row.expires_at).toISOString(),
       createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
       delivery: { status: deliveryStatus, canRetry: deliveryStatus === 'failed' && row.status === 'pending' &&
