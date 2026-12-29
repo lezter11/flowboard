@@ -13,11 +13,11 @@ export async function chooseValue(trigger, value) {
     await trigger.selectOption(value);
     return;
   }
+  const button = await trigger.elementHandle();
   const choices = await openChoices(trigger);
   const option = typeof value === 'string'
     ? choices.and(trigger.page().locator(`[data-value="${value}"]`))
     : choices.nth(value.index);
-  const button = await trigger.elementHandle();
   await option.click();
   // One click chooses and closes. A list inside a <label> used to open again.
   await trigger.page().waitForFunction(node => !node.isConnected || node.getAttribute('aria-expanded') !== 'true', button);

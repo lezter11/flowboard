@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { chooseValue } from './select-menu.mjs';
 
 /** Sidebar: boards under the project, New card and its N key, the last project kept on Inbox, and Manage only for people who manage that project. */
 export async function sidebarFlow({ page, expect, fixture, base, output }) {
@@ -289,6 +290,8 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
       await expect(highlighted).toHaveAttribute('aria-current', 'true');
     }
     await expect(page.locator('.activity-event img.avatar-image').first()).toHaveAttribute('src', photo);
+    // This dropdown sits inside its <label>: one click must choose and close it.
+    await chooseValue(page.getByRole('combobox', { name: 'Activity scope' }), 'project');
     if (output) await page.screenshot({ path: output + '/activity-photos.png' });
     await page.unroute(session);
     await page.unroute(activity);
