@@ -21,6 +21,9 @@ export function CardApproval({ card, actorId, editable, saved, names }: {
   const [filter, setFilter] = useState('');
   const [selected, select] = useState('');
   const [trimmed, setTrimmed] = useState('');
+  // The server drops the approval when the card's content changes. Remember it, so that is said and easy to ask again.
+  const [last, setLast] = useState(card.approval);
+  if (card.approval && card.approval !== last) setLast(card.approval);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const close = () => {
@@ -55,23 +58,26 @@ export function CardApproval({ card, actorId, editable, saved, names }: {
   const review = card.approval?.status === 'pending' && card.approval.approverId === actorId;
   if (card.approval === undefined || (!card.approval && !editable)) return null;
   const approval = card.approval;
+  const cancelled = approval ? null : last;
+  const reviewer = approval ?? cancelled;
+  const askAgain = editable && !open && reviewer && reviewer.approverId !== actorId && (cancelled || reviewer.status === 'changes');
   const busy = submit.isPending;
   const waiting = trimmed !== filter.trim() || people.isFetching;
-  const approver = approval && names.get(approval.approverId);
-  const previous = people.data?.find(person => person.id === approval?.approverId);
+  const approver = reviewer && names.get(reviewer.approverId);
+  const previous = people.data?.find(person => person.id === reviewer?.approverId);
   const name = formatPersonName(approver ?? (previous && { displayName: previous.name, nameSuffix: previous.nameSuffix }), 'Reviewer');
   const candidates = people.data?.filter(person => person.id !== actorId) ?? [];
   const selectedPerson = candidates.find(person => person.id === selected);
   const show = () => { submit.reset(); setOpen(true); };
 
-  if (!approval && !open) return <AddToCard action="Approval">
+  if (!reviewer && !open) return <AddToCard action="Approval">
     <button className="btn sm" type="button" ref={trigger} onClick={show}><Icon name="shield" />Approval</button>
   </AddToCard>;
 
   return <section className="detail-section card-approval" aria-labelledby="approvalHeading">
     <div className="section-head">
       <h2 id="approvalHeading">Approval</h2>
-      {approval && editable && !open && <div className="section-actions">
+      {reviewer && editable && !open && <div className="section-actions">
         <button className="btn sm" ref={trigger} type="button" disabled={busy} onClick={show}>Change reviewer</button>
       </div>}
     </div>
@@ -79,6 +85,13 @@ export function CardApproval({ card, actorId, editable, saved, names }: {
       <Avatar id={approval.approverId} name={name} avatarUrl={approver?.avatarUrl} />
       <strong>{name}</strong>
       <span data-status={approval.status}>{approvalLabels[approval.status]}</span>
+    </div>}
+    {cancelled && <p className="approval-note" role="status">The card changed, so the approval from {name} was cancelled.</p>}
+    {approval && editable && !open && approval.status !== 'changes' &&
+      <p className="approval-note">Changing the title, description, priority, due date or links cancels this approval.</p>}
+    {askAgain && <div className="approval-actions">
+      <button className="btn sm primary" type="button" disabled={busy}
+        onClick={() => submit.mutate({ action: 'request', approverId: reviewer.approverId })}>{busy ? 'Sending…' : 'Ask again'}</button>
     </div>}
     {review && !open && <div className="approval-actions">
       <button className="btn primary sm" type="button" disabled={busy} onClick={() => submit.mutate({ action: 'approved' })}>Approve</button>

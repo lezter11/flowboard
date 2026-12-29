@@ -59,6 +59,7 @@
 .approval-status [data-status="approved"] { color: var(--ink); background: color-mix(in srgb, var(--dot-completed) 20%, var(--surface)); }
 .approval-status [data-status="changes"] { color: var(--ink); background: var(--danger-soft); }
 .approval-actions { margin-top: 12px; justify-content: flex-end; }
+.approval-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .approval-picker {
   margin-top: 8px;
   padding: 12px;
