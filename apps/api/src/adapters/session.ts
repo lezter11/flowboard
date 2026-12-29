@@ -1,3 +1,5 @@
+import { ownedActiveProjectsSql } from './quotas.ts';
+import { resolveLastLocation } from './last-location.ts';
 import { HttpError } from '../http/errors.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
@@ -336,18 +338,37 @@ export interface NameState {
  */
 export async function readNameState(userId: string, clientOrPool?: pg.Pool | pg.ClientBase): Promise<NameState> {
   const pool = clientOrPool ?? getPool();
-  const res = await pool.query<{
-    first_name: string | null;
-    last_name: string | null;
-    name_confirmed_at: Date | null;
-    google_linked: boolean;
-    google_email_conflict: boolean;
+  const res = await pool.query<NameRow>(`SELECT ${nameColumns} FROM users WHERE id = $1`, [userId]);
+  return nameState(res.rows[0]);
+}
+
+type NameRow = {
+  first_name: string | null;
+  last_name: string | null;
+  name_confirmed_at: Date | null;
+  google_linked: boolean;
+  google_email_conflict: boolean;
+};
+
+const nameColumns = 'first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict';
+
+export async function readSessionState(userId: string, clientOrPool?: pg.Pool | pg.ClientBase) {
+  const pool = clientOrPool ?? getPool();
+  const res = await pool.query<NameRow & {
+    last_project_id: string | null;
+    last_board_id: string | null;
+    owned_used: number;
   }>(
-    `SELECT first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict
+    `SELECT ${nameColumns}, last_project_id, last_board_id, (${ownedActiveProjectsSql}) AS owned_used
      FROM users WHERE id = $1`,
     [userId],
   );
   const row = res.rows[0];
+  const lastLocation = await resolveLastLocation(pool, userId, row);
+  return { names: nameState(row), lastLocation, ownedUsed: row?.owned_used ?? 0 };
+}
+
+function nameState(row: NameRow | undefined): NameState {
   const confirmed = row?.name_confirmed_at != null;
   return {
     needsName: !confirmed,

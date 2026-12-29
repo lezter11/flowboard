@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import { isCursorTimestamp, isCursorText } from '../services/cursor-timestamp.ts';
 import type pg from 'pg';
 import type { ActivityItem } from '@flowboard/contracts';
@@ -580,16 +581,17 @@ export async function recordActivity(
   const safeChangesJson = JSON.stringify(safeChanges);
 
   // Check if visibility_scope column exists on activity_log
-  const scopeRes = await client.query<{ exists: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM pg_attribute 
-       WHERE attrelid = to_regclass('activity_log') 
-         AND attname = 'visibility_scope' 
-         AND NOT attisdropped
-     ) AS exists`,
-  );
-  const hasScope = Boolean(scopeRes.rows[0]?.exists);
-
+  const hasScope = await schemaReady('activity', async () => {
+    const scopeRes = await client.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM pg_attribute
+         WHERE attrelid = to_regclass('activity_log')
+           AND attname = 'visibility_scope'
+           AND NOT attisdropped
+       ) AS exists`,
+    );
+    return Boolean(scopeRes.rows[0]?.exists);
+  });
   if (hasScope) {
     let scope = options.visibilityScope;
     let boardId = options.boardId ?? null;

@@ -1,3 +1,4 @@
+import { schemaReady } from '../../adapters/schema-ready.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireJson } from '../require-json.ts';
@@ -42,12 +43,15 @@ requestForms.post('/api/v1/request-forms', authMiddleware, async c => {
       `SELECT display_name FROM users WHERE id=$1 AND suspended_at IS NULL
        AND email NOT LIKE 'deleted-%@deleted.invalid' FOR SHARE`, [actor.id]);
     if (!active.rowCount) throw HttpError.unauthorized();
-    const ready = await db.query(`SELECT NOT EXISTS (
-      SELECT FROM (VALUES ('request_forms'), ('board_requests')) AS tables(name)
-      CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS rights(privilege)
-      WHERE has_table_privilege(to_regclass(name), privilege) IS NOT TRUE
-    ) AS ready`);
-    if (!ready.rows[0].ready) throw missing();
+    const available = await schemaReady('request-forms', async () => {
+      const ready = await db.query(`SELECT NOT EXISTS (
+        SELECT FROM (VALUES ('request_forms'), ('board_requests')) AS tables(name)
+        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS rights(privilege)
+        WHERE has_table_privilege(to_regclass(name), privilege) IS NOT TRUE
+      ) AS ready`);
+      return ready.rows[0].ready === true;
+    });
+    if (!available) throw missing();
     if ('boardId' in body) {
       const { boardId } = body;
       const board = (await db.query('SELECT project_id FROM boards WHERE id=$1',[boardId])).rows[0];

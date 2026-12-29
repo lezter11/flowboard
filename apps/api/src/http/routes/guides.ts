@@ -1,3 +1,4 @@
+import { schemaReady } from '../../adapters/schema-ready.ts';
 import { Hono } from 'hono';
 import {
   guideIdSchema, guideInputSchema, parseOrThrow, type GuideId, type GuidesResponse,
@@ -8,11 +9,13 @@ import { HttpError } from '../errors.ts';
 
 export const guideRoutes = new Hono();
 
-// Probe on every request so a running Worker sees the upgrade immediately.
+// Retry until ready so a running Worker sees the upgrade immediately.
 async function available(pool: ReturnType<typeof getPool>): Promise<boolean> {
-  return (await pool.query(`SELECT COALESCE(
-    has_table_privilege(to_regclass('user_guides'), 'SELECT') AND
-    has_table_privilege(to_regclass('user_guides'), 'INSERT'), false) AS ready`)).rows[0].ready;
+  return schemaReady('guides', async () => {
+    return (await pool.query(`SELECT COALESCE(
+      has_table_privilege(to_regclass('user_guides'), 'SELECT') AND
+      has_table_privilege(to_regclass('user_guides'), 'INSERT'), false) AS ready`)).rows[0].ready;
+  });
 }
 
 guideRoutes.get('/', authMiddleware, async (c) => {

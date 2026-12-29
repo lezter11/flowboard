@@ -1,10 +1,14 @@
+import { schemaReady } from './schema-ready.ts';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
 import { stagingKeyOf } from './images.ts';
 
 export async function checkSampleRoom(client: pg.ClientBase, owner: string) {
-  const schema = await client.query("SELECT 1 FROM pg_attribute WHERE attrelid='projects'::regclass AND attname='is_sample' AND NOT attisdropped");
-  if (!schema.rowCount) throw HttpError.conflict('SAMPLE_UNAVAILABLE', 'Practice projects are coming soon.');
+  const available = await schemaReady('sample-projects', async () => {
+    const schema = await client.query("SELECT 1 FROM pg_attribute WHERE attrelid='projects'::regclass AND attname='is_sample' AND NOT attisdropped");
+    return Boolean(schema.rowCount);
+  });
+  if (!available) throw HttpError.conflict('SAMPLE_UNAVAILABLE', 'Practice projects are coming soon.');
   const existing = await client.query(
     'SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=$1 AND p.is_sample LIMIT 1',
     [owner],
@@ -24,8 +28,11 @@ const children = [
 export async function removeSample(client: pg.ClientBase, owner: string, id: string, name: string) {
   await client.query('SELECT id FROM users WHERE id=$1 FOR KEY SHARE', [owner]);
   // Before 0047 only the legacy project FK can cascade into a connection.
-  const grants = await client.query("SELECT to_regclass('mcp_oauth_connection_projects') AS relation");
-  const affected = grants.rows[0].relation
+  const hasGrants = await schemaReady('sample-grants', async () => {
+    const grants = await client.query("SELECT to_regclass('mcp_oauth_connection_projects') AS relation");
+    return Boolean(grants.rows[0].relation);
+  });
+  const affected = hasGrants
     ? 'SELECT connection_id FROM mcp_oauth_connection_projects WHERE project_id=$1'
     : 'SELECT id FROM mcp_oauth_connections WHERE project_id=$1';
   await client.query(`SELECT id FROM mcp_oauth_connections WHERE id IN (${affected}) ORDER BY id FOR UPDATE`, [id]);

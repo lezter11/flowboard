@@ -5,16 +5,15 @@ import { deleteCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { authMiddleware, optionalAuthMiddleware, SESSION_COOKIE_NAME } from '../middleware/auth.ts';
 import { getOwnedWorkspaces, getAccessibleProjects } from '../../adapters/rbac.ts';
-import { readLastLocation, writeLastLocation } from '../../adapters/last-location.ts';
+import { writeLastLocation } from '../../adapters/last-location.ts';
 import { getPool } from '../../adapters/postgres.ts';
-import { countOwnedActiveProjects } from '../../adapters/quotas.ts';
 import { limitsOf, type Limits } from '../../services/limits.ts';
 import {
   createDevUserAndSession,
   getClearSessionCookieOptions,
   getSessionCookieOptions,
   getUserByEmail,
-  readNameState,
+  readSessionState,
   revokeAllSessions,
   revokeSession,
   saveUserName,
@@ -88,11 +87,8 @@ sessionRoutes.get('/', authMiddleware, async (c) => {
   const ownedWorkspaces = await getOwnedWorkspaces(actor.id);
   const accessibleProjects = await getAccessibleProjects(actor.id);
   // Re-checked on every read: a revoked, archived or deleted target comes back as null.
-  const lastLocation = await readLastLocation(actor.id);
-  // B-16: whether a first and last name is still needed, with Google's suggestions while it is.
-  const names = await readNameState(actor.id);
+  const { names, lastLocation, ownedUsed } = await readSessionState(actor.id);
   const limits = limitsOf(c);
-  const ownedUsed = await countOwnedActiveProjects(getPool(), actor.id);
 
   const response = getSessionResponseSchema.parse({
     data: {

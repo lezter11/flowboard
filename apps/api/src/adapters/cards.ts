@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import { lockSelectedAssignees, validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
@@ -61,16 +62,20 @@ export interface CardRow {
   card_key?: string;
 }
 
-// Probe optional migration columns once per call instead of serializing full card rows to JSONB.
 async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
-  const res = await db.query<{ repeat: boolean; approval: boolean }>(
-    `SELECT
-       bool_or(attname = 'repeat_rule') IS TRUE AS repeat,
-       bool_or(attname = 'approval') IS TRUE AS approval
-     FROM pg_attribute
-     WHERE attrelid = to_regclass('cards') AND attname IN ('repeat_rule', 'approval') AND NOT attisdropped`,
-  );
-  return { repeat: res.rows[0]?.repeat === true, approval: res.rows[0]?.approval === true };
+  let columns = { repeat: true, approval: true };
+  await schemaReady('card-columns', async () => {
+    const res = await db.query<{ repeat: boolean; approval: boolean }>(
+      `SELECT
+         bool_or(attname = 'repeat_rule') IS TRUE AS repeat,
+         bool_or(attname = 'approval') IS TRUE AS approval
+       FROM pg_attribute
+       WHERE attrelid = to_regclass('cards') AND attname IN ('repeat_rule', 'approval') AND NOT attisdropped`,
+    );
+    columns = { repeat: res.rows[0]?.repeat === true, approval: res.rows[0]?.approval === true };
+    return columns.repeat && columns.approval;
+  });
+  return columns;
 }
 
 // Human key: the stored project prefix plus the card's global sequence number. The expression
@@ -491,10 +496,16 @@ export async function getCard(
   const cardRow = cardRes.rows[0];
   if (!cardRow) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
 
-  const { commentCounts, imageCounts, assigneesMap } = await fetchCardCounts(client, [cardId]);
-  const assigneeIds = assigneesMap.get(cardId) ?? [];
-  const commentCount = commentCounts.get(cardId) ?? 0;
-  const imageCount = imageCounts.get(cardId) ?? 0;
+  // Keep this statement after FOR SHARE so it sees edits committed while waiting.
+  const details = await client.query<{ assignees: string[]; comments: string; images: string }>(
+    `SELECT ARRAY(SELECT user_id FROM card_assignees WHERE card_id = $1 ORDER BY created_at ASC) AS assignees,
+            (SELECT COUNT(*) FROM comments WHERE card_id = $1 AND deleted_at IS NULL) AS comments,
+            (SELECT COUNT(*) FROM card_images WHERE card_id = $1) AS images`,
+    [cardId],
+  );
+  const assigneeIds = details.rows[0]!.assignees;
+  const commentCount = Number(details.rows[0]!.comments);
+  const imageCount = Number(details.rows[0]!.images);
 
   const people: PersonDisplay[] = [];
   for (const uid of assigneeIds) {

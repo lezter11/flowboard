@@ -1,20 +1,23 @@
+import { schemaReady } from './schema-ready.ts';
 import type pg from 'pg';
 import { MAX_PINNED_BOARDS, type PinnedBoard, type PinnedBoardsData } from '@flowboard/contracts';
 import { HttpError } from '../http/errors.ts';
 import { lockBoardAccess } from './board-grants-foundation.ts';
 import { quotaExceeded } from './quotas.ts';
 
-/** Probe on every request so a running Worker sees migration 0037 and its grants immediately. */
+/** Retry until ready so a running Worker sees migration 0037 and its grants immediately. */
 export async function pinnedBoardsReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
-  const result = await db.query<{ ready: boolean }>(
-    `SELECT COALESCE(
-       has_table_privilege(to_regclass('pinned_boards'), 'SELECT') AND
-       has_table_privilege(to_regclass('pinned_boards'), 'INSERT') AND
-       has_table_privilege(to_regclass('pinned_boards'), 'DELETE'),
-       FALSE
-     ) AS ready`,
-  );
-  return result.rows[0]?.ready === true;
+  return schemaReady('pinned-boards', async () => {
+    const result = await db.query<{ ready: boolean }>(
+      `SELECT COALESCE(
+         has_table_privilege(to_regclass('pinned_boards'), 'SELECT') AND
+         has_table_privilege(to_regclass('pinned_boards'), 'INSERT') AND
+         has_table_privilege(to_regclass('pinned_boards'), 'DELETE'),
+         FALSE
+       ) AS ready`,
+    );
+    return result.rows[0]?.ready === true;
+  });
 }
 
 async function lockUserPinQuota(client: pg.ClientBase, userId: string): Promise<void> {

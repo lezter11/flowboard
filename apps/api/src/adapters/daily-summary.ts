@@ -1,3 +1,4 @@
+import { schemaReady } from './schema-ready.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import type { Mailer } from '../services/mailer.ts';
@@ -7,9 +8,11 @@ export function unsubscribeHash(key: string) {
 }
 
 export async function summaryAvailable(pool: pg.Pool) {
-  return (await pool.query(`SELECT bool_and(coalesce(has_table_privilege(to_regclass(rel),priv),false)) AS ready
-    FROM (VALUES ('daily_summary'),('summary_budget')) tables(rel)
-    CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE')) grants(priv)`)).rows[0].ready;
+  return schemaReady('daily-summary', async () => {
+    return (await pool.query(`SELECT bool_and(coalesce(has_table_privilege(to_regclass(rel),priv),false)) AS ready
+      FROM (VALUES ('daily_summary'),('summary_budget')) tables(rel)
+      CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE')) grants(priv)`)).rows[0].ready;
+  });
 }
 
 export async function preference(pool: pg.Pool, user: string, zone?: string | null) {

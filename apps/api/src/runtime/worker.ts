@@ -1,7 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { withSchemaCache } from '../adapters/schema-ready.ts';
 import { repeatCards } from '../services/repeating-cards.ts';
 import { ImagesBindingVerifier, type ImageVerifierBinding } from '../services/image-verifier-worker.ts';
 import type { ExecutionContext } from 'hono';
-import { createPool, queryDatabase } from '../adapters/postgres.ts';
+import { createPool, getPool, queryDatabase } from '../adapters/postgres.ts';
 import { createApp } from '../http/app.ts';
 import { processPendingStorageDeletions, purgeExpiredTrash } from '../services/trash-purge.ts';
 import { cleanupOrphanUploads } from '../adapters/images.ts';
@@ -75,6 +77,27 @@ export async function closePoolAfterWork(
   else await close;
 }
 
+const workerRequest = new AsyncLocalStorage<{
+  pool: ReturnType<typeof createPool>;
+  storage: ReturnType<typeof imageStorage>;
+  imageVerifier: ImagesBindingVerifier | null;
+  limits: ReturnType<typeof limitsFromEnv>;
+  pending: Promise<void>[];
+}>();
+
+function retain(work: Promise<void>) {
+  workerRequest.getStore()!.pending.push(work);
+}
+
+const app = createApp(() => queryDatabase(getPool()), {
+  requestBindings: () => workerRequest.getStore()!,
+  deadlineMs: 25_000,
+  imageDeadlineMs: 10_000,
+  rateLimitBindingsRequired: true,
+  onImageWorkLifetime: retain,
+  onMcpWorkLifetime: retain,
+});
+
 export default {
   // The ExecutionContext is passed to Hono so routes can call waitUntil (the immediate invitation send).
   async fetch(request: Request, env: WorkerBindings, ctx?: ExecutionContext): Promise<Response> {
@@ -106,23 +129,17 @@ export default {
     }
 
     const pool = createPool(connectionString, 1);
-    let imageWork: Promise<void> | undefined;
-    let mcpWork: Promise<void> | undefined;
-    const app = createApp(() => queryDatabase(pool), {
+    const pending: Promise<void>[] = [];
+    const state = {
       pool,
-      deadlineMs: 25_000,
-      imageDeadlineMs: 10_000,
-      rateLimitBindingsRequired: true,
       storage: imageStorage(env),
       imageVerifier: env.IMAGE_VERIFIER ? new ImagesBindingVerifier(env.IMAGE_VERIFIER) : null,
-      onImageWorkLifetime: work => { imageWork = work; },
-      onMcpWorkLifetime: work => { mcpWork = work; },
       limits: limitsFromEnv(env as unknown as Record<string, unknown>),
-    });
+      pending,
+    };
     try {
-      return await app.fetch(request, env, ctx);
+      return await withSchemaCache(env, () => workerRequest.run(state, () => app.fetch(request, env, ctx)));
     } finally {
-      const pending = [imageWork, mcpWork].filter((work): work is Promise<void> => work !== undefined);
       await closePoolAfterWork(pool, pending, ctx);
     }
   },
