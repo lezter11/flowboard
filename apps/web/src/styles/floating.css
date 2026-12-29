@@ -225,7 +225,14 @@ label .is-toolbar:is(.select-trigger, .select-native) { min-height: 40px; max-wi
   label .is-toolbar:is(.select-trigger, .select-native), .people-actions .btn, .quick-add-form .btn { min-height: 44px; }
 }
 
-.pr-move-actions { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
+.request-settings .dialog-body { display: grid; gap: 14px; min-width: 0; }
+.request-settings .dialog-body > * { min-width: 0; margin: 0; }
+.request-state { display: inline-flex; padding: 4px 12px; border-radius: 24px; font-size: 12px; font-weight: 600; background: var(--surface-3); color: var(--muted); }
+.request-state.is-on { background: var(--col-completed); color: var(--dot-completed); }
+.request-link { display: flex; gap: 8px; }
+.request-link .control { flex: 1; min-width: 0; }
+.request-link .btn { flex: none; }
+.pr-move-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .select-native:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .select-native .select-value { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 
