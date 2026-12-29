@@ -69,9 +69,9 @@ export function McpPromptHelp({ githubBlock, ...destination }: Parameters<typeof
 }) {
   const cardPrompt = integrationPrompt(destination);
   const readPrompt =
-    'List the cards due today in ' +
+    'List my cards in ' +
     quotePromptName(destination.projectName, '[project]') +
-    ' that I can open. Include links to the cards.';
+    ' that are due today. Open each card to check its due date. Include links to the cards.';
   const cardPreview = cardPrompt
     .split('\n')
     .map((line) => line.trim())
@@ -111,8 +111,8 @@ export function McpPromptHelp({ githubBlock, ...destination }: Parameters<typeof
         <PromptCard
           {...copy}
           id="read"
-          title="Find work due today"
-          help="Ask Claude for cards due today in your project."
+          title="Find my work due today"
+          help="Ask Claude which of your cards are due today."
           prompt={readPrompt}
         />
         <PromptCard

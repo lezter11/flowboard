@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { START_RETRY_KEY, START_RETRY_SCRIPT } from '../src/lib/start-retry.ts';
+import { markStarted, START_RETRY_KEY, START_RETRY_SCRIPT } from '../src/lib/start-retry.ts';
 
 function open(store = new Map<string, string>(), blocked = false) {
   const listeners: Record<string, (event: unknown) => void> = {};
@@ -76,4 +76,25 @@ test('a missing stylesheet reloads, and blocked storage never loops', () => {
   blocked.timers[0]!.run();
   assert.equal(blocked.seen.reloads, 0);
   assert.match(blocked.seen.text, /reload the page/);
+});
+
+test('a style file that stays missing stops after three reloads although the app starts each time', () => {
+  const store = new Map<string, string>();
+  const started = (page: ReturnType<typeof open>) => {
+    Object.assign(globalThis, { document: { documentElement: page.root }, sessionStorage: { removeItem: (k: string) => store.delete(k) } });
+    try { markStarted(); } finally { Reflect.deleteProperty(globalThis, 'document'); Reflect.deleteProperty(globalThis, 'sessionStorage'); }
+  };
+  let reloads = 0;
+  for (let again = true; again && reloads < 20;) {
+    const page = open(store);
+    page.link('stylesheet');
+    started(page);
+    page.timers.forEach(timer => timer.run());
+    again = page.seen.reloads > 0;
+    reloads += page.seen.reloads;
+    assert.equal(page.seen.text, '', 'a running app is never replaced by the message');
+  }
+  assert.equal(reloads, 3);
+  started(open(store));
+  assert.equal(store.has(START_RETRY_KEY), false, 'a good load gives the three tries back');
 });
