@@ -7,8 +7,10 @@ import { SessionProvider } from '@/lib/session';
 import { PollingProvider } from '@/components/polling';
 import { NavigationGuard } from '@/components/navigation-guard';
 import { hasUnsaved } from '@/lib/unsaved';
+import { markStarted } from '@/lib/start-retry';
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  useEffect(markStarted, []);
   useEffect(() => {
     const protectDrafts = (event: BeforeUnloadEvent) => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', protectDrafts);
