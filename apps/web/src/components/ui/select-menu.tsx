@@ -164,7 +164,8 @@ export function SelectMenu<T extends string>({ options, value, onChange, id, lab
         <Icon name="chevron-down" className="icon-sm select-chevron" />
       </button>
       {open && (
-        <div ref={list} popover="manual" className="floating glass menu-surface select-list">
+        // Inside a <label>, a click here would also click the trigger and open the list again.
+        <div ref={list} popover="manual" className="floating glass menu-surface select-list" onClick={(event) => event.preventDefault()}>
           <span className="menu-glide" aria-hidden="true" />
           {search && <input className="control select-search" role="combobox" aria-label="Search options" placeholder="Search" autoComplete="off"
             aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
