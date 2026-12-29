@@ -417,7 +417,7 @@ test('create replay matches the web branch suggestion and tolerates old or inval
   const key = 'FLO-24';
   const client = new FlowboardOperationsClient(async path => path.endsWith('/metadata')
     ? json(metadata()) : json({ data: { id: 'original', key }, replayed: true }));
-  for (const title of ['Fix login', 'Łódź & Straße', '🎉', 'long title '.repeat(12), 'x'.repeat(100)]) {
+  for (const title of ['Fix login', 'Fix FLO-7 and flo 8', 'Łódź & Straße', '🎉', 'long title '.repeat(12), 'x'.repeat(100)]) {
     const replay = await client.createCard({ ...input, title });
     assert.equal(replay.key, key);
     assert.equal(replay.branchName, branchName(key, title));

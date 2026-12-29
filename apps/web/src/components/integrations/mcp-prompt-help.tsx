@@ -3,7 +3,7 @@
 import { writeClipboard } from '@/lib/write-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
-import { integrationPrompt, pullRequestPrompt, quotePromptName } from '@/lib/integration-prompt';
+import { integrationPrompt, pullRequestPrompt, quotePromptName, type githubPromptBlock } from '@/lib/integration-prompt';
 
 type PromptId = 'read' | 'create' | 'build';
 
@@ -13,12 +13,13 @@ type PromptProps = {
   help: string;
   prompt: string;
   preview?: string;
+  block?: ReturnType<typeof githubPromptBlock>;
   copiedId: PromptId | null;
   blockedId: PromptId | null;
   onCopy: (id: PromptId, value: string) => Promise<void>;
 };
 
-function PromptCard({ id, title, help, prompt, preview, copiedId, blockedId, onCopy }: PromptProps) {
+function PromptCard({ id, title, help, prompt, preview, block, copiedId, blockedId, onCopy }: PromptProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const blocked = blockedId === id;
   const copied = copiedId === id;
@@ -56,15 +57,15 @@ function PromptCard({ id, title, help, prompt, preview, copiedId, blockedId, onC
             {copied ? 'Copied' : 'Copy'}
           </button>
         ) : (
-          <a className="btn" href="#github">Set up GitHub to use this</a>
+          block?.link ? <a className="btn" href="#github">{block.text}</a> : <span className="field-help">{block?.text}</span>
         )}
       </div>
     </article>
   );
 }
 
-export function McpPromptHelp({ githubStatus, ...destination }: Parameters<typeof integrationPrompt>[0] & {
-  githubStatus: 'unknown' | 'connected' | 'disconnected';
+export function McpPromptHelp({ githubBlock, ...destination }: Parameters<typeof integrationPrompt>[0] & {
+  githubBlock: ReturnType<typeof githubPromptBlock>;
 }) {
   const cardPrompt = integrationPrompt(destination);
   const readPrompt =
@@ -101,7 +102,7 @@ export function McpPromptHelp({ githubStatus, ...destination }: Parameters<typeo
   };
 
   const copy = { copiedId, blockedId, onCopy: copyPrompt };
-  const buildPrompt = githubStatus === 'disconnected' ? '' : pullRequestPrompt(destination);
+  const buildPrompt = githubBlock ? '' : pullRequestPrompt(destination);
 
   return (
     <section className="pref-prompts" aria-labelledby="tryPromptTitle">
@@ -128,12 +129,13 @@ export function McpPromptHelp({ githubStatus, ...destination }: Parameters<typeo
           title="Build it and open a pull request"
           help="Claude makes the card, names the branch and opens the pull request."
           prompt={buildPrompt}
+          block={githubBlock}
           preview={buildPrompt.split('\n')[0]}
         />
       </div>
       <p className="field-help">
-        The pull request prompt needs a Claude that can work on your code, such as Claude Code
-        {githubStatus === 'unknown' ? ', and GitHub connected to this project' : ''}. Cards move by themselves once
+        The pull request prompt needs a Claude that can work on your code, such as Claude Code,
+        and GitHub connected to this project. Cards move by themselves once
         you turn it on in Board options, Pull request moves.
       </p>
       <details className="pref-tips">
