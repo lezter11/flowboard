@@ -389,6 +389,13 @@ try {
     await t.page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } }));
     await t.page.getByRole('button', { name: 'Copy prompt: Create a card', exact: true }).click();
     expect(await t.page.evaluate(() => window.copiedPrompt)).toContain('Project: ' + JSON.stringify(fixture.project.name));
+    // Nobody connected GitHub here. Only people who may read that setting are told so.
+    const build = t.page.locator('.pref-prompt-card', { hasText: 'Build it and open a pull request' });
+    if (['owner', 'manager'].includes(role)) await expect(build.getByRole('link', { name: 'Connect GitHub to use this' })).toHaveAttribute('href', '#github');
+    else {
+      await build.getByRole('button', { name: 'Copy prompt: Build it and open a pull request' }).click();
+      expect(await t.page.evaluate(() => window.copiedPrompt)).toContain('Start the branch name with the card key');
+    }
     await expect(t.page.locator('[data-testid="connection-list"]')).toContainText('Synthetic unverified client');
     await t.page.locator('.rail-user-wrap button[aria-haspopup="menu"]').click();
     await expect(t.page.getByRole('menuitem', { name: 'Integrations', exact: true })).toBeVisible();

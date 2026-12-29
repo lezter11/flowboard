@@ -53,7 +53,6 @@ test('Drive links migrate independently, follow card access, save atomically and
   assert.deepEqual(original?.data.documentLinks, links);
   assert.equal(replay?.data.version, initialVersion + 1);
   assert.equal(Object.hasOwn(replay!.data, 'documentLinks'), false);
-  assert.equal(Object.hasOwn(replay!.data, 'key'), false, 'only a card create keeps its key');
   assert.equal((await f.request('PATCH', path, 'member', { expectedVersion: initialVersion + 1, documentLinks: [] }, 'test-links-save-key')).status, 409);
   assert.equal((await f.request('PATCH', path, 'manager', request)).status, 409);
   assert.deepEqual((await data(await f.request('GET', path, 'viewer'))).documentLinks, links);

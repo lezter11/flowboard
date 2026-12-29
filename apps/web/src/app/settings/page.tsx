@@ -38,6 +38,7 @@ import { useMemoryValue, useMemoryRef, useMemoryDirty } from '@/lib/use-memory-d
 import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ColumnsDialog } from '@/components/board/columns-dialog';
+import { githubPromptBlock } from '@/lib/integration-prompt';
 import { GithubPanel, useGithubSettings } from '@/components/settings/github-panel';
 import { ConnectionsPanel } from '@/components/integrations/connections-panel';
 import { ReleaseNotesPanel } from '@/components/settings/release-notes-panel';
@@ -727,9 +728,7 @@ function SettingsScreen() {
                     overview={overview}
                     key={actor.id}
                     actorId={actor.id}
-                    // Unknown also covers loading, a failed read and people who may not read this setting.
-                    githubStatus={!integration ? 'unknown' :
-                      integration.available && integration.connection && !integration.connection.needsNewSecret ? 'connected' : 'disconnected'}
+                    githubBlock={githubPromptBlock(integration, !!project?.isArchived)}
                     projectName={project?.isArchived ? undefined : project?.name}
                     boardName={board?.isArchived || project?.isArchived ? undefined : board?.name}
                     columnName={

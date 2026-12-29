@@ -1,3 +1,4 @@
+import { saveReceipt } from '../src/adapters/idempotency.ts';
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { runMigrations } from '../src/adapters/migrations.ts';
@@ -1151,6 +1152,22 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     const overdueBody = (await resOverdue.json()) as { data: CardSummary[] };
     assert.ok(overdueBody.data.some((c) => c.id === overdueCardTodoId), 'Overdue card in Todo must be found');
     assert.ok(!overdueBody.data.some((c) => c.id === overdueCardDoneId), 'Card in Done column must NOT be overdue');
+  });
+
+  await t.test('CRD-11: only a card create keeps a key in its receipt', async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const [path, kept] of [[`/api/v1/boards/${boardAlphaId}/cards`, true], [`/api/v1/cards/${boardAlphaId}`, false], [`/api/v1/boards/${boardAlphaId}/columns`, false]] as const) {
+        const id = `idem_key_filter_${crypto.randomUUID()}`;
+        await saveReceipt(client, charlieUserId, 'project', projectAlphaId, id, path, {}, 200, { data: { id: 'x', key: 'WEB-1', title: 'private' } });
+        const { rows } = await client.query('SELECT response_body FROM idempotency_receipts WHERE idempotency_key = $1', [id]);
+        assert.deepEqual(rows[0].response_body, { data: kept ? { id: 'x', key: 'WEB-1' } : { id: 'x' } }, path);
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
   await t.test('CRD-11: Receipt replay rechecks current role and stores only a minimal outcome', async () => {
