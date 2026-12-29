@@ -85,6 +85,7 @@ export const ERROR_CATALOG = {
   INVALID_UPLOAD_STATE: { status: 409, hasDetails: true },
   INVALID_WORKBOOK: { status: 422, hasDetails: true },
   INVITATION_ALREADY_EXISTS: { status: 400, hasDetails: false },
+  INVITATION_BOARDS_UNAVAILABLE: { status: 409, hasDetails: false },
   INVITATION_EXPIRED: { status: 400, hasDetails: false },
   INVITATION_SUPERSEDED: { status: 400, hasDetails: false },
   MACRO_OR_EXECUTABLE_REJECTED: { status: 422, hasDetails: false },

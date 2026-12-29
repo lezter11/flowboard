@@ -34024,6 +34024,7 @@
           "INVALID_UPLOAD_STATE",
           "INVALID_WORKBOOK",
           "INVITATION_ALREADY_EXISTS",
+          "INVITATION_BOARDS_UNAVAILABLE",
           "INVITATION_EXPIRED",
           "INVITATION_SUPERSEDED",
           "MACRO_OR_EXECUTABLE_REJECTED",
@@ -35846,6 +35847,10 @@
     },
     "INVITATION_ALREADY_EXISTS": {
       "status": 400,
+      "hasDetails": false
+    },
+    "INVITATION_BOARDS_UNAVAILABLE": {
+      "status": 409,
       "hasDetails": false
     },
     "INVITATION_EXPIRED": {
