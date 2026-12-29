@@ -114,6 +114,17 @@ test('code binds PKCE and exchanges once; tokens are hashes and project grant is
   assert.equal(tokens.token_type,'Bearer');assert.equal(tokens.expires_in,900);assert.ok(tokens.refresh_token);
   const principal=await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`);assert.ok(principal);assert.equal((await pool.query('SELECT project_id FROM mcp_oauth_connection_projects WHERE connection_id=$1',[principal.connectionId])).rows[0].project_id,'oauth_proj');assert.equal(principal?.actor.id,'oauth_owner');
   assert.equal(await verifyHostedAccessToken(pool,tokens.access_token,'https://elsewhere.example/mcp'),null);
+  const lastUse=async()=>(await pool.query('SELECT last_used_at AS at FROM mcp_oauth_connections WHERE id=$1',[principal.connectionId])).rows[0].at as Date|null;
+  const clear=()=>pool.query('UPDATE mcp_oauth_connections SET last_used_at=NULL WHERE id=$1',[principal.connectionId]);
+  const first=await lastUse();assert.ok(first&&Date.now()-first.getTime()<60_000,'use is noted');
+  await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`);assert.deepEqual(await lastUse(),first,'at most one write in five minutes');
+  await clear();await verifyHostedAccessToken(pool,tokens.access_token,'https://elsewhere.example/mcp');assert.equal(await lastUse(),null,'a refused token is not a use');
+  const holder=await pool.connect();
+  try{
+    await holder.query('BEGIN');await holder.query('SELECT id FROM mcp_oauth_connections WHERE id=$1 FOR UPDATE',[principal.connectionId]);
+    assert.ok(await verifyHostedAccessToken(pool,tokens.access_token,`${origin}${root}`),'a held connection does not make the call wait');
+  }finally{await holder.query('ROLLBACK');holder.release();}
+  assert.equal(await lastUse(),null);
   const stored=await pool.query('SELECT token_hash FROM mcp_oauth_access_tokens WHERE id=$1',[principal!.accessTokenId]);assert.notEqual(stored.rows[0].token_hash,tokens.access_token);assert.match(stored.rows[0].token_hash,/^[a-f0-9]{64}$/);
   const second=await exchange(clientId,pending.code);assert.equal(second.status,400);assert.equal((await json(second)).error,'invalid_grant');
 });

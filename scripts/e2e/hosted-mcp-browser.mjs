@@ -580,7 +580,9 @@ try {
     const connectionId = (await api.pool.query('SELECT id FROM mcp_oauth_connections WHERE client_id=$1', [t.clientId])).rows[0].id;
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
     const row = t.page.locator(`[data-connection-id="${connectionId}"]`);
-    await expect(row).toContainText('Not recorded');
+    // The app has just used this connection.
+    await expect(row).toContainText('Last used');
+    await expect(row).not.toContainText('Not recorded');
     await row.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const dialog = t.page.getByRole('dialog', { name: 'Disconnect app?', exact: true });
     await expect(dialog).toContainText(fixture.project.name);
