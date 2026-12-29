@@ -436,6 +436,7 @@ try {
       const { token } = (await response.json()).data;
       assert.ok(token);
       await expect(tab.getByText(`${board.name}, ${third.name}`, { exact: true })).toBeVisible();
+      await expect(tab.getByRole('textbox', { name: 'Invitation link' })).toBeInViewport();
       await tab.screenshot({ path: path.join(output, 'invite-sent.png') });
       await signInAs('outsider');
       await tab.goto(`${base}/invitations/accept?token=${encodeURIComponent(token)}`);
