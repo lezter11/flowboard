@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
@@ -458,7 +459,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
   const tickOnly = tickPending && [...unsaved].every((field) => field === 'description');
   const structureLocked = unresolved || save.isPending || moving || duplicateLocked;
   const copyText = async (text: string, what: string) => {
-    try { await navigator.clipboard.writeText(text); toast(`${what} copied: ${text}`, { icon: 'copy' }); }
+    try { await writeClipboard(text); toast(`${what} copied: ${text}`, { icon: 'copy' }); }
     catch { toast(`Your browser blocked copying. ${what}: ${text}`, { icon: 'alert' }); }
   };
   const cardKey = card.key;
@@ -720,7 +721,7 @@ function CardActivity({ cardId, people }: { cardId: string; people: Map<string, 
       {groups.map((group, index) => {
         const first = group[0]!;
         const person = first.actor ?? people.get(first.actorId);
-        const name = activityActor(first.action, formatPersonName(person, 'Former member'));
+        const name = activityActor(first, formatPersonName(person, 'Former member'));
         const date = new Date(first.createdAt);
         const day = date.toDateString();
         const previous = groups[index - 1]?.[0];
@@ -730,7 +731,7 @@ function CardActivity({ cardId, people }: { cardId: string; people: Map<string, 
           {(!previous || day !== new Date(previous.createdAt).toDateString()) && <h3>{heading}</h3>}
           <article className="activity-item">
             <span className="history-actor">
-              <Avatar id={first.actorId} name={name} avatarUrl={name === 'GitHub' ? null : person?.avatarUrl} />
+              <Avatar id={name === 'GitHub' ? 'github' : first.actorId} name={name} avatarUrl={name === 'GitHub' ? null : person?.avatarUrl} />
               <span className="activity-icon"><Icon name={describeCardActivity(first).icon} /></span>
             </span>
             <div className="activity-main">

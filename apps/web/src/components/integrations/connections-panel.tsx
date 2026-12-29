@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import { createPortal } from 'react-dom';
 import {
   SettingsGroup,
@@ -97,7 +98,7 @@ export function ConnectionsPanel({
   const copyUrl = async () => {
     if (!connector.data || connector.isError) return;
     try {
-      await navigator.clipboard.writeText(connector.data);
+      await writeClipboard(connector.data);
       practiceAction({ type: 'connections' });
       setCopied(true);
       setCopyFailed(false);

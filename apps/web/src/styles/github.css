@@ -30,3 +30,5 @@
 .card-pull-chip { display: inline-flex; align-items: center; gap: 4px; grid-column: 1; margin: 3px 0; justify-self: start; vertical-align: middle; }
 .card-pull-chip .icon { width: 13px; height: 13px; }
 .card-pull-error .btn { min-height: 44px; }
+.card-pull-moved { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--ink-soft); }
+@media (pointer: coarse) { .card-pull-moved .btn { min-height: 44px; } }

@@ -49,9 +49,9 @@ function ActivityScreen(){
   const feed=useCursorFeed<ActivityItem>(key,(cursor,signal)=>{if(mode==='workspace')return api.listWorkspaceActivity(workspace!.id,{...filters,cursor,signal});const {projectId:_scope,...scoped}=filters;return api.listProjectActivity(project!.id,50,cursor,signal,scoped);},enabled);
   usePollKeys([key],enabled);
   const items=feed.items.map((item)=>({item,view:describeActivity(item,'a card')}));
-  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item.action,formatPersonName(item.actor))} ${view.text} ${view.category}`.toLowerCase().includes(needle));
+  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item,formatPersonName(item.actor))} ${view.text} ${view.category}`.toLowerCase().includes(needle));
   const narrowed=!!needle||Object.values(applied).some(Boolean);
-  const actors=[...new Map(items.filter(({item})=>!isGithubEvent(item.action)).map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
+  const actors=[...new Map(items.filter(({item})=>!isGithubEvent(item)).map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
   const actions=[...new Set(items.map(({item})=>item.action))];
   const reset=()=>{setDraft(EMPTY_AUDIT_FILTERS);setApplied(EMPTY_AUDIT_FILTERS);setQ('');setFilterError('');};
   const update=(key:keyof AuditFilters,value:string)=>setDraft((old)=>({...old,[key]:value}));
@@ -81,7 +81,7 @@ function ActivityScreen(){
         <div className="activity-results"><span>{feed.isPending?'—':visible.length} {visible.length===1?'change':'changes'} shown{feed.hasNextPage?' · more below':''}</span><span>Newest first</span></div>
         {feed.isPending&&<LoadingRows label="Loading activity…" />}{feed.isSuccess&&!visible.length&&<div className="activity-empty"><strong>{narrowed?'No matching activity':'No activity yet'}</strong><span>{feed.hasNextPage?'Load more to look further back.':narrowed?'Try other filters or another search.':'When people add, move or change cards, it shows here.'}</span></div>}
         {visible.map(({item,view}, index)=>{
-          const actor = activityActor(item.action, formatPersonName(item.actor, 'Former member'));
+          const actor = activityActor(item, formatPersonName(item.actor, 'Former member'));
           const previous = visible[index - 1]?.item;
           const day = new Date(item.createdAt).toDateString();
           const card = item.boardId && item.cardId && (
@@ -93,7 +93,7 @@ function ActivityScreen(){
           return <div key={item.id} className="activity-day">
             {(!previous || new Date(previous.createdAt).toDateString() !== day) && <h3>{dayName(item.createdAt)}</h3>}
             <article className="activity-event">
-              <Avatar id={isGithubEvent(item.action) ? 'github' : item.actorId} name={actor} avatarUrl={isGithubEvent(item.action) ? null : item.actor?.avatarUrl} />
+              <Avatar id={isGithubEvent(item) ? 'github' : item.actorId} name={actor} avatarUrl={isGithubEvent(item) ? null : item.actor?.avatarUrl} />
               <div className="event-body">
                 <p className="event-title"><strong>{actor}</strong> {card && end !== undefined ? <>{start}{card}{end}</> : <>{view.text} {card}</>}</p>
                 <ActivityDetails item={item} />

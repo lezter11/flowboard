@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import { createPortal } from 'react-dom';
 import {
   SettingsGroup,
@@ -29,7 +30,7 @@ function CopyField({ label, value, help }: { label: string; value: string; help?
   useEffect(() => setState('idle'), [value]);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await writeClipboard(value);
       setState('copied');
     } catch {
       setState('blocked');
@@ -177,7 +178,7 @@ export function GithubPanel({
       : query.isError || connection?.needsNewSecret
         ? 'Needs attention'
         : connection
-          ? 'Connected'
+          ? connection.lastDelivery ? 'Connected' : 'Waiting for GitHub'
           : 'Not connected';
 
   return (
@@ -393,7 +394,7 @@ export function GithubPanel({
                         <>
                           Nothing yet
                           <br />
-                          <small>If GitHub shows 401 next to a delivery, the secret does not match.</small>
+                          <small>If GitHub shows 401 next to a delivery, the secret does not match. Copy it again.</small>
                         </>
                       )}
                     </dd>

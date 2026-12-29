@@ -39,7 +39,7 @@ export function CardPullRequests({ cardId, actorId, cardKey, undo }: { undo?: ((
   return (
     <section className="detail-section card-pulls" aria-labelledby={`${id}-heading`}>
       <div className="section-head"><h2 id={`${id}-heading`}>Pull requests</h2></div>
-      {move && <div role="status">Moved by pull request #{move.number} {undo && <button type="button" className="btn" style={{minHeight:44}} disabled={busy} onClick={async () => {
+      {move && <div className="card-pull-moved" role="status"><span>Moved by pull request #{move.number}</span>{undo && <button type="button" className="btn sm" disabled={busy} onClick={async () => {
         setBusy(true);
         setFailed(false);
         try { await undo(move); } catch { setFailed(true); }

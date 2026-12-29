@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { integrationPrompt } from '@/lib/integration-prompt';
@@ -42,7 +43,7 @@ export function McpPromptHelp(destination: Parameters<typeof integrationPrompt>[
 
   const copyPrompt = async (id: PromptId, value: string) => {
     try {
-      await navigator.clipboard.writeText(value);
+      await writeClipboard(value);
       setBlockedId(null);
       setCopiedId(id);
       setNotice('Prompt copied. Replace the bracketed details before sending it to your AI app.');

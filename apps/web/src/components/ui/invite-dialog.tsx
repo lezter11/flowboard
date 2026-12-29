@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import './invite-layout.css';
 import { LoadingRows } from '@/components/ui/loading-rows';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -100,7 +101,7 @@ export function InviteDialog({ projectId, projectName, actorRole, open, onClose,
     if (!email.ok) {setEmailError(email.message);document.getElementById('inviteEmail')?.focus();return;}
     setEmailError(''); operation.mutate({action:'create',input:{email:email.value,role:draft.role}});
   };
-  const copy = async (token:string) => {try {await navigator.clipboard.writeText(linkFor(token));setCopied(true);} catch {setCopyError('Could not copy. Select the link and copy it yourself.');}};
+  const copy = async (token:string) => {try {await writeClipboard(linkFor(token));setCopied(true);} catch {setCopyError('Could not copy. Select the link and copy it yourself.');}};
   return <DialogLayer open={open} onClose={onClose} labelledBy="inviteTitle" className="wide invite-dialog">
     <div className="dialog-head"><div className="dialog-head-copy"><h2 id="inviteTitle">Invite people</h2><p>to {projectName}</p></div><button className="dialog-close" type="button" onClick={onClose} aria-label="Close invite dialog"><Icon name="x" /></button></div>
     <div className="dialog-body invite-dialog-body">

@@ -17,9 +17,11 @@ const asRole = (v: unknown): string => { const r = roleLabel(v); return r ? ` as
 
 const pullRequest = (v: unknown): string => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? `pull request #${v}` : 'a pull request');
 
-/** Pull request events come from GitHub. The stored person only connected the project, so naming them would be wrong. */
-export const isGithubEvent = (action: string): boolean => action.startsWith('pull_request_');
-export const activityActor = (action: string, name: string): string => (isGithubEvent(action) ? 'GitHub' : name);
+type Attributed = { action: string; safeChanges?: unknown };
+/** Pull request events and the moves they cause come from GitHub. The stored person only set it up, so naming them would be wrong. */
+export const isGithubEvent = ({ action, safeChanges }: Attributed): boolean => action.startsWith('pull_request_')
+  || (safeChanges as { source?: { type?: unknown } } | null | undefined)?.source?.type === 'github';
+export const activityActor = (item: Attributed, name: string): string => (isGithubEvent(item) ? 'GitHub' : name);
 
 /** Turns an activity record (action code + safe changes) into a sentence in the prototype's wording. */
 export function describeActivity(item: Pick<ActivityItem, 'action' | 'safeChanges'>, subject: 'this card' | 'a card' = 'this card'): ActivityView {
@@ -62,7 +64,7 @@ function describeAction(action: ActivityItem['action'], c: Record<string, unknow
   switch (action) {
     case 'card_created': return { icon: 'plus', category: 'Cards', text: `created ${subject}` };
     case 'card_moved': {
-      if (typeof c.pullRequestNumber === 'number') return { icon: 'move', category: 'Moves', text: `Moved by pull request #${c.pullRequestNumber}` };
+      if (typeof c.pullRequestNumber === 'number') return { icon: 'move', category: 'Moves', text: `moved ${subject} for pull request #${c.pullRequestNumber}` };
       const from = typeof c.fromColumnTitle === 'string' ? c.fromColumnTitle : null;
       const to = typeof c.toColumnTitle === 'string' ? c.toColumnTitle : null;
       return { icon: 'move', category: 'Moves', text: !timeline && from && to ? `moved ${subject} from ${from} to ${to}` : `moved ${subject}` };

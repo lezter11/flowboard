@@ -119,7 +119,7 @@ export function ProjectOverviewSection({ projectId, canManage, isMember, boardsE
                     return (
                       <m.li key={row.id} {...item(index)}>
                         <span className="ov-act-icon" aria-hidden="true"><Icon name={view.icon} /></span>
-                        <span><strong>{activityActor(row.action, row.actor.displayName)}</strong> {view.text}</span>
+                        <span><strong>{activityActor(row, row.actor.displayName)}</strong> {view.text}</span>
                         <time dateTime={row.createdAt}>{relativeTime(row.createdAt)}</time>
                       </m.li>
                     );

@@ -1,6 +1,6 @@
 # GitHub pull requests on cards (GIT-01)
 
-Status, 26 December 2026: built and tested locally. No real GitHub webhook has been created, and the independent review required by [BACKEND_REVIEW_GATE.md](../BACKEND_REVIEW_GATE.md) has not been done.
+Status, 29 December 2026: works with a real repository on UAT. One pull request was opened, closed, reopened and merged; the card linked, moved to In review and then Done, and Undo moved it back. A message without the right secret was refused. Not on production.
 
 ## What it does
 

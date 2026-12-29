@@ -8,7 +8,7 @@ import { DELIVERY_TEXT, PULL_REQUEST_LABEL, readRepositories, secretReplaced, wi
 import { proxyApiRequest } from '../src/lib/pages-api-proxy.ts';
 
 test('GitHub history names GitHub, not the person who connected the project', () => {
-  const line = (action: string, safeChanges: object, subject?: 'a card') => `${activityActor(action, 'Priya')} ${describeActivity({ action, safeChanges } as never, subject).text}`;
+  const line = (action: string, safeChanges: object, subject?: 'a card') => `${activityActor({ action, safeChanges }, 'Priya')} ${describeActivity({ action, safeChanges } as never, subject).text}`;
   assert.equal(line('pull_request_opened', { number: 12, repository: 'acme/website' }), 'GitHub opened pull request #12 for this card');
   assert.equal(line('pull_request_linked', { number: 12 }), 'GitHub linked pull request #12 to this card');
   assert.equal(line('pull_request_merged', {}, 'a card'), 'GitHub merged a pull request for a card');
@@ -76,5 +76,7 @@ test('a secret on screen counts as replaced only by something newer', () => {
 
 test('automatic moves name the pull request in activity', () => {
   const item = { action:'card_moved', safeChanges:{ pullRequestNumber:42, source:{ type:'github' } } } as const;
-  assert.equal(describeActivity(item).text,'Moved by pull request #42');
+  assert.equal(describeActivity(item).text,'moved this card for pull request #42');
+  assert.equal(activityActor(item,'Priya'),'GitHub');
+  assert.equal(activityActor({ action:'card_moved', safeChanges:{} },'Priya'),'Priya');
 });

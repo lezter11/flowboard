@@ -1,5 +1,6 @@
 'use client';
 
+import { writeClipboard } from '@/lib/write-clipboard';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { describeFailure } from '@/lib/errors';
@@ -29,7 +30,7 @@ export interface ErrorNoteProps {
 
 /** Copy the reference without ever throwing (clipboard can be blocked). */
 async function copy(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+  try { await writeClipboard(text); return true; } catch { return false; }
 }
 
 /**
