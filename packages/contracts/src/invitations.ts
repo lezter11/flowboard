@@ -80,7 +80,6 @@ export const invitationSchema = z.object({
   updatedAt: utcIsoTimestampSchema,
   token: z.string().optional(),
   boards: z.array(z.object({ id: z.string().min(1), name: z.string() })).optional(),
-  otherBoards: z.number().int().nonnegative().optional(),
   // List-only safe delivery summary; create/resend payloads remain compatible.
   delivery: invitationDeliverySchema.optional(),
 });

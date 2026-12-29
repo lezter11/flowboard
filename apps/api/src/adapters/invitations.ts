@@ -1,4 +1,4 @@
-import { eligibleBoards, grantInvitationBoards, invitationBoards, invitationBoardsReady, lockInvitationSource, lockInviterRole, singleSelection } from './invitation-boards.ts';
+import { eligibleBoards, grantInvitationBoards, invitationBoards, invitationBoardsReady, lockInvitationAccounts, lockInviterRole, singleSelection } from './invitation-boards.ts';
 import { lockProjectQuota, countActiveMembers, countPendingInvitations, quotaExceeded } from './quotas.ts';
 import { DEFAULT_LIMITS, type Limits } from '../services/limits.ts';
 import crypto from 'node:crypto';
@@ -311,8 +311,8 @@ export async function lockActiveInvitationActor(client: pg.ClientBase, userId: s
 /**
  * Accepts a matching project invitation using a raw single-use token.
  */
-export async function prepareAcceptance(client: pg.ClientBase, hash: string) {
-  const source = await lockInvitationSource(client, hash);
+export async function prepareAcceptance(client: pg.ClientBase, recipientId: string, hash: string) {
+  const source = await lockInvitationAccounts(client, recipientId, hash);
   await lockProjectQuota(client, source.project_id);
   const role = source.active ? await lockInviterRole(client, source.project_id, source.invited_by) : null;
   await acquireWritableProjectContextLock(client, source.project_id);
@@ -326,11 +326,11 @@ export async function acceptInvitation(
   limits: Limits = { ...DEFAULT_LIMITS },
   lockedSource?: Awaited<ReturnType<typeof prepareAcceptance>>,
 ): Promise<AcceptInvitationResult> {
-  const recipient = await lockActiveInvitationActor(client, actor.id);
   // 1. Compute SHA-256 of rawToken
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-  const source = lockedSource ?? await prepareAcceptance(client, tokenHash);
+  const source = lockedSource ?? await prepareAcceptance(client, actor.id, tokenHash);
+  const { recipient } = source;
   const ready = await invitationBoardsReady(client);
 
   // 2. Query project_invitations locking the row for update
@@ -393,6 +393,11 @@ export async function acceptInvitation(
       'User is already an active member of this project.',
       'ALREADY_MEMBER',
     );
+  }
+
+  // The inviter's membership is already locked for reading. Stop here rather than ask for more on the same row.
+  if (source.role && source.invited_by === actor.id) {
+    throw HttpError.badRequest('User is already an active member of this project.', 'ALREADY_MEMBER');
   }
 
   // 4c. Verify existing project membership status and revocation timestamp fence
@@ -963,7 +968,7 @@ export async function listInvitations(
     let deliveryStatus: InvitationDelivery['status'] = 'unknown';
     if (row.delivery_status === 'delivered' || row.delivery_status === 'failed') deliveryStatus = row.delivery_status;
     else if (row.delivery_status === 'pending' || row.delivery_status === 'processing') deliveryStatus = (row.delivery_retries ?? 0) > 0 ? 'retrying' : 'pending';
-    return { ...(selections.get(row.id) ?? { boards: [], otherBoards: 0 }),
+    return { ...(selections.get(row.id) ?? { boards: [] }),
       id: row.id, projectId: row.project_id, email: row.email, role: row.role, status: row.status,
       invitedBy: row.invited_by, expiresAt: new Date(row.expires_at).toISOString(),
       createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),

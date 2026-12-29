@@ -122,11 +122,11 @@ function AcceptScreen() {
     try {
       const res = await api.acceptInvitation(token, key.current);
       tokenRef.current = null;
-      await queryClient.invalidateQueries({ queryKey: ['session'] });
       if (res.data.boardId) {
         window.location.replace(`/board?id=${encodeURIComponent(res.data.boardId)}`);
         return;
       }
+      await queryClient.invalidateQueries({ queryKey: ['session'] });
       setOutcome({ kind: 'accepted', projectId: res.data.projectId, role: res.data.role });
     } catch (error) {
       // No name saved yet: send the person to the name step, keep the link in memory and accept again once it is saved.

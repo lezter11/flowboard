@@ -134,7 +134,7 @@ export const ROLE_ABILITIES: Record<string, [string, string, string]> = {
 
 /** One line under the card title, by role. */
 export const ROLE_DESCRIPTION: Record<string, string> = {
-  member: 'Join as a Member. Boards appear once an Owner shares them with you.',
+  member: 'Join as a Member. You see the boards you are given access to.',
   manager: 'Join as a Manager. You can manage boards and people.',
   viewer: 'Join as a Viewer. You can view the boards an Owner shares with you.',
 };

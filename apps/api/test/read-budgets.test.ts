@@ -125,3 +125,22 @@ test('a missing pinned_boards table invalidates a warm Worker answer until resto
   }
   await check(true);
 });
+
+test('a warm Worker recovers by itself when the invitation boards column goes away and comes back', async t => {
+  const f = await lifecycleFixture(t);
+  const env = { ...bindings(f.schema), CURSOR_SECRET: 'synthetic-worker-cursor-secret-20261229' } as WorkerBindings;
+  const list = () => read(env, f.actors.owner!.session.id, 'projects/prj/invitations');
+  await f.pool.query(`INSERT INTO project_invitations(id,project_id,workspace_id,email,role,token_hash,invited_by,status,expires_at,created_at,updated_at,board_ids)
+    SELECT 'inv','prj',workspace_id,'new@example.invalid','member',repeat('a',64),$1,'pending',now()+interval '1 day',now(),now(),ARRAY['brd'] FROM projects WHERE id='prj'`, [f.actors.owner!.user.id]);
+  const boards = async () => {
+    const response = await list();
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).data[0].boards.map((board: { id: string }) => board.id);
+  };
+  assert.deepEqual(await boards(), ['brd']);
+  await f.pool.query('ALTER TABLE project_invitations RENAME COLUMN board_ids TO hidden_ids');
+  assert.equal((await list()).status, 500);
+  assert.deepEqual(await boards(), []);
+  await f.pool.query('ALTER TABLE project_invitations RENAME COLUMN hidden_ids TO board_ids');
+  assert.deepEqual(await boards(), ['brd']);
+});

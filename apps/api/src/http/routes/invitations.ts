@@ -102,7 +102,7 @@ invitationsRoutes.post('/projects/:projectId/invitations', authMiddleware, async
     await consumeInvitationScopeLimits(client, actor.id, projectId);
     await assertInvitationSeats(client, projectId, limitsOf(c));
 
-    const { invitation, rawToken, outboxId } = await createInvitation(
+    const { invitation, outboxId } = await createInvitation(
       client,
       actor,
       projectId,
@@ -115,8 +115,7 @@ invitationsRoutes.post('/projects/:projectId/invitations', authMiddleware, async
     await client.query('COMMIT');
     sendInvitationEmailSoon(c, outboxId);
 
-    const responseData = invitation;
-    invitationSchema.parse(responseData);
+    const responseData = invitationSchema.parse(invitation);
 
     return c.json(
       {
@@ -161,8 +160,7 @@ invitationsRoutes.post('/invitations/accept', authMiddleware, async (c) => {
 
   try {
     await client.query('BEGIN');
-    await lockActiveInvitationActor(client, actor.id);
-    const source = await prepareAcceptance(client, crypto.createHash('sha256').update(body.token).digest('hex'));
+    const source = await prepareAcceptance(client, actor.id, crypto.createHash('sha256').update(body.token).digest('hex'));
 
     const methodPath = '/api/v1/invitations/accept';
     const replay = await checkOrReplayReceipt(
@@ -356,7 +354,7 @@ invitationsRoutes.post(
       await consumeInvitationScopeLimits(client, actor.id, projectId);
       await assertInvitationSeats(client, projectId, limitsOf(c));
 
-      const { invitation, rawToken, outboxId } = await resendInvitation(
+      const { invitation, outboxId } = await resendInvitation(
         client,
         actor,
         projectId,
@@ -367,8 +365,7 @@ invitationsRoutes.post(
       await client.query('COMMIT');
       sendInvitationEmailSoon(c, outboxId);
 
-      const responseData = invitation;
-      invitationSchema.parse(responseData);
+      const responseData = invitationSchema.parse(invitation);
 
       return c.json(
         {

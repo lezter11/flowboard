@@ -6,59 +6,63 @@ import { writeLockedGrant } from './board-grants-foundation.ts';
 export function invitationBoardsReady(client: pg.ClientBase | pg.Pool) {
   return schemaReady('invitation-boards', async () => {
     const result = await client.query(`SELECT EXISTS (
-      SELECT FROM pg_attribute WHERE attrelid='project_invitations'::regclass
+      SELECT FROM pg_attribute WHERE attrelid=to_regclass('project_invitations')
       AND attname='board_ids' AND NOT attisdropped) AS ready`);
     return result.rows[0]?.ready === true;
   });
 }
 
 type Board = { id: string; name: string };
-type Selection = { boards: Board[]; otherBoards: number };
+type Selection = { boards: Board[] };
 
 // Read a whole page in one statement. A receipt never supplies board names or authority.
 export async function invitationBoards(client: pg.ClientBase | pg.Pool, projectId: string, actorId: string, ids: string[]) {
   const selections = new Map<string, Selection>();
   if (!ids.length || !await invitationBoardsReady(client)) return selections;
-  const result = await client.query<{ invitation_id: string; id: string; name: string | null }>(
-    `SELECT i.id AS invitation_id, b.id,
-       CASE WHEN w.owner_id=$2 OR g.user_id IS NOT NULL THEN b.name END AS name
+  // Boards this person cannot open are left out, not counted: hidden boards stay unknown (PRD, 27 October).
+  const result = await client.query<{ invitation_id: string; id: string; name: string }>(
+    `SELECT i.id AS invitation_id, b.id, b.name
      FROM project_invitations i
      JOIN projects p ON p.id=i.project_id AND p.workspace_id=i.workspace_id
      JOIN workspaces w ON w.id=p.workspace_id
      JOIN boards b ON b.project_id=p.id AND b.workspace_id=p.workspace_id AND b.id=ANY(i.board_ids)
      LEFT JOIN board_grants g ON g.board_id=b.id AND g.project_id=p.id AND g.user_id=$2
      WHERE i.project_id=$1 AND i.id=ANY($3::text[]) AND NOT b.archived
+       AND (w.owner_id=$2 OR g.user_id IS NOT NULL)
      ORDER BY b.created_at,b.id`, [projectId, actorId, ids]);
   for (const row of result.rows) {
-    const entry = selections.get(row.invitation_id) ?? { boards: [], otherBoards: 0 };
-    if (row.name === null) entry.otherBoards++;
-    else entry.boards.push({ id: row.id, name: row.name });
+    const entry = selections.get(row.invitation_id) ?? { boards: [] };
+    entry.boards.push({ id: row.id, name: row.name });
     selections.set(row.invitation_id, entry);
   }
   return selections;
 }
 
 export async function singleSelection(client: pg.ClientBase, projectId: string, actorId: string, id: string) {
-  return (await invitationBoards(client, projectId, actorId, [id])).get(id) ?? { boards: [], otherBoards: 0 };
+  return (await invitationBoards(client, projectId, actorId, [id])).get(id) ?? { boards: [] };
 }
 
-// Lock both users before project quota (leave/suspension take user first). Shared user locks
-// are compatible across accepts. Quota serializes accepts/create/resend/leave per project.
-// Then workspace, inviter membership, project lifecycle, invitation, recipient membership.
-// Like direct grant writes and removal, lock grants before boards in ascending board ID,
-// never picker order. No board holder must wait for an inviter membership or user lock.
-export async function lockInvitationSource(client: pg.ClientBase, hash: string) {
-  const result = await client.query<{ project_id: string; invited_by: string }>(
+// Lock order for an accept. Both accounts first, in ID order: account removal takes the leaver and the new owner
+// the same way, and leave also starts with the account. A member change takes quota first, but then only shares the
+// account, and shared locks never wait for each other. Then project quota, which
+// lets one accept, create, resend or leave run per project, then workspace, inviter membership, project,
+// invitation, recipient membership, the inviter's grants, and boards. Grants and boards go in board ID order, never
+// the order they were ticked. Direct grant changes and member removal also take membership, grants, then boards.
+export async function lockInvitationAccounts(client: pg.ClientBase, recipientId: string, hash: string) {
+  const found = await client.query<{ project_id: string; invited_by: string }>(
     'SELECT project_id, invited_by FROM project_invitations WHERE token_hash = $1', [hash]);
-  const source = result.rows[0];
+  const source = found.rows[0];
+  const users = await client.query<{ id: string; email: string; google_email_conflict: boolean }>(
+    `SELECT id, email, google_email_conflict FROM users
+     WHERE id=ANY($1::text[]) AND (to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid'
+     ORDER BY id FOR SHARE`, [[recipientId, source?.invited_by]]);
+  const recipient = users.rows.find(user => user.id === recipientId);
+  if (!recipient) throw HttpError.unauthorized('Account unavailable.');
   if (!source) throw HttpError.badRequest('Invitation not found or no longer pending.', 'INVALID_INVITATION');
-  const user = await client.query(
-    "SELECT id FROM users WHERE id=$1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid' FOR SHARE",
-    [source.invited_by]);
-  return { ...source, active: !!user.rowCount };
+  return { ...source, recipient, active: users.rows.some(user => user.id === source.invited_by) };
 }
 
-export async function lockInviterRole(client: pg.ClientBase, projectId: string, userId: string): Promise<"owner" | "manager" | null> {
+export async function lockInviterRole(client: pg.ClientBase, projectId: string, userId: string): Promise<'owner' | 'manager' | null> {
   const project = await client.query<{ owner_id: string }>(
     `SELECT w.owner_id FROM projects p JOIN workspaces w ON w.id=p.workspace_id
      WHERE p.id=$1 FOR SHARE OF w`, [projectId]);

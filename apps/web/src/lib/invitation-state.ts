@@ -19,20 +19,33 @@ export function invitationSelection(available: { id: string }[], chosen?: string
   return available.length === 1 ? [available[0]!.id] : [];
 }
 
-/** "Test board, Design +2 more". Boards this person cannot open are only counted. */
-export function invitedBoards({ boards = [], otherBoards = 0 }: Pick<Invitation, 'boards' | 'otherBoards'>) {
-  const more = Math.max(0, boards.length - 2) + otherBoards;
-  const named = boards.slice(0, 2).map(board => board.name).join(', ');
-  if (!named) return more ? `${more} ${more === 1 ? 'board' : 'boards'} you can’t open` : 'No boards';
-  return more ? `${named} +${more} more` : named;
+type Target = { id: string; name: string; role: Role; isArchived?: boolean | undefined };
+
+/**
+ * The project the invitation is for. It stays the chosen one even if that project is archived or taken away
+ * meanwhile: going back to the first project could send an invitation to the wrong place.
+ */
+export function invitationTarget(accessible: Target[], selected: string, origin: Target) {
+  const projectId = selected || origin.id;
+  const project = accessible.find(item => item.id === projectId) ??
+    (projectId === origin.id ? origin : { name: 'this project', role: 'viewer' as const, isArchived: false });
+  return { projectId, projectName: project.name, actorRole: project.role,
+    archived: !!project.isArchived || (projectId === origin.id && !!origin.isArchived) };
 }
 
-export function switchInvitationProject(draft: Pick<CreateInvitationInput, 'email' | 'role'>, actorRole: Role) {
-  return {
-    email: draft.email,
-    role: draft.role === 'manager' && actorRole !== 'owner' ? 'member' as const : draft.role,
-    boardIds: undefined,
-  };
+/** "Test board, Design +2 more". The server leaves out boards this person cannot open. */
+export function invitedBoards({ boards = [] }: Pick<Invitation, 'boards'>, role: Role) {
+  if (!boards.length) return role === 'owner' ? 'No boards' : 'No boards you can open';
+  const named = boards.slice(0, 2).map(board => board.name).join(', ');
+  return boards.length > 2 ? `${named} +${boards.length - 2} more` : named;
+}
+
+type Draft = { boardIds?: string[] | undefined; email: string; role: CreateInvitationInput['role']; operation: InvitationOperation | null; batch?: unknown };
+
+/** Moves typed addresses to another project. Anything already started there keeps its own role and boards. */
+export function moveInvitationDraft(from: Draft, to: Draft, nextRole: Role): Pick<Draft, 'email' | 'role' | 'boardIds'> | null {
+  if (!from.email || to.email || to.operation || to.batch) return null;
+  return { email: from.email, role: from.role === 'manager' && nextRole !== 'owner' ? 'member' : from.role, boardIds: undefined };
 }
 
 /** Drafts and unresolved operation identity live only in this tab, scoped to its original actor and project. Tokens are excluded. */

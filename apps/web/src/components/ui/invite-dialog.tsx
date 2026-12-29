@@ -18,7 +18,7 @@ import { QuotaPanel } from '@/components/ui/quota-panel';
 import { quotaAdvice } from '@/lib/quota-messages';
 import { invitationRows, inviteRows } from '@/lib/group-actions';
 import { checkInvitationEmail, emailFieldAria } from '@/lib/invite-email';
-import { invitationActions, invitationDeliveryText, invitationSessions, invitationSelection, invitedBoards, switchInvitationProject, type InvitationOperation } from '@/lib/invitation-state';
+import { invitationActions, invitationDeliveryText, invitationSessions, invitationSelection, invitationTarget, invitedBoards, moveInvitationDraft, type InvitationOperation } from '@/lib/invitation-state';
 import type { Role } from '@/lib/roles';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { Icon } from '@/components/ui/icon';
@@ -36,17 +36,14 @@ const expiresIn = (iso: string) => { const hours = Math.ceil((new Date(iso).getT
 export function InviteDialog({ projectId: origin, projectName: originName, actorRole: originRole, boardId, open, onClose, archived: originArchived = false }: { boardId?: string; projectId: string; projectName: string; actorRole: Role; open: boolean; onClose: () => void; archived?: boolean }) {
   const { state } = useSession();
   const actorId = state.status === 'ready' ? state.session.actor.id : '';
-  const projects = open && state.status === 'ready' ? state.session.accessibleProjects.filter(p =>
-    !p.isArchived && (p.role === 'owner' || p.role === 'manager')) : [];
+  const accessible = open && state.status === 'ready' ? state.session.accessibleProjects : [];
+  const projects = accessible.filter(p => !p.isArchived && (p.role === 'owner' || p.role === 'manager'));
   const [selected, setSelected] = useState('');
-  const project = projects.find(p => p.id === (selected || origin));
-  const projectId = project?.id ?? origin;
-  const projectName = project?.name ?? originName;
-  const actorRole = project?.role ?? originRole;
-  const archived = projectId === origin && originArchived;
+  const { projectId, projectName, actorRole, archived } = invitationTarget(accessible, selected,
+    { id: origin, name: originName, role: originRole, isArchived: originArchived });
   const [search, setSearch] = useState('');
   useEffect(() => { setSelected(''); setSearch(''); }, [actorId, origin, open]);
-  const authorized = !!actorId && (originRole === 'owner' || originRole === 'manager') && (actorRole === 'owner' || actorRole === 'manager');
+  const authorized = !!actorId && (actorRole === 'owner' || actorRole === 'manager');
   const session = useMemo(() => invitationSessions.forProject(actorId, projectId), [actorId, projectId]);
   const draft = useSyncExternalStore(session.subscribe, session.get, session.get);
   const queryClient = useQueryClient(); const toast = useToast();
@@ -93,9 +90,9 @@ export function InviteDialog({ projectId: origin, projectName: originName, actor
     const next = projects.find(p => p.id === id);
     if (!next || id === projectId || locked) return;
     const target = invitationSessions.forProject(actorId, id);
-    // Keep unknown outcomes bound to the original project and request.
-    if (!target.get().batch && !target.get().operation) {
-      target.update(switchInvitationProject({...draft, email: draft.email || target.get().email}, next.role));
+    const moved = moveInvitationDraft(draft, target.get(), next.role);
+    if (moved) {
+      target.update(moved);
       session.update({email: '', boardIds: undefined});
     }
     setSelected(id);
@@ -165,7 +162,7 @@ export function InviteDialog({ projectId: origin, projectName: originName, actor
                     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
                     onChange={e => setSearch(e.target.value)} /></label>}
                 <div className="project-picker-list">
-                  {available.length > 1 && available.length <= 100 && <label className="project-picker-row">
+                  {available.length > 1 && available.length <= 100 && !search.trim() && <label className="project-picker-row">
                     <input type="checkbox" checked={boardIds.length === available.length}
                       onChange={e => session.update({boardIds: e.target.checked ? available.map(b => b.id) : []})} />
                     Select all</label>}
@@ -196,7 +193,7 @@ export function InviteDialog({ projectId: origin, projectName: originName, actor
             <button className="btn" type="button" onClick={() => session.update({batch:null})}>Clear results</button>
           </>}
         </section>}
-        {draft.operation && <p className="hint" role="status">{operation.isPending ? 'Creating the invitation…' : 'This may already be done. Try again before you start another.'} {!operation.isPending && <button className="btn sm" type="button" disabled={!authorized || archived} onClick={()=>operation.mutate(draft.operation!)}>Try again</button>}</p>}
+        {draft.operation && <p className="hint" role="status">{operation.isPending ? 'Creating the invitation…' : 'This may already be done. Try again before you start another.'} {!operation.isPending && <button className="btn sm" type="button" disabled={!writable} onClick={()=>operation.mutate(draft.operation!)}>Try again</button>}</p>}
         {advice ? <QuotaPanel advice={advice} role="alert" onNavigate={onClose} /> : operation.error && <ErrorNote error={operation.error} ctx={{...context,doing:'changing invitations'}} />}
         {copyError && <ErrorNote text={copyError} />}
         {!unavailable && fresh?.token && <div className="invite-fresh" role="status" key={fresh.token} ref={showLink}><p><strong>Invitation link created for {fresh.email}</strong> as {ROLE_LABEL[fresh.role as InviteRole]}. Email delivery is tracked below. {expiresIn(fresh.expiresAt)}.</p><div className="invite-link-row"><input className="control" readOnly aria-label="Invitation link" value={linkFor(fresh.token)} onFocus={(e)=>e.currentTarget.select()} /><button className="btn" type="button" onClick={()=>void copy(fresh.token!)}><Icon name="copy" />{copied?'Copied':'Copy link'}</button></div><small>Single use, works only for {fresh.email}. Shown until you close this dialog. Replacing the link invalidates the earlier link.</small></div>}
@@ -208,7 +205,7 @@ export function InviteDialog({ projectId: origin, projectName: originName, actor
           {stale && <p className="hint">The invitation list changed. What you typed is kept. <button className="btn sm" type="button" onClick={()=>void queryClient.resetQueries({queryKey,exact:true})}>Reload invitations</button></p>}
           {list.isSuccess && !invitations.length && <EmptyState>No invitations with this status.</EmptyState>}
           <ul className="invite-list">{invitations.map((inv)=>{const actions=invitationActions(actorRole,inv,archived); return <li key={inv.id} className="invite-row"><span className="invite-row-main"><strong>{inv.email}</strong><small>{ROLE_LABEL[inv.role as InviteRole]??inv.role} · {inv.status} · {expiresIn(inv.expiresAt)}</small><small>{invitationDeliveryText(inv.delivery)}</small>
-            <small>{invitedBoards(inv)}</small></span>
+            <small>{invitedBoards(inv, actorRole)}</small></span>
             {actions.resend && <button className="btn sm" type="button" disabled={locked||!writable} onClick={()=>operation.mutate({action:'resend',id:inv.id,email:inv.email})} aria-label={`${actions.retryDelivery?'Retry delivery to':'Replace invitation link for'} ${inv.email}`}>{actions.retryDelivery?'Retry delivery':'Replace link'}</button>}
             {actions.revoke && <button className="btn sm" type="button" disabled={locked||!writable} onClick={()=>setConfirmRevoke(inv)} aria-label={`Revoke invitation to ${inv.email}`}>Revoke</button>}
             {actions.createNew && <button className="btn sm" type="button" disabled={locked||!writable} onClick={()=>{session.update({email:inv.email,role:inv.role as InviteRole,boardIds:(inv.boards ?? []).map(b => b.id)});setSearch('');setEmailError('');document.getElementById('inviteEmail')?.focus();}}>Prepare new invitation</button>}
