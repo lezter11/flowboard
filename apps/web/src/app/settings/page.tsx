@@ -23,6 +23,7 @@ import { useRouter } from '@/lib/guarded-router';
 import { describeError } from '@/lib/errors';
 import { canEditBoardDetails } from '@/lib/member-controls';
 import { can, normalizeRole, ROLE_META } from '@/lib/roles';
+import { useActiveProject } from '@/lib/active-project';
 import { useProjectBoards } from '@/lib/portfolio';
 import { useSession } from '@/lib/session';
 import { usePollKeys } from '@/components/polling';
@@ -154,15 +155,10 @@ function SettingsScreen() {
     },
   });
   const sessionActorId = state.status === 'ready' ? state.session.actor.id : '';
-  const [rememberedProject, setRememberedProject] = useMemoryValue(
-    ['settings-context', sessionActorId, 'project'],
-    '',
-  );
-  const explicitProject = params.get('project') ?? rememberedProject;
-  const project = explicitProject ? projects.find((p) => p.id === explicitProject) : projects[0];
-  useEffect(() => {
-    if (!rememberedProject && project) setRememberedProject(project.id);
-  }, [rememberedProject, project?.id]);
+  // Without a project in the address, show the one the sidebar highlights.
+  const { project: sidebarProject } = useActiveProject();
+  const explicitProject = params.get('project');
+  const project = explicitProject ? projects.find((p) => p.id === explicitProject) : (sidebarProject ?? projects[0]);
   const role = normalizeRole(project?.role);
   const editable = can(role, 'manageBoard') && !project?.isArchived;
   const actor = state.status === 'ready' ? state.session.actor : null;

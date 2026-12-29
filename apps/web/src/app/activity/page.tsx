@@ -8,6 +8,7 @@ import {useSearchParams} from 'next/navigation';
 import type {ActivityItem} from '@flowboard/contracts';
 import {api} from '@/lib/api';
 import {useSession} from '@/lib/session';
+import {useActiveProject} from '@/lib/active-project';
 import {useCursorFeed} from '@/lib/cursor-feed';
 import {auditServerFilters,EMPTY_AUDIT_FILTERS,type AuditFilters} from '@/lib/audit-filters';
 import {activityActor,isGithubEvent,describeActivity} from '@/lib/activity';
@@ -35,7 +36,7 @@ function ActivityScreen(){
   const workspaces=state.status==='ready'?state.session.ownedWorkspaces:[];
   const [mode,setMode]=useState<'project'|'workspace'>(params.get('scope')==='workspace'?'workspace':'project');
   const [projectId,setProjectId]=useState<string|null>(null),[workspaceId,setWorkspaceId]=useState<string|null>(null);
-  const explicitProject=projectId??params.get('project');const current=state.status==='ready'?state.session.lastLocation?.projectId:null;
+  const explicitProject=projectId??params.get('project');const {projectId:current}=useActiveProject();
   const project=explicitProject?projects.find((p)=>p.id===explicitProject):projects.find((p)=>p.id===current)??projects[0];
   const explicitWorkspace=workspaceId??params.get('workspace');
   const workspace=explicitWorkspace?workspaces.find((w)=>w.id===explicitWorkspace):workspaces.find((w)=>w.id===project?.workspaceId)??workspaces[0];
@@ -92,7 +93,7 @@ function ActivityScreen(){
           return <div key={item.id} className="activity-day">
             {(!previous || new Date(previous.createdAt).toDateString() !== day) && <h3>{dayName(item.createdAt)}</h3>}
             <article className="activity-event">
-              <Avatar id={isGithubEvent(item.action) ? 'github' : item.actorId} name={actor} />
+              <Avatar id={isGithubEvent(item.action) ? 'github' : item.actorId} name={actor} avatarUrl={isGithubEvent(item.action) ? null : item.actor?.avatarUrl} />
               <div className="event-body">
                 <p className="event-title"><strong>{actor}</strong> {card && end !== undefined ? <>{start}{card}{end}</> : <>{view.text} {card}</>}</p>
                 <ActivityDetails item={item} />

@@ -53,7 +53,7 @@ GitHub does not repeat a failed delivery by itself. You can redeliver one by han
 - In Activity, the person filter leaves out what GitHub reported. The API still names the person who connected the project as `actorId` on those rows.
 - The person who made the secret has seen it. If they stop managing the project, Settings suggests a new secret.
 - A disconnect keeps the pull requests already on cards. Delete the webhook in GitHub too.
-- Cards do not move by themselves. Columns differ from board to board, and the present move code would have to take its locks in a different order to be safe here.
+- Cards can move by themselves, if a manager turns it on for a board: Board options → Pull request moves. It is off by default. One column for opened, one for merged. Cards only move forward, a merge waits until no other linked pull request is open, and the card offers Undo.
 
 ## Why the secret is made this way
 

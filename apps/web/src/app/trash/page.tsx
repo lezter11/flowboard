@@ -1,5 +1,6 @@
 'use client';
 
+import { useActiveProject } from '@/lib/active-project';
 import '../desktop-pages.css';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { LoadingRows } from '@/components/ui/loading-rows';
@@ -46,8 +47,9 @@ function TrashScreen() {
   const projects = useMemo(() => (state.status === 'ready' ? state.session.accessibleProjects : []).filter((p) => can(normalizeRole(p.role), 'manageBoard')), [state]);
   const asked = useSearchParams().get('project');
   const [projectId, setProjectId] = useState('');
+  const { projectId: sidebarId } = useActiveProject();
   // A project named in the address never falls back to another project's trash.
-  const project = projectId || asked ? projects.find((p) => p.id === (projectId || asked)) : projects[0];
+  const project = projectId || asked ? projects.find((p) => p.id === (projectId || asked)) : projects.find((p) => p.id === sidebarId) ?? projects[0];
   const [q, setQ] = useState('');
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(id); }, []);

@@ -100,7 +100,7 @@ export function ProjectOverviewSection({ projectId, canManage, isMember, boardsE
                 <ul className="ov-people">
                   {(allPeople ? data.assignees : data.assignees.slice(0, 8)).map((person, index) => (
                     <m.li key={person.userId} {...item(index)}>
-                      <Avatar id={person.userId} name={person.displayName} />
+                      <Avatar id={person.userId} name={person.displayName} avatarUrl={person.avatarUrl} />
                       <span className="ov-person-name">{person.displayName}</span>
                       <span className="ov-bar" aria-hidden="true"><i style={{ width: `${Math.max(6, (person.openCount / data.assignees[0]!.openCount) * 100)}%` }} /></span>
                       <strong>{person.openCount}</strong>

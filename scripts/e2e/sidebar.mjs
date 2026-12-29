@@ -256,6 +256,45 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await expect(palette).toHaveCount(0);
   await expect(search).toBeFocused();
 
+  // Pages opened without a project in the address show the one the sidebar highlights, not the first in the list.
+  {
+    const session = '**/api/v1/session';
+    await page.route(session, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const [project] = body.data.accessibleProjects;
+      body.data.accessibleProjects.unshift({ ...project, id: crypto.randomUUID(), name: 'Listed first' });
+      await route.fulfill({ response, json: body });
+    });
+    // Activity shows the profile photo of the person who made the change.
+    const photo = 'https://lh3.googleusercontent.com/a/synthetic';
+    await page.route(photo, route => route.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="teal"/></svg>' }));
+    const activity = '**/api/v1/projects/' + fixture.project.id + '/activity*';
+    await page.route(activity, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const item of body.data) if (item.actor) item.actor.avatarUrl = photo;
+      await route.fulfill({ response, json: body });
+    });
+    const highlighted = projects.getByRole('link', { name: fixture.project.name, exact: true });
+    for (const [path, shown] of [
+      ['/settings', () => expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue(fixture.project.name)],
+      ['/people', () => expect(page.getByRole('combobox', { name: 'Select project' })).toContainText(fixture.project.name)],
+      ['/trash', () => expect(page.getByRole('combobox', { name: 'Filter by project' })).toContainText(fixture.project.name)],
+      ['/activity', () => expect(page.getByRole('combobox', { name: 'Activity project' })).toContainText(fixture.project.name)],
+    ]) {
+      await page.goto(base + path, { waitUntil: 'networkidle' });
+      await shown();
+      await expect(highlighted).toHaveAttribute('aria-current', 'true');
+    }
+    await expect(page.locator('.activity-event img.avatar-image').first()).toHaveAttribute('src', photo);
+    if (output) await page.screenshot({ path: output + '/activity-photos.png' });
+    await page.unroute(session);
+    await page.unroute(activity);
+    await page.unroute(photo);
+  }
+
   // One-letter keys can be turned off.
   await page.goto(`${base}/settings?tab=appearance`, { waitUntil: 'networkidle' });
   const keys = page.getByRole('switch', { name: /^One-letter shortcuts/ });

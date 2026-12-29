@@ -20,6 +20,7 @@ import { api } from '@/lib/api';
 import { describeError } from '@/lib/errors';
 import { can, normalizeRole, ROLE_META } from '@/lib/roles';
 import { useSession } from '@/lib/session';
+import { useActiveProject } from '@/lib/active-project';
 import { usePollKeys } from '@/components/polling';
 import { Icon } from '@/components/ui/icon';
 import { Avatar } from '@/components/ui/avatar';
@@ -36,7 +37,8 @@ function PeopleScreen() {
   const projects = useMemo(() => allProjects.filter((project) => canViewPeopleDirectory(project.role)), [allProjects]);
   const [projectId, setProjectId] = useState('');
   const selectedId = params.get('project') ?? projectId;
-  const project = selectedId ? allProjects.find((project) => project.id === selectedId) : projects[0];
+  const { projectId: sidebarId } = useActiveProject();
+  const project = selectedId ? allProjects.find((project) => project.id === selectedId) : projects.find((project) => project.id === sidebarId) ?? projects[0];
   const directoryAllowed = state.status === 'ready' && canViewPeopleDirectory(project?.role);
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
