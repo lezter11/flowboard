@@ -1032,6 +1032,7 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     const bodyReplay = (await resReplay.json()) as any;
     assert.equal(bodyReplay.replayed, true);
     assert.equal(bodyReplay.data.id, initialCardId);
+    assert.equal(bodyReplay.data.key, bodyFirst.data.key);
 
     // 4. Replay with SAME key but DIFFERENT payload -> 409 IDEMPOTENCY_CONFLICT
     const resPayloadConflict = await app.request(`/api/v1/boards/${boardAlphaId}/cards`, {
@@ -1173,6 +1174,7 @@ test('CRD-01 through CRD-11: Card Lifecycle, Movement, OCC & Discovery Suite', a
     assert.deepEqual(receipt.rows[0]!.response_body, {
       data: {
         id: createdBody.data.id,
+        key: createdBody.data.key,
         projectId: projectAlphaId,
         state: 'active',
         version: createdBody.data.version,

@@ -55,6 +55,13 @@ test('card key, description excerpt, due counters and createdBy are granted-only
       assert.equal(new Set(ids).size, 3);
     });
 
+    await t.test('project search returns the same key as creation', async () => {
+      const res = await app.request('/api/v1/projects/p/cards/search?query=overdue', { headers: as(manager.session) });
+      assert.equal(res.status, 200);
+      const { data } = await res.json() as { data: { id: string; key?: string }[] };
+      assert.equal(data.find(card => card.id === overdue.id)?.key, overdue.key);
+    });
+
     await t.test('snapshot: key, descriptionExcerpt (plain text, <=160), and board-wide overdue and due-soon counts', async () => {
       const res = await app.request(`/api/v1/boards/${boardId}`, { headers: { cookie: `flowboard_session=${manager.session.id}` } });
       assert.equal(res.status, 200);

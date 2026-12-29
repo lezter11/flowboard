@@ -34,6 +34,7 @@ export function ConnectionsPanel({
 }: {
   overview: HTMLDivElement | null;
   actorId: string;
+  githubStatus: 'unknown' | 'connected' | 'disconnected';
   projectName?: string;
   boardName?: string;
   columnName?: string;

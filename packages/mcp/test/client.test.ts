@@ -30,10 +30,12 @@ test('create uses metadata, resolves a unique name and sends caller operationId'
       title: 'A synthetic task', columnId: 'col_todo', description: '', priority: 'none', dueDate: null, expectedBoardVersion: 5,
     });
     posts++;
-    return json({ data: { id: 'crd_abc', title: 'server text need not be exposed' } }, 201);
+    return json({ data: { id: 'crd_abc', key: 'CLA-17', title: 'server text need not be exposed' } }, 201);
   }, async () => {
     const card = await new FlowboardClient(config).createCard(input);
     assert.equal(card.id, 'crd_abc');
+    assert.equal(card.key, 'CLA-17');
+    assert.equal(card.branchName, 'cla-17-a-synthetic-task');
     assert.equal(card.submittedTitle, 'A synthetic task');
     assert.equal(card.columnId, 'col_todo');
     assert.equal(card.operationId, input.operationId);
@@ -173,10 +175,10 @@ test('search uses query and explicit pagination, returning only the bounded safe
     assert.equal(parsed.searchParams.has('q'), false);
     assert.equal(parsed.searchParams.get('limit'), '1');
     assert.equal(parsed.searchParams.get('cursor'), 'opaque-next');
-    return json({ data: [{ id: 'card_needle', title: 'needle vehicle', boardId: 'board_123', columnId: 'col_todo', description: 'not returned' }], nextCursor: 'opaque-more' });
+    return json({ data: [{ id: 'card_needle', key: 'FLO-24', title: 'needle vehicle', boardId: 'board_123', columnId: 'col_todo', description: 'not returned' }], nextCursor: 'opaque-more' });
   }, async () => {
     const result = await new FlowboardClient(config).searchCards('proj_123', 'needle & vehicle', { cursor: 'opaque-next', limit: 1 });
-    assert.deepEqual(result, { data: [{ id: 'card_needle', title: 'needle vehicle', boardId: 'board_123', columnId: 'col_todo' }], nextCursor: 'opaque-more' });
+    assert.deepEqual(result, { data: [{ id: 'card_needle', key: 'FLO-24', title: 'needle vehicle', boardId: 'board_123', columnId: 'col_todo' }], nextCursor: 'opaque-more' });
   });
 });
 
@@ -355,7 +357,7 @@ test('get_card truncates by Unicode code points without splitting surrogate pair
 });
 
 test('read tools return only bounded card fields and project-scoped assignments', async () => {
-  const summary = { id: 'c', boardId: 'b', columnId: 'todo', title: 'Untrusted', version: 3 };
+  const summary = { id: 'c', key: 'WEB-101', boardId: 'b', columnId: 'todo', title: 'Untrusted', version: 3 };
   const client = new FlowboardOperationsClient(async path => {
     if (path === '/api/v1/cards/c') return json({ data: {
       ...summary, description: 'x'.repeat(2000), priority: 'none', dueDate: null, commentCount: 1,
@@ -366,6 +368,7 @@ test('read tools return only bounded card fields and project-scoped assignments'
   });
   const card = await client.cardTool('get_card', { cardId: 'c' });
   assert.ok('description' in card);
+  assert.equal(card.key, summary.key);
   assert.equal(card.description.length, 1000);
   assert.equal(JSON.stringify(card).includes('private'), false);
   assert.deepEqual(await client.cardTool('list_my_cards', { projectId: 'approved' }), { untrustedText: ['title'], data: [summary], nextCursor: 'next' });
@@ -405,5 +408,25 @@ test('card tool edge cases preserve neighbors, pagination, short descriptions an
   assert.equal('replayed' in replayed && replayed.replayed, true);
   for (const tool of ['move_card', 'comment_on_card', 'assign_card'] as const) {
     await assert.rejects(client.cardTool(tool, { cardId: '../evil', operationId: crypto.randomUUID() }));
+  }
+});
+
+test('create replay matches the web branch suggestion and tolerates old or invalid keys', async () => {
+  const webHelper = new URL('../../../apps/web/src/lib/card-copy.ts', import.meta.url);
+  const { branchName } = await import(webHelper.href);
+  const key = 'FLO-24';
+  const client = new FlowboardOperationsClient(async path => path.endsWith('/metadata')
+    ? json(metadata()) : json({ data: { id: 'original', key }, replayed: true }));
+  for (const title of ['Fix login', 'Łódź & Straße', '🎉', 'long title '.repeat(12), 'x'.repeat(100)]) {
+    const replay = await client.createCard({ ...input, title });
+    assert.equal(replay.key, key);
+    assert.equal(replay.branchName, branchName(key, title));
+  }
+  for (const invalid of [undefined, null, 42, 'BAD-0', 'bad-2', 'A'.repeat(17) + '-1', 'A-1234567890123456', 'FLO-24; run']) {
+    const legacy = new FlowboardOperationsClient(async path => path.endsWith('/metadata')
+      ? json(metadata()) : json({ data: { id: 'original', key: invalid }, replayed: true }));
+    const replay = await legacy.createCard(input);
+    assert.equal(replay.id, 'original');
+    assert.ok(!('key' in replay) && !('branchName' in replay));
   }
 });

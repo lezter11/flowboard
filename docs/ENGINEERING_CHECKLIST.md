@@ -1,5 +1,7 @@
 # Engineering checklist: 50 concerns
 
+Claude and GitHub card linking reuses the project search join and stores the card identifier in create receipts. Tests cover old receipts, replay and branch naming.
+
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.
 
 Personal pins use the signed-in actor, active grants, composite board ancestry and per-user serialization. Migration 0037 revokes public web grants at creation. Authorization, concurrent quota enforcement, sample deletion and browser navigation have test coverage in source. Service-backed validation and acceptance remain pending.

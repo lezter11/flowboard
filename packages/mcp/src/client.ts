@@ -1,3 +1,4 @@
+import { branchName } from './branch-name.ts';
 import { z } from 'zod';
 import {
   cardTools, type CardTool, operationIdSchema,
@@ -71,7 +72,9 @@ const columnSchema = z.object({
 const metadataSchema = z.object({
   data: boardSchema.extend({ columns: z.array(columnSchema).max(100) }),
 });
+const cardKey = z.string().max(32).regex(/^[A-Z0-9]{1,16}-[1-9][0-9]{0,14}$/).optional().catch(undefined);
 const searchCardSchema = z.object({
+  key: cardKey,
   id: idSchema,
   title: z.string().max(200),
   boardId: idSchema,
@@ -256,11 +259,12 @@ export class FlowboardOperationsClient {
       response = await post(); // At most one retry; same key and semantic input.
     }
     const result = z.object({
-      data: z.object({ id: idSchema }),
+      data: z.object({ id: idSchema, key: cardKey }),
       replayed: z.boolean().optional().default(false),
     }).parse(response);
     return {
       id: result.data.id,
+      ...(result.data.key ? { key: result.data.key, branchName: branchName(result.data.key, input.title) } : {}),
       operationId: input.operationId,
       replayed: result.replayed,
       submittedTitle: input.title,

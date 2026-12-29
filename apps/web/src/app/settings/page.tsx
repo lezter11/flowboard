@@ -38,7 +38,7 @@ import { useMemoryValue, useMemoryRef, useMemoryDirty } from '@/lib/use-memory-d
 import { ErrorNote } from '@/components/ui/error-note';
 import { DialogLayer } from '@/components/ui/dialog-layer';
 import { ColumnsDialog } from '@/components/board/columns-dialog';
-import { GithubPanel } from '@/components/settings/github-panel';
+import { GithubPanel, useGithubSettings } from '@/components/settings/github-panel';
 import { ConnectionsPanel } from '@/components/integrations/connections-panel';
 import { ReleaseNotesPanel } from '@/components/settings/release-notes-panel';
 
@@ -161,6 +161,9 @@ function SettingsScreen() {
   const project = explicitProject ? projects.find((p) => p.id === explicitProject) : (sidebarProject ?? projects[0]);
   const role = normalizeRole(project?.role);
   const editable = can(role, 'manageBoard') && !project?.isArchived;
+  const canManageGithub = !!project && can(role, 'manageBoard');
+  const github = useGithubSettings(tab === 'integrations' && canManageGithub ? project.id : undefined, sessionActorId);
+  const integration = github.query.isSuccess ? github.query.data : undefined;
   const actor = state.status === 'ready' ? state.session.actor : null;
   const googleAccount = state.status === 'ready' ? state.session.googleAccountStatus : undefined;
   const canConfirmGoogle = state.status === 'ready' && state.session.googleConfirmationAvailable !== false;
@@ -704,7 +707,7 @@ function SettingsScreen() {
               {tab === 'integrations' && actor && (
                 <div className="pref-integrations">
                   <div className="pref-overviews" ref={setOverview}>
-                    {!project || !can(role, 'manageBoard') ? (
+                    {!canManageGithub ? (
                       <div className="pref-overview">
                         <strong>
                           <IntegrationMark name="GitHub" />
@@ -724,6 +727,9 @@ function SettingsScreen() {
                     overview={overview}
                     key={actor.id}
                     actorId={actor.id}
+                    githubStatus={!canManageGithub ? 'unknown' :
+                      integration?.available && integration.connection && !integration.connection.needsNewSecret && !project.isArchived
+                        ? 'connected' : 'disconnected'}
                     projectName={project?.isArchived ? undefined : project?.name}
                     boardName={board?.isArchived || project?.isArchived ? undefined : board?.name}
                     columnName={
@@ -732,13 +738,13 @@ function SettingsScreen() {
                         : undefined
                     }
                   />
-                  {project && can(role, 'manageBoard') && (
+                  {canManageGithub && (
                     <GithubPanel
                       overview={overview}
                       key={project.id}
                       projectId={project.id}
                       projectName={project.name}
-                      actorId={sessionActorId}
+                      github={github}
                       archived={!!project.isArchived}
                     />
                   )}

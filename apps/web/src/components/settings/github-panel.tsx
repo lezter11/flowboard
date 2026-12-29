@@ -80,25 +80,35 @@ function CopyField({ label, value, help }: { label: string; value: string; help?
 
 type Asking = 'secret' | 'disconnect' | null;
 
-/** Owner and Project Manager only: the caller checks the role, and the server checks it again. */
+/** Owner and Project Manager only: the caller passes a project just for them, and the server checks the role again. */
+export function useGithubSettings(projectId: string | undefined, actorId: string) {
+  const queryKey = ['github', projectId, actorId] as const;
+  const query = useQuery({
+    queryKey,
+    queryFn: () => api.getGithub(projectId!),
+    enabled: !!projectId && !!actorId,
+    retry: false,
+  });
+  usePollKeys([queryKey], !!projectId && !!query.data?.connection);
+  return { queryKey, query };
+}
+
 export function GithubPanel({
   overview,
   projectId,
   projectName,
-  actorId,
+  github,
   archived,
 }: {
   overview: HTMLDivElement | null;
   projectId: string;
   projectName: string;
-  actorId: string;
+  github: ReturnType<typeof useGithubSettings>;
   archived: boolean;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
-  const queryKey = ['github', projectId, actorId] as const;
-  const query = useQuery({ queryKey, queryFn: () => api.getGithub(projectId), enabled: !!actorId, retry: false });
-  usePollKeys([queryKey], !!query.data?.connection);
+  const { queryKey, query } = github;
   // The secret lives here only. It is never put in the shared cache or in browser storage.
   // It stays until the person closes it; a refresh can only mark it as replaced.
   const [shown, setShown] = useState<(ShownSecret & { secret: string }) | null>(null);
