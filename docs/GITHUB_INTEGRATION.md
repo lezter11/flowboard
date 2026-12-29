@@ -35,6 +35,16 @@ GitHub sends a test message at once. In Flowboard, "Last message" then says that
 
 **To link a pull request**, put the card key in the branch name, title or description. "Copy branch name" in the card menu gives a branch name that works.
 
+## With Claude
+
+A Claude that can work on your code, such as Claude Code, can do the whole round. Settings → Integrations has the prompt "Build it and open a pull request".
+
+1. Claude creates the card, or finds a matching one. Flowboard answers with its key and a branch name, for example `WEB-101` and `web-101-fix-login`.
+2. Claude builds the change on that branch and opens the pull request.
+3. GitHub tells Flowboard, and the card moves to the column chosen for opened. After the merge it moves to the column chosen for merged.
+
+Claude does not move the card itself. Moves are off until a manager turns them on: Board options → Pull request moves. People can still edit, move or undo everything.
+
 ## When something is wrong
 
 In GitHub, open the webhook and choose Recent deliveries.
