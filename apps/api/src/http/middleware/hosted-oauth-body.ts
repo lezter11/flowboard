@@ -6,8 +6,9 @@ const MAX_DEADLINE_MS = 5_000;
 interface BodyState { signal: AbortSignal; timedOut: () => boolean; text?: string; }
 const bodies = new WeakMap<Request, BodyState>();
 
-/** Only implemented OAuth/consent POST handlers own this smaller body budget. */
+/** OAuth and session-bound edits share the smaller request budget. */
 export function isHostedOAuthBodyRequest(method: string, path: string): boolean {
+  if (method === 'PUT') return /^\/api\/v1\/mcp\/connections\/[^/]+\/projects$/.test(path);
   return method === 'POST' && (
     /^\/api\/v1\/mcp\/oauth\/(register|token|revoke)$/.test(path)
     || /^\/api\/v1\/mcp\/authorization-requests\/[^/]+\/decision$/.test(path)

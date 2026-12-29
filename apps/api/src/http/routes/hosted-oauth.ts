@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { hostedMcpAuthorizationViewSchema,hostedMcpDecisionInputSchema,hostedMcpDecisionResponseSchema,hostedMcpConnectionsResponseSchema } from '@flowboard/contracts';
+import { hostedMcpAuthorizationViewSchema,hostedMcpProjectsInputSchema,hostedMcpDecisionInputSchema,hostedMcpDecisionResponseSchema,hostedMcpConnectionsResponseSchema } from '@flowboard/contracts';
 import { getCookie,setCookie } from 'hono/cookie';
 import { readHostedOAuthBody } from '../middleware/hosted-oauth-body.ts';
 import { errorHandler } from '../middleware/error-handler.ts';
@@ -11,7 +11,7 @@ import { getHostedMcpConfig,HOSTED_CLAUDE_CALLBACK,HOSTED_MCP_PATH,HOSTED_OAUTH_
 import {
   HostedOAuthError,registerHostedClient,beginHostedAuthorization,parseHostedScopes,
   describeHostedAuthorization,decideHostedAuthorization,exchangeHostedCode,refreshHostedTokens,
-  revokeHostedToken,listHostedConnections,disconnectHostedConnection,
+  revokeHostedToken,changeHostedProjects,listHostedConnections,disconnectHostedConnection,
 } from '../../adapters/hosted-oauth.ts';
 
 const BINDING_COOKIE='flowboard_mcp_authorization';
@@ -99,7 +99,7 @@ export function createHostedOAuthRoutes(options:HostedOAuthRouteOptions={}){
     const config=getHostedMcpConfig(c,options.publicOrigin);sameOrigin(c,config.origin);const actor=await session(c);
     await enforceRate(c,['mcp-oauth-consent']);await enforceRate(c,['mcp-oauth-consent-user'],actor.user.id);
     const parsed=hostedMcpDecisionInputSchema.safeParse(await body(c,'json'));if(!parsed.success)throw new HostedOAuthError('invalid_request');const input=parsed.data;
-    const redirectUrl=await decideHostedAuthorization(getPool(c),{requestId:c.req.param('requestId'),binding:getCookie(c,BINDING_COOKIE)??'',userId:actor.user.id,sessionHash:actor.session.id,googleEmailSession:actor.googleEmailSession,csrfToken:input.csrfToken,decision:input.decision,allowCreate:input.allowCreate===true,allowChange:input.allowChange===true,...(input.projectId?{projectId:input.projectId}:{}),issuer:config.issuer});
+    const redirectUrl=await decideHostedAuthorization(getPool(c),{requestId:c.req.param('requestId'),binding:getCookie(c,BINDING_COOKIE)??'',userId:actor.user.id,sessionHash:actor.session.id,googleEmailSession:actor.googleEmailSession,csrfToken:input.csrfToken,decision:input.decision,allowCreate:input.allowCreate===true,allowChange:input.allowChange===true,...(input.projectIds?{projectIds:input.projectIds}:{}),...(input.projectId?{projectId:input.projectId}:{}),issuer:config.issuer});
     return c.json(hostedMcpDecisionResponseSchema.parse({data:{redirectUrl}}));
   });
   routes.post(`${HOSTED_OAUTH_PATH}/token`,async c=>{
@@ -121,6 +121,17 @@ export function createHostedOAuthRoutes(options:HostedOAuthRouteOptions={}){
     await revokeHostedToken(getPool(c),one(input,'token',256)!,one(input,'client_id',2048)!);return c.body(null,200);
   });
   routes.get(`${HOSTED_MCP_PATH}/connections`,async c=>{getHostedMcpConfig(c,options.publicOrigin);const actor=await session(c);return c.json(hostedMcpConnectionsResponseSchema.parse({data:await listHostedConnections(getPool(c),actor.user.id)}));});
+  routes.put(`${HOSTED_MCP_PATH}/connections/:connectionId/projects`,async c=>{
+    sameOrigin(c,getHostedMcpConfig(c,options.publicOrigin).origin);
+    const actor=await session(c);
+    await enforceRate(c,['mcp-oauth-consent']);
+    await enforceRate(c,['mcp-oauth-consent-user'],actor.user.id);
+    const parsed=hostedMcpProjectsInputSchema.safeParse(await body(c,'json'));
+    if(!parsed.success)throw new HostedOAuthError('invalid_request');
+    await changeHostedProjects(getPool(c),{userId:actor.user.id,sessionHash:actor.session.id,
+      googleEmailSession:actor.googleEmailSession,connectionId:c.req.param('connectionId'),projectIds:parsed.data.projectIds});
+    return c.body(null,204);
+  });
   routes.delete(`${HOSTED_MCP_PATH}/connections/:connectionId`,async c=>{const config=getHostedMcpConfig(c,options.publicOrigin);sameOrigin(c,config.origin);const actor=await session(c);await disconnectHostedConnection(getPool(c),actor.user.id,c.req.param('connectionId'));return c.body(null,204);});
   return routes;
 }

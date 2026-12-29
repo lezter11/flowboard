@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   hostedMcpAuthorizationViewSchema,
   hostedMcpConnectionsResponseSchema,
+  hostedMcpProjectsInputSchema,
   hostedMcpDecisionInputSchema,
 } from '../src/hosted-mcp.ts';
 
@@ -15,6 +16,12 @@ test('hosted consent requires an explicit project on allow but permits deny', ()
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'allow', csrfToken: view.csrfToken }).success, false);
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'allow', csrfToken: view.csrfToken, projectId: 'project_one' }).success, true);
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'deny', csrfToken: view.csrfToken }).success, true);
+  for (const projectIds of [[], ['a','a'], Array.from({length:21},(_,i)=>String(i)), ['']]) {
+    assert.equal(hostedMcpDecisionInputSchema.safeParse({decision:'allow',csrfToken:view.csrfToken,projectIds}).success,false);
+    assert.equal(hostedMcpProjectsInputSchema.safeParse({projectIds}).success,false);
+  }
+  assert.equal(hostedMcpDecisionInputSchema.safeParse({decision:'allow',csrfToken:view.csrfToken,projectIds:['a','b']}).success,true);
+  assert.equal(hostedMcpDecisionInputSchema.safeParse({decision:'allow',csrfToken:view.csrfToken,projectIds:['a'],projectId:'b'}).success,false);
   const allow = { decision: 'allow', projectId: 'p', csrfToken: view.csrfToken };
   assert.equal(hostedMcpDecisionInputSchema.parse(allow).allowCreate, undefined);
   assert.equal(hostedMcpDecisionInputSchema.parse({...allow, allowCreate:true}).allowCreate, true);

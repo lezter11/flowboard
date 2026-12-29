@@ -34,7 +34,6 @@ export const personalAccessTokenMiddleware: MiddlewareHandler = async (c, next) 
     c.set('actor', principal.actor);
     c.set('tokenScopes', principal.scopes);
     c.set('tokenId', principal.connectionId);
-    c.set('tokenProjectId', principal.projectId);
     c.set('authType', 'token');
     c.set('machineCredentialKind', 'mcp_oauth');
     c.set('oauthAccessTokenId', principal.accessTokenId);

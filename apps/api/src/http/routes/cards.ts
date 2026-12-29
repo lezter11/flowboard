@@ -596,6 +596,7 @@ cardsRoutes.get('/api/v1/projects/:projectId/cards/search', authMiddleware, asyn
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (c.get('authType') === 'token') await lockMachineCredential(c, client, projectId, 'cards:read');
     const boardIds = await lockProjectBoardReadScope(client, projectId, actor.id);
     const parsed = parseOrThrow(cardsQuerySchema, query);
     const result = await searchProjectCards(client, projectId, parsed, actor.id, boardIds);

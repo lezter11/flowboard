@@ -34,7 +34,7 @@ test('pinned boards across migration 0037, permissions, limit, concurrency, revo
 
   assert.equal((await unpin('missing', 'outsider')).status, 409);
   const { applied } = await runMigrations(f.pool);
-  assert.deepEqual(applied.map((m) => m.version), ['0037', '0038', '0039', '0040', '0041', '0042', '0043', '0044', '0045', '0046']);
+  assert.deepEqual(applied.map((m) => m.version), ['0037', '0038', '0039', '0040', '0041', '0042', '0043', '0044', '0045', '0046', '0047']);
 
   const publicGrants = await f.pool.query(
     `SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')

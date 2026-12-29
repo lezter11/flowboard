@@ -22,6 +22,7 @@ function isPool(target: pg.Pool | pg.ClientBase): target is pg.Pool {
 export interface PaginationOptions {
   limit?: number | undefined;
   cursor?: string | undefined;
+  connectionId?: string | undefined;
   projectId?: string | undefined;
 }
 
@@ -188,7 +189,7 @@ export async function getAllAccessibleProjects(
       ? options.limit
       : 50;
   const limit = Math.min(rawLimit, 100);
-  const cursorScope = `accessible:${options.projectId ?? '*'}`;
+  const cursorScope = `accessible:${options.connectionId ?? options.projectId ?? '*'}`;
   const cursorPayload = decodeProjectCursor(options.cursor, actor.id, cursorScope);
   if (options.cursor && !cursorPayload) {
     throw HttpError.badRequest('Cursor does not belong to this project scope or is stale. Refresh the list.', 'INVALID_CURSOR');
@@ -216,6 +217,9 @@ export async function getAllAccessibleProjects(
     ${readableDefaultBoardJoin('$1')}
     WHERE (w.owner_id = $1 OR (pm.user_id = $1 AND pm.status = 'active'))
       AND ($5::text IS NULL OR p.id = $5)
+      ${options.connectionId ? `AND NOT p.archived AND EXISTS (
+        SELECT FROM mcp_oauth_connection_projects cp WHERE cp.connection_id=$6 AND cp.project_id=p.id
+      )` : ''}
       AND ($2::text IS NULL OR (p.name > $2 OR (p.name = $2 AND p.id > $3)))
     ORDER BY p.name ASC, p.id ASC
     LIMIT $4
@@ -233,7 +237,7 @@ export async function getAllAccessibleProjects(
     updated_at: Date;
     role: Role;
     default_board_id: string | null;
-  }>(query, [actor.id, cursorPayload?.name ?? null, cursorPayload?.id ?? null, limit + 1, options.projectId ?? null]);
+  }>(query, [actor.id, cursorPayload?.name ?? null, cursorPayload?.id ?? null, limit + 1, options.projectId ?? null, ...(options.connectionId ? [options.connectionId] : [])]);
 
   const hasMore = res.rows.length > limit;
   const pageRows = hasMore ? res.rows.slice(0, limit) : res.rows;

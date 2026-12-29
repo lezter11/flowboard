@@ -2,7 +2,7 @@
 
 import { LoadingRows } from '@/components/ui/loading-rows';
 import { EmptyState } from '@/components/ui/empty-state';
-import { SelectMenu } from '@/components/ui/select-menu';
+import { ProjectPicker } from '@/components/integrations/project-picker';
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -11,7 +11,7 @@ import { useSession } from '@/lib/session';
 import { accessFingerprint } from '@/lib/session-state';
 import { ApiError } from '@/lib/api';
 import { hostedMcpApi } from '@/lib/hosted-mcp-api';
-import { authorizationRequestId, CONNECTION_PERMISSIONS, mergeAuthorizationPage, safeHostedMcpRedirect } from '@/lib/hosted-mcp-state';
+import { selectedProjectAccess, authorizationRequestId, CONNECTION_PERMISSIONS, mergeAuthorizationPage, safeHostedMcpRedirect } from '@/lib/hosted-mcp-state';
 import { Wordmark } from '@/components/ui/wordmark';
 import { ErrorNote } from '@/components/ui/error-note';
 import { GoogleSignIn } from '@/components/auth/google-sign-in';
@@ -31,7 +31,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
   const [error, setError] = useState<unknown>(null);
   const [allowChange, setAllowChange] = useState(false);
   const [allowCreate, setAllowCreate] = useState(false);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
@@ -42,7 +42,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
   const alive = useRef(true);
   const failure = (err: unknown) => {
     if (!alive.current) return;
-    setView(null); setSelected(''); setError(err); setLoading(false);
+    setView(null); setSelected([]); setError(err); setLoading(false);
     if (err instanceof ApiError) {
       if (err.status === 401 || err.status === 403) refetch();
       if (err.retryAfter) setRetryUntil(Date.now() + err.retryAfter * 1000);
@@ -73,15 +73,15 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       const next = await hostedMcpApi.authorization(requestId, cursor);
       if (!alive.current) return;
       setView(cursor && view ? mergeAuthorizationPage(view, next) : next);
-      if (!cursor) { setSelected(''); setAllowCreate(false); setAllowChange(false); }
+      if (!cursor) { setSelected([]); setAllowCreate(false); setAllowChange(false); }
     } catch (err) { failure(err); }
     finally { if (alive.current) setLoading(false); }
   };
   const decide = async (decision: 'allow' | 'deny') => {
-    if (!view || loading || submitting.current || (decision === 'allow' && !selected)) return;
+    if (!view || loading || submitting.current || (decision === 'allow' && !selected.length)) return;
     submitting.current = true; setBusy(true); setError(null);
     try {
-      const result = await hostedMcpApi.decide(requestId, { decision, csrfToken: view.csrfToken, ...(decision === 'allow' ? { projectId: selected, allowChange: allowChange && project?.role !== 'viewer', allowCreate: allowCreate && project?.role !== 'viewer' } : {}) });
+      const result = await hostedMcpApi.decide(requestId, { decision, csrfToken: view.csrfToken, ...(decision === 'allow' ? { projectIds: selected, allowChange: allowChange && canGrantWrite, allowCreate: allowCreate && canGrantWrite } : {}) });
       if (!alive.current) return;
       const target = safeHostedMcpRedirect(result.redirectUrl, window.location.origin);
       if (!target) throw new ApiError(502, 'MCP_INVALID_RESPONSE', 'Unexpected completion.');
@@ -107,9 +107,8 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       </div>
     </section>;
   }
-  const project = view.projects.find(p => p.id === selected);
+  const {canWrite: canGrantWrite} = selectedProjectAccess(view.projects,selected);
   const readScopes = view.scopes.filter(scope => scope !== 'cards:create' && scope !== 'cards:change');
-  const canGrantWrite = !!project && project.role !== 'viewer';
   const hasSelectedScope = readScopes.length > 0
     || (canGrantWrite && ((view.scopes.includes('cards:create') && allowCreate) || (view.scopes.includes('cards:change') && allowChange)));
   return <>
@@ -124,10 +123,9 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       <section className="connect-section">
         <h2>Choose its access</h2>
         <div className="field">
-          <label className="field-label" htmlFor="connectionProject">Choose one project</label>
-          <SelectMenu variant="field" id="connectionProject" value={selected} required disabled={busy || loading} onChange={value => { setSelected(value); setAllowCreate(false); setAllowChange(false); }} describedBy="connectionProjectHelp" options={[{ value: "", label: 'Select a project' }, ...view.projects.map(p => ({ value: p.id, label: p.name }))]} />
-          <p className="field-help" id="connectionProjectHelp">Only this project can be used. Access follows your current project role and board access.</p>
-          {project?.role === 'viewer' && <p className="field-help">Your Viewer role can read cards but cannot create or change them.</p>}
+          <ProjectPicker projects={view.projects} selected={selected} disabled={busy || loading}
+            onChange={ids => { setSelected(ids); setAllowCreate(false); setAllowChange(false); }} />
+          <p className="field-help">Claude can use only the projects you tick. You can change this later in Settings.</p>
           {!view.projects.length && !view.nextCursor && <EmptyState>No projects are available. You can deny this request and return to the connector.</EmptyState>}
           {view.nextCursor && <button className="btn sm" type="button" disabled={loading || busy} onClick={() => void load(view.nextCursor!)}>{loading ? 'Loading projects…' : 'Load more projects'}</button>}
         </div>
@@ -149,7 +147,7 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
       </section>
       <footer className="connect-section connect-actions">
         <button className="btn" type="button" disabled={busy || loading} onClick={() => void decide('deny')}>Deny</button>
-        <button className="btn primary" type="submit" disabled={busy || loading || !selected || !hasSelectedScope}>{busy ? 'Finishing…' : 'Allow connection'}</button>
+        <button className="btn primary" type="submit" disabled={busy || loading || !selected.length || !hasSelectedScope}>{busy ? 'Finishing…' : 'Allow connection'}</button>
         {busy && <span role="status" className="sr-only">Finishing your connection request…</span>}
       </footer>
     </form>
@@ -166,7 +164,7 @@ function ConnectScreen() {
   else if (!requestId) content = <Unavailable />;
   else if (state.status === 'signedOut') content = <section className="connect-section">
     <p className="eyebrow">App connection</p><h1>Connect to Flowboard</h1>
-    <p id="connectSigninNote">Sign in to choose the project this connection can use.</p>
+    <p id="connectSigninNote">Sign in to choose the projects this connection can use.</p>
     <GoogleSignIn href={`/api/v1/auth/google/start?next=${encodeURIComponent(`/connect?request=${requestId}`)}`} describedBy="connectSigninNote" />
     <p className="field-help">You will review the app and its permissions before allowing access.</p>
   </section>;

@@ -50,7 +50,7 @@ export async function hostedMcpMatrixFixture(app: ReturnType<typeof createApp>, 
   const principal = await verifyHostedAccessToken(pool, token.access_token, origin + root);
   assert.ok(principal);
   assert.equal(principal.actor.id, actor.user.id);
-  assert.equal(principal.projectId, projectId);
+  assert.equal((await pool.query('SELECT project_id FROM mcp_oauth_connection_projects WHERE connection_id=$1',[principal.connectionId])).rows[0].project_id,projectId);
   assert.deepEqual([...principal.scopes].sort(), ['boards:read', 'cards:create', 'cards:read', 'projects:read']);
   const consent = await pending();
   return { origin, root, callback, cookie, clientId, authorizeQuery, verifier, scopes, pending: consent,

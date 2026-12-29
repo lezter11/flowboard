@@ -29,7 +29,7 @@ const cookies: Record<string, string> = {};
 const json = (response: { json(): Promise<unknown> }): Promise<any> => response.json();
 const api = (path: string, init?: RequestInit) => app.request(`${origin}${path}`, init);
 
-async function issue(actor = 'owner', scope = 'projects:read boards:read cards:read cards:create offline_access', allowChange = false) {
+async function issue(actor = 'owner', scope = 'projects:read boards:read cards:read cards:create offline_access', allowChange = false, projectIds?: string[]) {
   const registered = await api(`${root}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ client_name: 'Synthetic mounted client', redirect_uris: [callback] }) });
   assert.equal(registered.status, 201, `register ${registered.status}`);
@@ -44,7 +44,7 @@ async function issue(actor = 'owner', scope = 'projects:read boards:read cards:r
   const view = await api(`${root}/authorization-requests/${requestId}`, { headers });
   assert.equal(view.status, 200);
   const decision = await api(`${root}/authorization-requests/${requestId}/decision`, { method: 'POST', headers,
-    body: JSON.stringify({ decision: 'allow', allowCreate: true, allowChange, projectId: 'mcp_project_a', csrfToken: (await json(view)).data.csrfToken }) });
+    body: JSON.stringify({ decision: 'allow', allowCreate: true, allowChange, ...(projectIds ? { projectIds } : {projectId: 'mcp_project_a'}), csrfToken: (await json(view)).data.csrfToken }) });
   assert.equal(decision.status, 200);
   const code = new URL((await json(decision)).data.redirectUrl).searchParams.get('code')!;
   const exchanged = await api(`${root}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -93,6 +93,95 @@ before(async () => {
 });
 after(async () => { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await closePool(); });
 beforeEach(async () => { await pool.query('DELETE FROM rate_limit_windows'); });
+
+test('one connection uses two projects, respects viewer access and follows edits on the same token', async () => {
+  const a = 'mcp_project_a', b = 'mcp_project_b';
+  await pool.query(`INSERT INTO project_memberships(id,workspace_id,project_id,user_id,role,status,version,created_at,updated_at)
+    VALUES('mcp_pm_b','mcp_ws','mcp_project_b','mcp_member','viewer','active',1,now(),now())`);
+  try {
+    await pool.query(`INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by)
+      VALUES('mcp_board_b','mcp_project_b','mcp_ws','mcp_member','mcp_owner')`);
+    const mixed = await issue('member', undefined, false, [b,a]);
+    const both = await issue('owner', undefined, false, [a,b]);
+    const read = (token: string, projectId: string) => tool(token,'flowboard_list_boards',{projectId});
+    const create = (token: string, suffix: string) => tool(token,'flowboard_create_card',{
+      operationId:crypto.randomUUID(),boardId:'mcp_board_'+suffix,column:'mcp_column_'+suffix,title:'Multi-project check',
+    });
+    for (const suffix of ['a','b']) {
+      assert.notEqual((await read(both.access_token,'mcp_project_'+suffix)).isError,true);
+      assert.notEqual((await create(both.access_token,suffix)).isError,true);
+    }
+    assert.notEqual((await create(mixed.access_token,'a')).isError,true);
+    assert.notEqual((await read(mixed.access_token,b)).isError,true);
+    assert.equal((await create(mixed.access_token,'b')).isError,true);
+    await pool.query("UPDATE project_memberships SET role='viewer' WHERE id='mcp_pm_member'");
+    try {
+      assert.equal((await create(mixed.access_token,'a')).isError,true);
+    } finally {
+      await pool.query("UPDATE project_memberships SET role='member' WHERE id='mcp_pm_member'");
+    }
+    const principal = (await verifyHostedAccessToken(pool,both.access_token,origin+root))!;
+    const list = await tool(both.access_token,'flowboard_list_projects',{});
+    assert.deepEqual(JSON.parse(list.content[0].text).data.map((p:{id:string})=>p.id).sort(),[a,b]);
+    const replace = (projectIds:string[], cookie=cookies.owner!, authorization?:string) =>
+      api(`${root}/connections/${principal.connectionId}/projects`,{method:'PUT',
+        headers:{cookie,origin,'content-type':'application/json',...(authorization ? {authorization} : {})},
+        body:JSON.stringify({projectIds})});
+    assert.equal((await replace([a],cookies.member!)).status,404);
+    assert.equal((await replace([a],'')).status,401);
+    assert.equal((await replace([a,'mcp_missing'])).status,404);
+    assert.notEqual((await read(both.access_token,b)).isError,true);
+    assert.equal((await replace([a],cookies.owner!,'Bearer '+both.access_token)).status,401);
+    const fake = new Request(origin+root+'/connections/'+principal.connectionId+'/projects',{
+      method:'PUT',headers:{cookie:cookies.owner!,origin,'content-type':'application/json'},body:JSON.stringify({projectIds:[b]})});
+    assert.equal((await dispatchHostedMcpRequest(async request=>app.fetch(request),fake,principal,pool)).status,403);
+    assert.equal((await replace([a],cookies.owner!,'Bearer flw_pat_'+'a'.repeat(64))).status,401);
+    for (const ids of [[],[a,a],Array.from({length:21},(_,i)=>String(i))])
+      assert.equal((await replace(ids)).status,400);
+    const third = 'mcp_project_unselected';
+    await pool.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES($1,'mcp_ws','Third',now(),now())",[third]);
+    try {
+      assert.equal((await read(both.access_token,third)).isError,true);
+      const filtered = await tool(both.access_token,'flowboard_list_projects',{});
+      assert.deepEqual(JSON.parse(filtered.content[0].text).data.map((p:{id:string})=>p.id).sort(),[a,b]);
+      const forbidden = await dispatchHostedMcpRequest(async request=>app.fetch(request),
+        new Request(origin+'/api/v1/projects/'+third+'/boards'),principal,pool);
+      assert.equal(forbidden.status,403);
+      const card = (await pool.query("SELECT id FROM cards WHERE project_id=$1 LIMIT 1",[a])).rows[0].id;
+      assert.equal((await replace([b])).status,204);
+      const hidden = await dispatchHostedMcpRequest(async request=>app.fetch(request),
+        new Request(origin+'/api/v1/cards/'+card),principal,pool);
+      assert.equal(hidden.status,404);
+      assert.equal((await replace([a,b])).status,204);
+      const mixedPrincipal=(await verifyHostedAccessToken(pool,mixed.access_token,origin+root))!;
+      assert.equal((await api(root+'/connections/'+mixedPrincipal.connectionId+'/projects',{
+        method:'PUT',headers:{origin,'content-type':'application/json',cookie:cookies.member!},body:JSON.stringify({projectIds:[b,third]}),
+      })).status,404);
+      assert.notEqual((await read(mixed.access_token,a)).isError,true);
+    } finally { await pool.query('DELETE FROM projects WHERE id=$1',[third]); }
+    assert.equal((await replace([b])).status,204);
+    assert.equal((await read(both.access_token,a)).isError,true);
+    assert.equal((await create(both.access_token,'a')).isError,true);
+    assert.notEqual((await read(both.access_token,b)).isError,true);
+    assert.equal((await replace([a,b])).status,204);
+    assert.notEqual((await read(both.access_token,a)).isError,true);
+    await pool.query('UPDATE projects SET archived=true WHERE id=$1',[a]);
+    assert.equal((await replace([a,b])).status,403);
+    const listing = await json(await api(root+'/connections',{headers:{cookie:cookies.owner!}}));
+    const edited = listing.data.find((entry:{id:string})=>entry.id===principal.connectionId);
+    assert.equal(edited.projects.find((project:{id:string})=>project.id===a).name,'Unavailable project');
+    assert.equal(edited.projects.find((project:{id:string})=>project.id===b).name,(await pool.query('SELECT name FROM projects WHERE id=$1',[b])).rows[0].name);
+    assert.equal((await read(both.access_token,a)).isError,true);
+    const refreshed = await api(root+'/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({grant_type:'refresh_token',refresh_token:both.refresh_token,client_id:both.clientId,resource:origin+root})});
+    assert.equal(refreshed.status,200);
+    assert.notEqual((await read((await json(refreshed)).access_token,b)).isError,true);
+  } finally {
+    await pool.query('UPDATE projects SET archived=false WHERE id=$1',[a]);
+    await pool.query("DELETE FROM board_grants WHERE board_id='mcp_board_b' AND user_id='mcp_member'");
+    await pool.query("DELETE FROM project_memberships WHERE id='mcp_pm_b'");
+  }
+});
 
 test('mounted discovery and exact protocol CORS do not use cookie credentials or forged origins', async () => {
   for (const path of ['/.well-known/oauth-protected-resource/api/v1/mcp', '/.well-known/oauth-protected-resource']) {

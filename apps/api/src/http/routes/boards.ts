@@ -1,3 +1,4 @@
+import { lockMachineCredential } from './machine-write.ts';
 import { Hono } from 'hono';
 import {
   createBoardInputSchema,
@@ -158,6 +159,8 @@ boardsRoutes.get('/api/v1/projects/:projectId/boards', authMiddleware, requireTo
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (c.get('machineCredentialKind') === 'mcp_oauth')
+      await lockMachineCredential(c,client,projectId,'boards:read');
     const boardIds = await lockProjectBoardReadScope(client, projectId, actor.id);
     const result = await listProjectBoards(client, projectId, actor.id, boardIds, query.includeArchived);
     await client.query('COMMIT');
@@ -184,6 +187,11 @@ boardsRoutes.get('/api/v1/boards/:boardId/metadata', authMiddleware, requireToke
   const client = await getPool().connect();
   try {
     await client.query('BEGIN');
+    if (c.get('machineCredentialKind') === 'mcp_oauth') {
+      const target = await client.query<{project_id:string}>('SELECT project_id FROM boards WHERE id=$1',[boardId]);
+      if (!target.rows[0]) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+      await lockMachineCredential(c,client,target.rows[0].project_id,'boards:read');
+    }
     await lockBoardAccess(client, boardId, actor.id);
     const board = await client.query<{ id: string; name: string; structure_version: number }>(
       'SELECT id, name, structure_version FROM boards WHERE id = $1 FOR SHARE', [boardId],

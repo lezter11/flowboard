@@ -42,11 +42,12 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
     throw HttpError.forbidden(`Token lacks required scope: ${matched.policy.scope}`, 'TOKEN_SCOPE_REQUIRED');
   }
 
+  const hosted = c.get('machineCredentialKind') === 'mcp_oauth';
   const projectRestriction = c.get('tokenProjectId');
-  if (!projectRestriction && (matched.policy.resource === 'tasks' || matched.policy.scope === 'cards:change')) {
+  if (!hosted && !projectRestriction && (matched.policy.resource === 'tasks' || matched.policy.scope === 'cards:change')) {
     throw HttpError.forbidden('Choose a project when issuing this token.', 'TOKEN_PROJECT_FORBIDDEN');
   }
-  if (!projectRestriction || matched.policy.resource === 'directory') return;
+  if ((!hosted && !projectRestriction) || matched.policy.resource === 'directory') return;
 
   let projectId = matched.resourceId;
   if (matched.policy.resource === 'tasks') {
@@ -72,7 +73,13 @@ export async function enforcePersonalAccessTokenPolicy(c: Context): Promise<void
       'NOT_FOUND',
     );
   }
-  if (projectId !== projectRestriction) {
+  // Early refusal preserves token-specific 403 and hidden-card 404 responses.
+  // The transaction checks the grant again under the connection lock.
+  const allowed = hosted
+    ? (await getPool().query('SELECT 1 FROM mcp_oauth_connection_projects WHERE connection_id=$1 AND project_id=$2',
+        [c.get('tokenId'), projectId])).rowCount
+    : projectId === projectRestriction;
+  if (!allowed) {
     // Match lockBoardAccess on card routes so project-bound tokens cannot probe
     // whether a card ID exists (or is trashed/purged) in another project.
     if (matched.policy.resource === 'card') {

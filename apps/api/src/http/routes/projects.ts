@@ -1,3 +1,4 @@
+import { lockMachineCredential } from './machine-write.ts';
 import { checkSampleRoom, removeSample } from '../../adapters/sample-projects.ts';
 import { processPendingStorageDeletions } from '../../services/trash-purge.ts';
 import { lockProjectQuota } from '../../adapters/quotas.ts';
@@ -96,6 +97,22 @@ projectsRoutes.get('/api/v1/projects', authMiddleware, requireTokenScope('projec
   const cursor = queryParams.cursor;
 
   const pool = getPool();
+  if (c.get('machineCredentialKind') === 'mcp_oauth') {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const credential = await lockMachineCredential(c,client,null,'projects:read');
+      if (!credential?.oauth) throw HttpError.unauthorized('Invalid MCP credential.');
+      const page = await getAllAccessibleProjects(client,actor,{limit,cursor,connectionId:credential.tokenId});
+      await client.query('COMMIT');
+      return c.json(page,200);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
   const result = await getAllAccessibleProjects(pool, actor, {
     limit, cursor, projectId: c.get('authType') === 'token' ? c.get('tokenProjectId') ?? undefined : undefined,
   });

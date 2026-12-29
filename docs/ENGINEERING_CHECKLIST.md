@@ -116,3 +116,5 @@ Run the cards DDL during a quiet window. Check embedded SQL against disk and exe
 - **0044** Race overlapping runs, suspend the scheduler and an assignee, and check that the outgoing card keeps its approval.
 - **0045** Revoke links after archival. Verify request history isolation, no-referrer headers, hourly limits and title removal at purge.
 - **0046** Race approval against account suspension. Confirm that moves retain approval, content edits clear it and purges remove pending and decided approvals.
+
+CLA-19 implementation evidence pending review. The hosted MCP grant table, session-only replacement and per-tool credential locks cover tenant access and concurrent changes. PostgreSQL migration, role, race and browser checks still require execution. See [rollout and rollback](HOSTED_MCP_PLAN.md).
