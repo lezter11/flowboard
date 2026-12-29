@@ -1,5 +1,6 @@
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { RAIL_BOOT_SCRIPT } from '@/lib/rail-boot';
+import { START_RETRY_SCRIPT } from '@/lib/start-retry';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Providers } from '@/components/providers';
@@ -30,7 +31,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `${THEME_BOOT_SCRIPT};${RAIL_BOOT_SCRIPT}`,
+            __html: `${START_RETRY_SCRIPT};${THEME_BOOT_SCRIPT};${RAIL_BOOT_SCRIPT}`,
           }}
         />
       </head>

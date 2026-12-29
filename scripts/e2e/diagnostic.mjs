@@ -62,6 +62,16 @@ try {
     firstCardVisible: true, finalSeededCardVisible: await page.getByText('Regression card 24', { exact: true }).count(),
     loadMoreControls: await page.getByRole('button', { name: /load more/i }).count() });
   await page.screenshot({ path: path.join(output, 'owner-board.png'), fullPage: true });
+  // Right after a deploy a page can arrive before its files: the first load misses one, and the page recovers by itself.
+  const early = await context.newPage();
+  let missed = 0;
+  await early.route(/\/_next\/static\/chunks\/main-app/, (route) => missed++ ? route.fallback() : route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' }));
+  await early.goto(`http://127.0.0.1:44932/board?id=${encodeURIComponent(fixture.board.id)}`);
+  await early.getByText('Regression card 01', { exact: true }).first().waitFor({ timeout: 45_000 });
+  assert.ok(missed >= 2, 'the page loaded again by itself');
+  assert.equal(await early.evaluate(() => sessionStorage.getItem('flowboard.start-retry.v1')), null);
+  await early.close();
+  observations.results.push({ name: 'A page that arrives before its files after a deploy loads by itself', status: 'pass' });
   // Filters, layout, card style and saved views live in two panels: Filter and View. Each helper opens the panel, acts and closes it.
   const pickFilter = async (group, choice) => {
     await page.getByRole('button', { name: /^Filter(,|$)/ }).click();
