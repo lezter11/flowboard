@@ -240,7 +240,7 @@ test('Personal Access Tokens & Scoped Bearer Authentication Suite', async (t) =>
     assert.equal(res.status, 403);
   });
 
-  await t.test('9. POST /api/v1/boards/:boardId/cards: fails 403 when token is restricted to a different project', async () => {
+  await t.test('9. POST /api/v1/boards/:boardId/cards: fails 404 when token is restricted to a different project', async () => {
     const res = await app.request(`/api/v1/boards/${otherBoardId}/cards`, {
       method: 'POST',
       headers: {
@@ -255,7 +255,8 @@ test('Personal Access Tokens & Scoped Bearer Authentication Suite', async (t) =>
       }),
     });
 
-    assert.equal(res.status, 403);
+    assert.equal(res.status, 404);
+    assert.equal((await res.json()).error.code, 'NOT_FOUND');
   });
 
   await t.test('10. DELETE /api/v1/tokens/:tokenId: revokes token', async () => {

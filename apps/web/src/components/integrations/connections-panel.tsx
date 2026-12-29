@@ -55,7 +55,8 @@ export function ConnectionsPanel({
     queryFn: () => hostedMcpApi.connectorUrl(),
     retry: false,
   });
-  const [editing, setEditing] = useState<HostedMcpConnection | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = query.data?.find(connection => connection.id === editingId);
   const [ids, setIds] = useState<string[]>([]);
   const available = state.status === 'ready' ? state.session.accessibleProjects
     .filter(p => !p.isArchived).map(p => ({id:p.id, name:p.name, role:p.isOwned ? 'owner' : p.role})) : [];
@@ -80,25 +81,26 @@ export function ConnectionsPanel({
   useEffect(() => {
     if (query.isError) {
       setSelected(null);
-      setEditing(null);
+      setEditingId(null);
       refetchSession();
     }
   }, [query.isError]);
   const saveProjects = async () => {
-    if (!editing || submitting.current) return;
+    if (!editing || state.status !== 'ready' || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
       await hostedMcpApi.changeProjects(editing.id,ids);
       if (!alive.current) return;
-      setEditing(null);
+      setEditingId(null);
       setNotice('Projects updated.');
       await query.refetch();
     } catch (err) {
       if (alive.current) {
         setError(err);
         refetchSession();
+        await query.refetch();
       }
     } finally {
       submitting.current = false;
@@ -302,7 +304,7 @@ export function ConnectionsPanel({
                       <div className="row">
                         {connection.projects && <button className="btn" type="button" onClick={() => {
                           setError(null);
-                          setEditing(connection);
+                          setEditingId(connection.id);
                           setIds(connection.projects?.map(p => p.id) ?? []);
                           refetchSession();
                         }}>Change projects</button>}
@@ -334,19 +336,23 @@ export function ConnectionsPanel({
           </div>
         </SettingsGroup>
       </div>
-      {editing && <DialogLayer open onClose={() => { if (!busy) setEditing(null); }} labelledBy="changeProjectsTitle" className="change-projects">
+      {editing && <DialogLayer open onClose={() => { if (!busy) setEditingId(null); }} labelledBy="changeProjectsTitle" className="change-projects">
         <div className="dialog-head"><h2 id="changeProjectsTitle">Change projects</h2></div>
         <div className="dialog-body">
           <p className="field-help">The permissions you allowed for {editing.clientName} apply to every project you tick, within your role there.</p>
-          {unavailable.length > 0 && <p className="field-help">Untick unavailable projects before saving.</p>}
-          <ProjectPicker projects={[...available, ...unavailable.map(p => ({...p, role:'unavailable'}))]}
-            selected={ids} onChange={setIds} disabled={busy} />
-          {error != null && <ErrorNote error={error} focusOnMount />}
+          {state.status === 'loading' ? <p role="status">Loading projects…</p> :
+            state.status !== 'ready' ? <ErrorNote text={state.status === 'error' ? state.message : 'Sign in to change projects.'} /> :
+            <>
+              {unavailable.length > 0 && <p className="field-help">Untick unavailable projects before saving.</p>}
+              <ProjectPicker projects={[...available, ...unavailable.map(p => ({...p, role:'unavailable'}))]}
+                selected={ids} onChange={setIds} disabled={busy} />
+            </>}
+          {error != null && <ErrorNote text="Could not confirm your changes. Check the projects in Settings before trying to save again." focusOnMount />}
         </div>
         <footer className="dialog-foot">
-          <button className="btn" type="button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+          <button className="btn" type="button" disabled={busy} onClick={() => setEditingId(null)}>Cancel</button>
           <button className="btn primary" type="button"
-            disabled={busy || !changed || !ids.length || unavailable.some(p => ids.includes(p.id))}
+            disabled={busy || state.status !== 'ready' || !changed || !ids.length || unavailable.some(p => ids.includes(p.id))}
             onClick={() => void saveProjects()}>{busy ? 'Saving…' : 'Save'}</button>
         </footer>
       </DialogLayer>}

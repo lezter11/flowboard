@@ -16,7 +16,7 @@ test('hosted consent requires an explicit project on allow but permits deny', ()
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'allow', csrfToken: view.csrfToken }).success, false);
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'allow', csrfToken: view.csrfToken, projectId: 'project_one' }).success, true);
   assert.equal(hostedMcpDecisionInputSchema.safeParse({ decision: 'deny', csrfToken: view.csrfToken }).success, true);
-  for (const projectIds of [[], ['a','a'], Array.from({length:21},(_,i)=>String(i)), ['']]) {
+  for (const projectIds of [[], ['a','a'], Array.from({length:21},(_,i)=>String(i)), [''], ['a\u0000b'], ['a\u007f'], ['a'.repeat(201)]]) {
     assert.equal(hostedMcpDecisionInputSchema.safeParse({decision:'allow',csrfToken:view.csrfToken,projectIds}).success,false);
     assert.equal(hostedMcpProjectsInputSchema.safeParse({projectIds}).success,false);
   }

@@ -51,12 +51,13 @@ BEGIN
     SELECT min(project_id) FROM mcp_oauth_connection_projects WHERE connection_id=OLD.connection_id
   )
     WHERE id=OLD.connection_id AND (project_id=OLD.project_id OR project_id IS NULL);
-  UPDATE mcp_oauth_connections SET revoked_at=clock_timestamp(),revocation_reason='no_projects'
-    WHERE id=OLD.connection_id AND revoked_at IS NULL AND NOT EXISTS
-      (SELECT FROM mcp_oauth_connection_projects WHERE connection_id=OLD.connection_id);
-  -- Deleting a sample project must also remove its remaining access secrets.
-  DELETE FROM mcp_oauth_access_tokens WHERE connection_id=OLD.connection_id AND NOT EXISTS
-    (SELECT FROM mcp_oauth_connection_projects WHERE connection_id=OLD.connection_id);
+  IF NOT EXISTS (SELECT FROM mcp_oauth_connection_projects WHERE connection_id=OLD.connection_id) THEN
+    UPDATE mcp_oauth_connections SET revoked_at=clock_timestamp(),revocation_reason='no_projects'
+      WHERE id=OLD.connection_id AND revoked_at IS NULL;
+    DELETE FROM mcp_oauth_access_tokens WHERE connection_id=OLD.connection_id;
+    DELETE FROM mcp_oauth_refresh_tokens WHERE connection_id=OLD.connection_id;
+    DELETE FROM mcp_oauth_authorization_codes WHERE connection_id=OLD.connection_id;
+  END IF;
   RETURN OLD;
 END $$;
 REVOKE ALL ON FUNCTION remove_mcp_connection_project() FROM PUBLIC;

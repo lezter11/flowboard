@@ -85,7 +85,7 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
 
   const tokenProjectId = c.get('tokenProjectId');
   if (tokenProjectId && tokenProjectId !== projectId) {
-    throw HttpError.forbidden('Token is restricted to a different project.');
+    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
   }
 
   const client = await pool.connect();
@@ -93,7 +93,7 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
     await client.query('BEGIN');
 
     const tokenId = c.get('tokenId');
-    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:create');
+    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:create', { hideProjectMismatch: true });
     // A machine operation survives client/process retries. Its receipt is bound
     // to the credential, and excludes only the transient optimistic revision.
     // The caller's raw key is never persisted for token-authenticated writes.
@@ -102,7 +102,12 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
       ? { ...semanticInput, assigneeIds: [...semanticInput.assigneeIds].sort() }
       : rawBody;
 
-    await acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId);
+    try {
+      await acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId);
+    } catch (error) {
+      if (tokenId && error instanceof HttpError && error.status === 404) throw HttpError.notFound('Board not found.');
+      throw error;
+    }
     const lockedAssignees = await lockSelectedAssignees(client, projectId, boardId, input.assigneeIds);
     const methodPath = `/api/v1/boards/${boardId}/cards`;
     const replay = await checkOrReplayProjectWriteReceipt(

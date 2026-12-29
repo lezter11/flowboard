@@ -830,6 +830,65 @@ try {
     const principal = await verifyHostedAccessToken(api.pool, accessToken, webOrigin + mcp);
     assert.deepEqual(principal?.scopes, ['projects:read', 'boards:read', 'cards:read']);
   });
+  await check('CLA-19-change-projects-search-roles-and-save-refusal', async () => {
+    await api.pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at)
+      SELECT 'hui_edit_'||i,$1,'Dialog project '||i,now(),now() FROM generate_series(1,10) i`, [fixture.project.workspaceId]);
+    await api.pool.query(`INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,created_at,updated_at)
+      SELECT 'hui_access_'||i,'hui_edit_'||i,$1,$2,'member','active',now(),now() FROM generate_series(1,10) i`,
+      [fixture.project.workspaceId, fixture.people.viewer.user.id]);
+    const t = await open(await begin(fixture, 'viewer', { scope: 'projects:read boards:read cards:read cards:create cards:change offline_access' }));
+    const viewer = t.page.locator(`input[type=checkbox][value="${fixture.project.id}"]`);
+    const member = t.page.locator('input[type=checkbox][value="hui_edit_1"]');
+    const create = t.page.getByLabel('Allow creating cards', { exact: true });
+    const change = t.page.getByLabel(CHANGE_CHECKBOX_LABEL, { exact: true });
+    await member.check();
+    await create.check();
+    await change.check();
+    await viewer.check();
+    await expect(create).toBeChecked();
+    await expect(change).toBeChecked();
+    await member.uncheck();
+    await expect(create).toBeDisabled();
+    await expect(change).toBeDisabled();
+    await member.check();
+    await expect(create).not.toBeChecked();
+    await expect(change).not.toBeChecked();
+    await viewer.uncheck();
+    await allow(t, 'hui_edit_1', { allowCreate: true, allowChange: true });
+
+    const connection = (await api.pool.query('SELECT id FROM mcp_oauth_connections WHERE client_id=$1', [t.clientId])).rows[0];
+    await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
+    const entry = t.page.locator(`[data-connection-id="${connection.id}"]`);
+    await entry.getByRole('button', { name: 'Change projects' }).click();
+    const edit = t.page.getByRole('dialog', { name: 'Change projects' });
+    const save = edit.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeDisabled();
+    await member.uncheck();
+    await expect(save).toBeDisabled();
+    await member.check();
+    await expect(save).toBeDisabled();
+    const search = edit.getByRole('searchbox', { name: 'Search projects' });
+    await search.fill(fixture.project.name);
+    await expect(edit.getByRole('checkbox')).toHaveCount(1);
+    await viewer.check();
+    await expect(edit.getByText('Read only: ' + fixture.project.name + '.', { exact: true })).toBeVisible();
+    await search.fill('');
+    await expect(save).toBeEnabled();
+    t.state.expectedStatuses.add(400);
+    await t.page.route('**/connections/' + connection.id + '/projects', route =>
+      route.fulfill({ status: 400, json: { error: 'invalid_request' } }), { times: 1 });
+    const refreshed = t.page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === mcp + '/connections');
+    await save.click();
+    assert.equal((await refreshed).status(), 200);
+    await expect(edit.getByRole('alert')).toContainText('Check the projects in Settings');
+    await expect(viewer).toBeChecked();
+    await expect(save).toBeEnabled();
+    await member.uncheck();
+    await save.click();
+    await expect(edit).toHaveCount(0);
+    await expect(entry).toContainText(fixture.project.name);
+    await expect(entry).not.toContainText('Dialog project 1');
+  });
   await check('HUI-12-console-network-and-private-response-clean', async () => {
     assert.equal(report.console.length, 0);
     assert.equal(report.blockedOrigins.length, 0);

@@ -190,7 +190,7 @@ boardsRoutes.get('/api/v1/boards/:boardId/metadata', authMiddleware, requireToke
     if (c.get('machineCredentialKind') === 'mcp_oauth') {
       const target = await client.query<{project_id:string}>('SELECT project_id FROM boards WHERE id=$1',[boardId]);
       if (!target.rows[0]) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-      await lockMachineCredential(c,client,target.rows[0].project_id,'boards:read');
+      await lockMachineCredential(c,client,target.rows[0].project_id,'boards:read',{ hideProjectMismatch: true });
     }
     await lockBoardAccess(client, boardId, actor.id);
     const board = await client.query<{ id: string; name: string; structure_version: number }>(

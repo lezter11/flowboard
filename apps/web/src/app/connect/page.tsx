@@ -124,7 +124,13 @@ function Consent({ requestId, email }: { requestId: string; email: string }) {
         <h2>Choose its access</h2>
         <div className="field">
           <ProjectPicker projects={view.projects} selected={selected} disabled={busy || loading}
-            onChange={ids => { setSelected(ids); setAllowCreate(false); setAllowChange(false); }} />
+            onChange={ids => {
+              setSelected(ids);
+              if (!selectedProjectAccess(view.projects, ids).canWrite) {
+                setAllowCreate(false);
+                setAllowChange(false);
+              }
+            }} />
           <p className="field-help">Claude can use only the projects you tick. You can change this later in Settings.</p>
           {!view.projects.length && !view.nextCursor && <EmptyState>No projects are available. You can deny this request and return to the connector.</EmptyState>}
           {view.nextCursor && <button className="btn sm" type="button" disabled={loading || busy} onClick={() => void load(view.nextCursor!)}>{loading ? 'Loading projects…' : 'Load more projects'}</button>}

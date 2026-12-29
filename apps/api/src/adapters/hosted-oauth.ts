@@ -315,8 +315,21 @@ export async function lockHostedOAuthCredential(client:pg.ClientBase,input:{conn
     const grant = await client.query(
       'SELECT 1 FROM mcp_oauth_connection_projects WHERE connection_id=$1 AND project_id=$2 FOR SHARE',
       [connection.id,input.projectId]);
-    if(!grant.rowCount)throw input.hideProjectMismatch?HttpError.notFound('Card not found.','NOT_FOUND'):HttpError.forbidden('MCP connection is restricted to another project or resource.');
-    await lockActiveProject(client,input.projectId,input.userId);
+    const boardRoute = input.hideProjectMismatch && (input.requiredScope === 'boards:read' || input.requiredScope === 'cards:create');
+    if (!grant.rowCount) {
+      if (input.hideProjectMismatch) throw HttpError.notFound(boardRoute ? 'Board not found.' : 'Card not found.');
+      throw HttpError.forbidden('MCP connection is restricted to another project or resource.');
+    }
+    try {
+      await lockActiveProject(client,input.projectId,input.userId);
+    } catch (error) {
+      // A selected project can still be archived or lose membership after consent.
+      if (boardRoute && ((error instanceof HttpError && error.status === 404) ||
+          (error instanceof HostedOAuthError && error.error === 'access_denied'))) {
+        throw HttpError.notFound('Board not found.');
+      }
+      throw error;
+    }
   } else if (input.requiredScope !== 'projects:read') {
     throw HttpError.forbidden('Choose a project.');
   }

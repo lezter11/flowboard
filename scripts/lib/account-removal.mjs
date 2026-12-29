@@ -62,7 +62,7 @@ async function removeOnce(client, email, { suspend = false, successor, preview, 
   const reason = suspend ? 'account_suspended' : 'account_removed';
   await client.query('BEGIN');
   try {
-    // First stop anything the person is doing now: quota lock, users, workspaces, memberships, projects, connections (same order as the app). Then look.
+    // First stop anything the person is doing now: quota locks, users, OAuth connections, workspaces, memberships, projects. Then look.
     const { id } = await accountSummary(client, email);
     if (preview && preview.id !== id) throw new RemovalRefused('the account changed. Review it again.');
     const ids = [id];
@@ -74,6 +74,9 @@ async function removeOnce(client, email, { suspend = false, successor, preview, 
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fb:quota:user:${uid}`]);
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [uid]);
     }
+    // A member may share a sample with another owner who is deleting it.
+    // Lock their connections before either path can hold membership rows.
+    await client.query('SELECT id FROM mcp_oauth_connections WHERE user_id=$1 ORDER BY id FOR UPDATE', [id]);
     await client.query('SELECT id FROM workspaces WHERE owner_id=$1 ORDER BY id FOR UPDATE', [id]);
     await client.query(`SELECT id FROM project_memberships
       WHERE status='active' AND (user_id=$1 OR ($2::text IS NOT NULL AND user_id=$2

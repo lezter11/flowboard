@@ -14,7 +14,7 @@ export interface HostedOAuthCleanupResult {
 
 // A revoked connection ends at revocation or absolute expiry, whichever came
 // first. Last use is a conservative backstop for existing receipt references.
-// Keep all code/refresh hashes until this entire family becomes purgeable.
+// Last-project removal erases credentials immediately. Otherwise retain replay evidence until purge.
 const DELETE_CONNECTIONS = `
   WITH candidates AS (
     SELECT g.id FROM mcp_oauth_connections g

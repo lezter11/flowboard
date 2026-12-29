@@ -6,10 +6,12 @@ import pg from 'pg';
 import { Hono } from 'hono';
 import { runMigrations } from '../src/adapters/migrations.ts';
 import { createApp } from '../src/http/app.ts';
-import { getPool, closePool, setGlobalPool } from '../src/adapters/postgres.ts';
+import { lifecycleFixture } from './support/lifecycle-fixture.ts';
+import { removeSample } from '../src/adapters/sample-projects.ts';
+import { getPool, closePool, setGlobalPool, poolStorage } from '../src/adapters/postgres.ts';
 import { createSession, hashSessionToken } from '../src/adapters/session.ts';
 import { createHostedOAuthRoutes } from '../src/http/routes/hosted-oauth.ts';
-import { verifyHostedAccessToken, lockHostedOAuthCredential, resolveHostedClient, disconnectHostedConnection, decideHostedAuthorization, exchangeHostedCode, refreshHostedTokens } from '../src/adapters/hosted-oauth.ts';
+import { changeHostedProjects, hashHostedSecret, verifyHostedAccessToken, lockHostedOAuthCredential, resolveHostedClient, disconnectHostedConnection, decideHostedAuthorization, exchangeHostedCode, refreshHostedTokens } from '../src/adapters/hosted-oauth.ts';
 import { lockProjectBoardReadScope } from '../src/adapters/board-grants-foundation.ts';
 import { createPersonalAccessToken, lockPersonalAccessToken } from '../src/adapters/tokens.ts';
 import { getHostedMcpConfig } from '../src/services/hosted-mcp-config.ts';
@@ -244,22 +246,70 @@ test('consent refuses the full selection when a project is foreign, archived or 
   }
 });
 
-test('0047 backfills an old connection once and can be replayed safely', async () => {
-  const clientId = await register();
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('ALTER TABLE mcp_oauth_connections DISABLE TRIGGER copy_mcp_connection_project');
-    await client.query(`INSERT INTO mcp_oauth_connections(id,user_id,project_id,client_id,client_name,resource,scopes)
-      VALUES('pre_migration','oauth_owner','oauth_proj',$1,'Old client',$2,ARRAY['projects:read'])`,[clientId,origin+root]);
-    const sql = await fs.readFile(new URL('../../../database/migrations/0047_mcp_connection_projects.sql',import.meta.url),'utf8');
-    await client.query(sql);
-    await client.query(sql);
-    assert.deepEqual((await client.query("SELECT project_id FROM mcp_oauth_connection_projects WHERE connection_id='pre_migration'")).rows,[{project_id:'oauth_proj'}]);
-  } finally {
-    await client.query('ROLLBACK');
-    client.release();
+test('connection edits reject unsafe project and path IDs before querying grants', async () => {
+  for (const bad of ['bad\u0000id', 'bad\u007fid', 'x'.repeat(201)]) {
+    for (const [connection, project] of [['valid_connection', bad], [bad, 'oauth_proj']] as const) {
+      const response = await call(root+'/connections/'+encodeURIComponent(connection)+'/projects', {
+        method:'PUT', headers:{cookie,origin,'content-type':'application/json'},
+        body:JSON.stringify({projectIds:[project]}),
+      });
+      assert.equal(response.status,400);
+      assert.deepEqual(await json(response),{error:'invalid_request'});
+    }
   }
+});
+
+test('0046 fails closed before 0047, then supports old inserts and a safe rollback view', async t => {
+  const f = await lifecycleFixture(t, 46);
+  setGlobalPool(pool); // lifecycleFixture also creates an app with its own injected pool.
+  const db = f.pool;
+  const owner = f.actors.owner!;
+  const insertLegacy = (id: string) => db.query(`INSERT INTO mcp_oauth_connections
+    (id,user_id,project_id,client_id,client_name,resource,scopes)
+    VALUES($1,$2,'prj','old_client','Old client',$3,ARRAY['projects:read'])`, [id, owner.user.id, origin+root]);
+  await db.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at,is_sample)
+    VALUES('legacy_sample','ws','Sample',now(),now(),true)`);
+  const removal = await f.request('DELETE','/projects/legacy_sample','owner',{name:'Sample'});
+  assert.equal(removal.status, 200);
+  assert.equal((await db.query("SELECT FROM projects WHERE id='legacy_sample'")).rowCount, 0);
+  await insertLegacy('before_upgrade');
+  const token = 'flw_mcp_access_' + crypto.randomBytes(32).toString('hex');
+  await db.query(`INSERT INTO mcp_oauth_access_tokens(id,token_hash,connection_id,resource,scopes)
+    VALUES('old_access',$1,'before_upgrade',$2,ARRAY['projects:read'])`, [hashHostedSecret(token), origin+root]);
+  assert.equal(await verifyHostedAccessToken(db, token, origin+root), null);
+
+  const previous = cookie;
+  try {
+    cookie = 'flowboard_session=' + owner.session.id;
+    await poolStorage.run(db, async () => {
+      const pending = await prepareConsent(await register());
+      const decision = await call(root+'/authorization-requests/'+pending.requestId+'/decision', {
+        method:'POST', headers: pending.headers,
+        body:JSON.stringify({decision:'allow',projectIds:['prj'],csrfToken:pending.csrfToken}),
+      });
+      assert.equal(decision.status, 503);
+      assert.equal((await db.query('SELECT decided_at FROM mcp_oauth_authorization_requests')).rows[0].decided_at, null);
+      assert.equal((await db.query('SELECT FROM mcp_oauth_authorization_codes')).rowCount, 0);
+      assert.deepEqual((await db.query('SELECT id FROM mcp_oauth_connections')).rows, [{id:'before_upgrade'}]);
+    });
+  } finally { cookie = previous; }
+
+  assert.deepEqual((await runMigrations(db)).applied.map(m => m.version), ['0047']);
+  assert.equal((await verifyHostedAccessToken(db, token, origin+root))?.connectionId, 'before_upgrade');
+  await insertLegacy('after_upgrade');
+  const grants = () => db.query('SELECT connection_id,project_id FROM mcp_oauth_connection_projects ORDER BY connection_id');
+  assert.deepEqual((await grants()).rows, [
+    {connection_id:'after_upgrade', project_id:'prj'}, {connection_id:'before_upgrade', project_id:'prj'},
+  ]);
+  await db.query("INSERT INTO projects(id,workspace_id,name,created_at,updated_at) VALUES('other','ws','Other',now(),now())");
+  await db.query("INSERT INTO mcp_oauth_connection_projects(connection_id,project_id) VALUES('before_upgrade','other')");
+  await db.query("DELETE FROM mcp_oauth_connection_projects WHERE project_id='prj'");
+  const sql = await fs.readFile(new URL('../../../database/migrations/0047_mcp_connection_projects.sql',import.meta.url),'utf8');
+  await db.query(sql);
+  assert.deepEqual((await grants()).rows, [{connection_id:'before_upgrade',project_id:'other'}]);
+  assert.deepEqual((await db.query('SELECT id,project_id,revoked_at IS NOT NULL AS revoked FROM mcp_oauth_connections ORDER BY id')).rows, [
+    {id:'after_upgrade',project_id:null,revoked:true}, {id:'before_upgrade',project_id:'other',revoked:false},
+  ]);
 });
 
 test('legacy insert, partial project deletion and final grant removal', async () => {
@@ -727,3 +777,95 @@ test('hosted MCP card tools enforce scopes, roles, board grants, versions, rate 
     await pool.query("DELETE FROM boards WHERE id = 'mcp_brd'");
   }
 });
+
+for (const competitor of ['refresh', 'disconnect', 'edit', 'removeSample'] as const) {
+  test('project replacement serializes with ' + competitor, {timeout: 15000}, async () => {
+    await pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at,is_sample)
+      VALUES ('race_b','oauth_ws','B',now(),now(),false),('race_sample','oauth_ws','Sample',now(),now(),true)`);
+    const clientId = await register();
+    const {code} = await consent(clientId);
+    const tokens = await json(await exchange(clientId,code));
+    const principal = (await verifyHostedAccessToken(pool,tokens.access_token,origin+root))!;
+    const {connectionId} = principal;
+    const edit = (projectIds:string[], id = connectionId) => changeHostedProjects(pool, {
+      connectionId:id,userId:'oauth_owner',googleEmailSession:false,
+      sessionHash:hashSessionToken(cookie.split('=')[1]!),projectIds,
+    });
+    const sample = competitor === 'removeSample';
+    const credentials = async (id:string) => (await pool.query(`SELECT project_id,revocation_reason,
+      (SELECT count(*)::int FROM mcp_oauth_access_tokens WHERE connection_id=$1) AS access,
+      (SELECT count(*)::int FROM mcp_oauth_refresh_tokens WHERE connection_id=$1) AS refresh,
+      (SELECT count(*)::int FROM mcp_oauth_authorization_codes WHERE connection_id=$1) AS codes
+      FROM mcp_oauth_connections WHERE id=$1`,[id])).rows;
+    let lastId: string | undefined;
+    if (sample) {
+      await edit(['race_sample','oauth_proj']);
+      // A second connection loses its last project in the same cascade.
+      const second = await json(await exchange(clientId,(await consent(clientId)).code));
+      lastId = (await verifyHostedAccessToken(pool,second.access_token,origin+root))!.connectionId;
+      await edit(['race_sample'],lastId);
+      assert.deepEqual(await credentials(lastId),[
+        {project_id:'race_sample',revocation_reason:null,access:1,refresh:1,codes:1},
+      ]);
+    }
+
+    // Stop the real edit after it owns the connection, before it writes any grants.
+    // Observe the second operation waiting on that edit, not merely on our gate.
+    const gate = await pool.connect();
+    const remover = await pool.connect();
+    try {
+      await gate.query('BEGIN');
+      await gate.query("SELECT id FROM projects WHERE id='race_b' FOR UPDATE");
+      const editing = edit(sample ? ['race_sample','race_b'] : ['race_b']);
+      const editorPid = await waitForBlockedQuery(gate, '%FROM projects%FOR SHARE%');
+      await remover.query('BEGIN');
+      await remover.query("SET LOCAL statement_timeout='5s'");
+      const competing = async () => {
+        switch (competitor) {
+          case 'refresh': {
+            const result = await refreshHostedTokens(pool,{refreshToken:tokens.refresh_token,clientId,resource:origin+root});
+            assert.ok('access_token' in result);
+            assert.equal((await verifyHostedAccessToken(pool,result.access_token,origin+root))?.connectionId,connectionId);
+            return;
+          }
+          case 'disconnect': return disconnectHostedConnection(pool,'oauth_owner',connectionId);
+          case 'edit': return edit(['oauth_proj','race_sample']);
+          case 'removeSample':
+            await removeSample(remover,'oauth_owner','race_sample','Sample');
+            await remover.query('COMMIT');
+        }
+      };
+      const other = competing();
+      const until = Date.now()+4000;
+      while (true) {
+        await gate.query('SELECT pg_stat_clear_snapshot()');
+        const blocked = await gate.query(`SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))
+          AND query ILIKE '%mcp_oauth_connections%'`,[editorPid]);
+        if (blocked.rowCount) break;
+        assert.ok(Date.now()<until, competitor+' did not wait on the connection');
+        await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      await gate.query('COMMIT');
+      await Promise.all([editing,other]);
+      const expected = competitor==='edit' ? ['oauth_proj','race_sample'] : ['race_b'];
+      const saved = await pool.query(`SELECT c.project_id, c.revoked_at IS NOT NULL AS revoked,
+        array_agg(cp.project_id ORDER BY cp.project_id) AS grants
+        FROM mcp_oauth_connections c JOIN mcp_oauth_connection_projects cp ON cp.connection_id=c.id
+        WHERE c.id=$1 GROUP BY c.id`,[connectionId]);
+      assert.deepEqual(saved.rows,[{project_id:expected[0],revoked:competitor==='disconnect',grants:expected}]);
+      if (sample) {
+        assert.equal((await pool.query("SELECT FROM projects WHERE id='race_sample'")).rowCount,0);
+        assert.ok(await verifyHostedAccessToken(pool,tokens.access_token,origin+root));
+        assert.deepEqual(await credentials(lastId!),[
+          {project_id:null,revocation_reason:'no_projects',access:0,refresh:0,codes:0},
+        ]);
+      }
+    } finally {
+      await gate.query('ROLLBACK');
+      await remover.query('ROLLBACK');
+      gate.release();
+      remover.release();
+      await pool.query("DELETE FROM projects WHERE id IN ('race_b','race_sample')");
+    }
+  });
+}

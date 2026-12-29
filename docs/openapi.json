@@ -23282,7 +23282,8 @@
                     "id": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                     },
                     "name": {
                       "type": "string",
@@ -23373,7 +23374,8 @@
                 "id": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                 },
                 "name": {
                   "type": "string",
@@ -23490,7 +23492,8 @@
                       "id": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 200
+                        "maxLength": 200,
+                        "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
                       },
                       "name": {
                         "type": "string",
@@ -23587,7 +23590,8 @@
             "items": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
             }
           },
           "decision": {
@@ -23606,7 +23610,8 @@
           "projectId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
           },
           "csrfToken": {
             "type": "string",
@@ -23727,7 +23732,8 @@
             "items": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
             }
           }
         },

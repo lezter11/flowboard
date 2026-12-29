@@ -1,5 +1,7 @@
 # Engineering checklist: 50 concerns
 
+CLA-19 · Project selection changes cover transaction ordering, restricted runtime grants, credential cleanup and hidden board IDs. PostgreSQL races, upgrade and browser scenarios await execution and independent review. [Rollout and rollback](HOSTED_MCP_PLAN.md).
+
 Claude and GitHub card linking reuses the project search join and stores the card identifier in create receipts. Tests cover old receipts, replay and branch naming.
 
 27 December 2026 · Navigation. Direct project links keep the selected open project among six. All projects includes archived entries. Board options retains role checks. The current project is listed first with its boards under it. The local browser suite passes; hosted acceptance is pending.

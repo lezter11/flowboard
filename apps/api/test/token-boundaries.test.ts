@@ -173,8 +173,17 @@ test('PAT capability boundary through every mounted route', async (t) => {
       const create = await request('/api/v1/boards/pat_board_b/cards', full.token, 'POST', {
         title: 'Foreign card', columnId: 'pat_column_b', expectedBoardVersion: 1,
       });
-      assert.equal(create.status, 403);
-      for (const path of ['/api/v1/boards/pat_board_b/metadata', '/api/v1/projects/pat_project_b/boards', '/api/v1/projects/pat_project_b/cards/search?query=secret']) {
+      for (const [foreign, missing] of [
+        [create, await request('/api/v1/boards/pat_missing/cards', full.token, 'POST', {})],
+        [await request('/api/v1/boards/pat_board_b/metadata', full.token), await request('/api/v1/boards/pat_missing/metadata', full.token)],
+      ] as const) {
+        assert.equal(foreign.status, 404);
+        assert.equal(missing.status, 404);
+        const hidden = (await foreign.json()).error, absent = (await missing.json()).error;
+        assert.equal(hidden.code, 'NOT_FOUND');
+        assert.deepEqual({ ...hidden, requestId: null }, { ...absent, requestId: null });
+      }
+      for (const path of ['/api/v1/projects/pat_project_b/boards', '/api/v1/projects/pat_project_b/cards/search?query=secret']) {
         assert.equal((await request(path, full.token)).status, 403, path);
       }
       // A session creates the foreign card; the same human's restricted PAT still cannot read it.
@@ -215,8 +224,22 @@ test('PAT capability boundary through every mounted route', async (t) => {
       const member = await mint('member', allScopes);
       assert.equal((await request('/api/v1/boards/pat_board_a/metadata', member.token)).status, 200);
       await pool.query(`DELETE FROM board_grants WHERE user_id='pat_member' AND board_id='pat_board_a'`);
-      assert.equal((await request('/api/v1/boards/pat_board_a/metadata', member.token)).status, 404);
+      const hiddenBoard = async () => {
+        for (const action of ['metadata', 'cards']) {
+          const lookup = async (id: string) => {
+            const path = '/api/v1/boards/' + id + '/' + action;
+            const res = action === 'metadata' ? await request(path, member.token)
+              : await request(path, member.token, 'POST', {title:'Hidden',columnId:'pat_column_a',expectedBoardVersion:1});
+            assert.equal(res.status, 404);
+            const { code, message } = (await res.json()).error;
+            return { code, message };
+          };
+          assert.deepEqual(await lookup('pat_board_a'), await lookup('pat_missing'));
+        }
+      };
+      await hiddenBoard();
       await pool.query(`UPDATE project_memberships SET status='removed' WHERE user_id='pat_member'`);
+      await hiddenBoard();
       assert.equal((await request('/api/v1/projects/pat_project_a/boards', member.token)).status, 404);
       const nowHidden = await request('/api/v1/projects', member.token);
       assert.equal(nowHidden.status, 200);

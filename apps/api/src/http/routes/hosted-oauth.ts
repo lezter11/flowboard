@@ -129,9 +129,9 @@ export function createHostedOAuthRoutes(options:HostedOAuthRouteOptions={}){
     const parsed=hostedMcpProjectsInputSchema.safeParse(await body(c,'json'));
     if(!parsed.success)throw new HostedOAuthError('invalid_request');
     await changeHostedProjects(getPool(c),{userId:actor.user.id,sessionHash:actor.session.id,
-      googleEmailSession:actor.googleEmailSession,connectionId:c.req.param('connectionId'),projectIds:parsed.data.projectIds});
+      googleEmailSession:actor.googleEmailSession,connectionId:bounded(c.req.param('connectionId'),200)!,projectIds:parsed.data.projectIds});
     return c.body(null,204);
   });
-  routes.delete(`${HOSTED_MCP_PATH}/connections/:connectionId`,async c=>{const config=getHostedMcpConfig(c,options.publicOrigin);sameOrigin(c,config.origin);const actor=await session(c);await disconnectHostedConnection(getPool(c),actor.user.id,c.req.param('connectionId'));return c.body(null,204);});
+  routes.delete(`${HOSTED_MCP_PATH}/connections/:connectionId`,async c=>{const config=getHostedMcpConfig(c,options.publicOrigin);sameOrigin(c,config.origin);const actor=await session(c);await disconnectHostedConnection(getPool(c),actor.user.id,bounded(c.req.param('connectionId'),200)!);return c.body(null,204);});
   return routes;
 }
