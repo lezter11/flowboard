@@ -12,7 +12,7 @@ import { getPool, closePool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
 import { createSession, hashSessionToken } from '../src/adapters/session.ts';
 import { createPersonalAccessToken } from '../src/adapters/tokens.ts';
-import { changeHostedProjects, verifyHostedAccessToken, disconnectHostedConnection } from '../src/adapters/hosted-oauth.ts';
+import { changeHostedProjects, hashHostedSecret, verifyHostedAccessToken, disconnectHostedConnection } from '../src/adapters/hosted-oauth.ts';
 import { dispatchHostedMcpRequest, readHostedMcpContext } from '../src/http/hosted-mcp-context.ts';
 
 const origin = 'https://flowboard.example';
@@ -647,11 +647,14 @@ test('actual production Worker uses Node-issued OAuth and a single request conne
     const send = () => worker.fetch(`${origin}${root}`, { method: 'POST', headers: { host: new URL(origin).host, authorization: `Bearer ${grant.access_token}`,
       accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flowboard_create_card', arguments: args } }) });
+    const lastUse = async () => (await pool.query('SELECT g.last_used_at AS at FROM mcp_oauth_connections g JOIN mcp_oauth_access_tokens a ON a.connection_id=g.id WHERE a.token_hash=$1', [hashHostedSecret(grant.access_token)])).rows[0].at;
+    assert.equal(await lastUse(), null, 'a new connection has no use yet');
     const createdResponse = await send();
     const created = await json(createdResponse);
     assert.ok(created.result, JSON.stringify({ status: createdResponse.status, code: created.error?.code, message: created.error?.message }));
     assert.notEqual(created.result?.isError, true, created.result?.content?.[0]?.text ?? 'Missing Worker tool result');
     const first = JSON.parse(created.result.content[0].text);
+    assert.ok(await lastUse(), 'a real tool call through the Worker is noted for Settings');
     const replayed = await json(await send());
     assert.notEqual(replayed.result?.isError, true);
     const second = JSON.parse(replayed.result.content[0].text);

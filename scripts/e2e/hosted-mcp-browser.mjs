@@ -580,7 +580,9 @@ try {
     const connectionId = (await api.pool.query('SELECT id FROM mcp_oauth_connections WHERE client_id=$1', [t.clientId])).rows[0].id;
     await t.page.goto(webOrigin + '/settings?tab=connections', { waitUntil: 'networkidle' });
     const row = t.page.locator(`[data-connection-id="${connectionId}"]`);
-    await expect(row).toContainText('Not recorded');
+    // The app has just used this connection.
+    const used = row.locator('dt', { hasText: 'Last used' }).locator('xpath=following-sibling::dd').locator('time');
+    assert.ok(Math.abs(Date.now() - Date.parse(await used.getAttribute('datetime'))) < 120_000, 'Settings shows when the app last used it');
     await row.getByRole('button', { name: 'Disconnect', exact: true }).click();
     const dialog = t.page.getByRole('dialog', { name: 'Disconnect app?', exact: true });
     await expect(dialog).toContainText(fixture.project.name);

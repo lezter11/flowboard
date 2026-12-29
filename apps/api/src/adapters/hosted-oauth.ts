@@ -299,13 +299,22 @@ export async function refreshHostedTokens(pool:pg.Pool,input:{refreshToken:strin
     await client.query('UPDATE mcp_oauth_refresh_tokens SET consumed_at=clock_timestamp() WHERE id=$1',[token.id]);return issueTokens(client,connection,token.id);
   });
 }
-export async function verifyHostedAccessToken(pool:Database,rawToken:string,resource:string):Promise<HostedOAuthPrincipal|null>{
+export async function verifyHostedAccessToken(pool:pg.Pool,rawToken:string,resource:string):Promise<HostedOAuthPrincipal|null>{
   if(!/^flw_mcp_access_[a-f0-9]{64}$/.test(rawToken))return null;
   // A pre-0047 database must refuse hosted tools before dispatch.
-  const result=await pool.query<{id:string;connection_id:string;user_id:string;scopes:TokenScope[];resource:string;email:string;display_name:string;avatar_url:string|null}>(`SELECT a.id,a.connection_id,g.user_id,a.scopes,a.resource,u.email,u.display_name,u.avatar_url
+  const result=await pool.query<{id:string;connection_id:string;user_id:string;scopes:TokenScope[];resource:string;email:string;display_name:string;avatar_url:string|null;note_use:boolean}>(`SELECT a.id,a.connection_id,g.user_id,a.scopes,a.resource,u.email,u.display_name,u.avatar_url,
+    (g.last_used_at IS NULL OR g.last_used_at<clock_timestamp()-INTERVAL '5 minutes') AS note_use
     FROM mcp_oauth_access_tokens a JOIN mcp_oauth_connections g ON g.id=a.connection_id JOIN users u ON u.id=g.user_id AND (to_jsonb(u)->>'suspended_at') IS NULL
     WHERE to_regclass('mcp_oauth_connection_projects') IS NOT NULL AND a.token_hash=$1 AND a.resource=$2 AND g.resource=$2 AND a.revoked_at IS NULL AND a.expires_at>clock_timestamp() AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`,[hashHostedSecret(rawToken),resource]);
-  const r=result.rows[0];if(!r)return null;return {actor:{id:r.user_id,email:r.email,displayName:r.display_name,avatarUrl:r.avatar_url},connectionId:r.connection_id,accessTokenId:r.id,scopes:r.scopes,resource:r.resource};
+  const r=result.rows[0];if(!r)return null;
+  // Settings shows this time. Never wait for an edit or a write that holds the connection; the next call can note it.
+  // A failed note must not fail a valid call.
+  if(r.note_use)try{
+    await pool.query(`UPDATE mcp_oauth_connections SET last_used_at=clock_timestamp() WHERE id=(
+      SELECT id FROM mcp_oauth_connections WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()
+        AND (last_used_at IS NULL OR last_used_at<clock_timestamp()-INTERVAL '5 minutes') FOR UPDATE SKIP LOCKED)`,[r.connection_id]);
+  }catch(error){console.warn(JSON.stringify({event:'mcp_last_use_skipped',code:(error as {code?:string}|null)?.code??'unknown'}));}
+  return {actor:{id:r.user_id,email:r.email,displayName:r.display_name,avatarUrl:r.avatar_url},connectionId:r.connection_id,accessTokenId:r.id,scopes:r.scopes,resource:r.resource};
 }
 export async function lockHostedOAuthCredential(client:pg.ClientBase,input:{connectionId:string;accessTokenId:string;userId:string;projectId:string|null;requiredScope:TokenScope;resource:string;hideProjectMismatch?:boolean}):Promise<void>{
   if(!await lockActiveUser(client,input.userId))throw HttpError.unauthorized('Invalid, expired or revoked MCP credential.');
