@@ -1125,7 +1125,7 @@ async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Pr
     ORDER BY pr.github_updated_at DESC, pr.id LIMIT 1) AS pull_request`;
 }
 
-async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
+export async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
   return schemaReady('boards', async () => {
     const res = await db.query<{ ready: boolean }>(
       `SELECT EXISTS (

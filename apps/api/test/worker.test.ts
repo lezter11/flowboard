@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { insertWorkspaceForUser } from './support/workspace-fixture.ts';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 import { localDatabaseUrl } from '../src/runtime/local-config.ts';
@@ -267,8 +268,8 @@ test('local workerd: Google account linking uses native requests and refuses pro
   }
 });
 
-test('local workerd: scheduled callback runs purge and outbox jobs against the isolated DB binding',
-  { timeout: 30_000 }, async () => {
+test('scheduled jobs purge old mail and reuse schema checks across ticks in the same environment',
+  { timeout: 30_000 }, async t => {
     const setupPool = getPool();
     await runMigrations(setupPool);
     // The API suites intentionally create malformed and expired trash rows to
@@ -284,10 +285,16 @@ test('local workerd: scheduled callback runs purge and outbox jobs against the i
       ('out_new','ws_wkr','p_wkr','invitation.created','{"providerMessageId":"m"}','delivered',now(),now(),now() - interval '2 days')`);
     // A deployed Worker always has the IMAGES bucket bound; an empty fake stands in for it here.
     const emptyBucket = { put: async () => undefined, get: async () => null, delete: async () => undefined };
-    await worker.scheduled(
-      { scheduledTime: Date.now() },
-      { HYPERDRIVE: { connectionString: localDatabaseUrl(process.env['DATABASE_URL']) }, IMAGES: emptyBucket },
-    );
+    const env = { HYPERDRIVE: { connectionString: localDatabaseUrl(process.env['DATABASE_URL']) }, IMAGES: emptyBucket };
+    const query = pg.Pool.prototype.query;
+    let probes = 0;
+    t.mock.method(pg.Pool.prototype, 'query', function (this: pg.Pool, ...args: unknown[]) {
+      if (String(args[0]).includes("to_regclass('project_github_connections')")) probes++;
+      return Reflect.apply(query, this, args);
+    });
+    await worker.scheduled({ scheduledTime: Date.now() }, env);
+    await worker.scheduled({ scheduledTime: Date.now() }, env);
+    assert.equal(probes, 1);
     const kept = await setupPool.query<{ id: string }>('SELECT id FROM outbox ORDER BY id');
     assert.deepEqual(kept.rows.map((r) => r.id), ['out_new'], 'the 40-day-old settled row was purged by the scheduled job');
   });

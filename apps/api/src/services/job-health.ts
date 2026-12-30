@@ -1,6 +1,6 @@
 import type pg from 'pg';
 
-/** Jobs run every 5 minutes on production and every 15 on UAT. An hour without one success is a real problem. */
+/** Both environments have four scheduled chances to succeed in an hour. */
 export const JOB_OVERDUE = '1 hour';
 
 const TABLE_READY = `SELECT COALESCE(has_table_privilege(to_regclass('job_runs'), 'SELECT') AND has_table_privilege(to_regclass('job_runs'), 'INSERT')

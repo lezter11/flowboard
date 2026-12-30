@@ -5,16 +5,18 @@ import { HttpError } from '../http/errors.ts';
 import { lockBoardAccess } from './board-grants-foundation.ts';
 import { quotaExceeded } from './quotas.ts';
 
-/** Retry until ready so a running Worker sees migration 0037 and its grants immediately. */
-export async function pinnedBoardsReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
-  return schemaReady('pinned-boards', async () => {
-    const result = await db.query<{ ready: boolean }>(
-      `SELECT COALESCE(
+export const pinAccessSql = `COALESCE(
          has_table_privilege(to_regclass('pinned_boards'), 'SELECT') AND
          has_table_privilege(to_regclass('pinned_boards'), 'INSERT') AND
          has_table_privilege(to_regclass('pinned_boards'), 'DELETE'),
          FALSE
-       ) AS ready`,
+       )`;
+
+/** Retry until ready so a running Worker sees migration 0037 and its grants immediately. */
+export async function pinnedBoardsReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
+  return schemaReady('pinned-boards', async () => {
+    const result = await db.query<{ ready: boolean }>(
+      `SELECT ${pinAccessSql} AS ready`,
     );
     return result.rows[0]?.ready === true;
   });
@@ -34,7 +36,7 @@ async function assertUserExists(db: pg.Pool | pg.ClientBase, userId: string, loc
   }
 }
 
-const ACTIVE_ACCESSIBLE_PIN = `
+export const ACTIVE_ACCESSIBLE_PIN = `
   pb.user_id = $1
   AND b.archived = FALSE
   AND p.archived = FALSE
