@@ -1,0 +1,95 @@
+import type pg from 'pg';
+import type { ChangeCheck } from '@flowboard/contracts';
+import type { Limits } from '../services/limits.ts';
+import { boardChangeSql } from './board-change.ts';
+import { readableDefaultBoardJoin } from './default-board.ts';
+import { visibleNotification } from './notifications.ts';
+import { ACTIVE_ACCESSIBLE_PIN, pinAccessSql, pinnedBoardsReady } from './pinned-boards.ts';
+import { hashSessionToken, isLegacyGoogleEmailSession, sessionFrom } from './session.ts';
+
+// These shared predicates normally take the actor as the first parameter.
+// Here PostgreSQL gets that ID from the session in the same statement.
+const forViewer = (sql: string) => sql.replaceAll('$1', 'viewer.id');
+
+const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.pinned_at) ORDER BY pb.board_id)
+  FROM pinned_boards pb
+  JOIN boards b ON b.id=pb.board_id AND b.project_id=pb.project_id AND b.workspace_id=pb.workspace_id
+  JOIN projects p ON p.id=pb.project_id AND p.workspace_id=pb.workspace_id
+  JOIN workspaces w ON w.id=pb.workspace_id
+  WHERE ${forViewer(ACTIVE_ACCESSIBLE_PIN)})`;
+
+// The normal board read allows archived boards. Pins and remembered places
+// hide them, and the project list omits archived boards by default.
+async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
+  const board = await boardChangeSql(pool, probe);
+  const available = !probe || await pinnedBoardsReady(pool);
+  const pinState = available ? `CASE WHEN ${pinAccessSql} THEN ROW(true,${pins})::text END` : 'NULL';
+  return `SELECT tokens.*
+  FROM (
+    SELECT u.id,u.email,u.display_name,u.avatar_url,u.first_name,u.last_name,u.name_confirmed_at,
+           u.google_subject IS NOT NULL AS linked,u.google_email_conflict,u.last_project_id,u.last_board_id
+    ${sessionFrom(cookie)}
+  ) viewer
+  CROSS JOIN LATERAL (
+    WITH my_projects AS (
+      SELECT p.id FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE w.owner_id=viewer.id
+      UNION
+      SELECT project_id FROM project_memberships WHERE user_id=viewer.id AND status='active'
+    ), accessible AS (
+      SELECT p.id,p.workspace_id,p.archived,w.owner_id,pm.role,
+             ROW(p.id,p.workspace_id,p.name,p.description,p.archived,p.version,p.created_at,p.updated_at,
+                 to_jsonb(p)->>'is_sample',w.owner_id=viewer.id,pm.role,dbd.id) AS summary
+      FROM my_projects mine JOIN projects p ON p.id=mine.id JOIN workspaces w ON w.id=p.workspace_id
+      LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=viewer.id AND pm.status='active'
+      ${readableDefaultBoardJoin('viewer.id')}
+    ), readable AS (
+      SELECT b.*, a.archived AS project_archived
+      FROM accessible a JOIN boards b ON b.project_id=a.id AND b.workspace_id=a.workspace_id
+      WHERE a.owner_id=viewer.id OR EXISTS (
+        SELECT FROM board_grants g WHERE g.board_id=b.id AND g.project_id=b.project_id
+          AND g.workspace_id=b.workspace_id AND g.user_id=viewer.id)
+    )
+    SELECT
+    -- Archived projects and sample flags also determine how many projects the owner has used.
+    md5(ROW(viewer, $4::text, $5::boolean,
+      (SELECT array_agg(ROW(id,name,timezone,version,created_at,updated_at) ORDER BY id)
+       FROM workspaces WHERE owner_id=viewer.id),
+      (SELECT array_agg(summary ORDER BY id) FROM accessible),
+      (SELECT id FROM readable WHERE id=viewer.last_board_id AND project_id=viewer.last_project_id
+         AND NOT archived AND NOT project_archived)
+    )::text) AS session,
+    -- Notification cursors also change when the viewer's board access changes.
+    md5(ROW(viewer.id,
+      (SELECT array_agg(ROW(project_id,id,access_revision) ORDER BY id) FROM readable),
+      (SELECT array_agg(id ORDER BY id) FROM accessible WHERE owner_id=viewer.id),
+      (SELECT array_agg(inbox ORDER BY created_at DESC,id DESC) FROM (
+        SELECT n.* FROM notifications n WHERE ${forViewer(visibleNotification)}
+        ORDER BY n.created_at DESC,n.id DESC LIMIT 101
+      ) inbox)
+    )::text) AS notifications,
+    md5(ROW(viewer.id,${pinState})::text) AS pins,
+    (SELECT jsonb_object_agg(request.id, (
+       SELECT ${board} FROM boards b
+       JOIN projects p ON p.id=b.project_id AND p.workspace_id=b.workspace_id
+       JOIN workspaces w ON w.id=b.workspace_id
+       WHERE b.id=request.id AND EXISTS (SELECT FROM readable r WHERE r.id=b.id)
+    )) FROM unnest($2::text[]) request(id)) AS boards,
+    (SELECT jsonb_object_agg(request.id, (
+       SELECT md5(ROW(viewer.id,a.id,a.role,a.summary,
+         (SELECT array_agg(r ORDER BY r.id) FROM readable r WHERE r.project_id=a.id AND NOT r.archived)
+       )::text) FROM accessible a WHERE a.id=request.id
+    )) FROM unnest($3::text[]) request(id)) AS "projectBoards"
+  ) tokens`;
+}
+
+export async function readChanges(pool: pg.Pool, cookie: string, boards: string[], projects: string[], limits: Limits) {
+  const values = [hashSessionToken(cookie), boards, projects, JSON.stringify(limits), isLegacyGoogleEmailSession(cookie)];
+  const run = async (probe: boolean) => pool.query<ChangeCheck>(await changeSql(pool, cookie, probe), values);
+  try {
+    return (await run(false)).rows[0];
+  } catch (error) {
+    // On a rolling upgrade only, ask the same readiness questions as the full reads.
+    if (!['42P01', '42703', '42501'].includes((error as pg.DatabaseError).code ?? '')) throw error;
+    return (await run(true)).rows[0];
+  }
+}

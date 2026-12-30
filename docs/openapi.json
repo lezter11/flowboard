@@ -4629,6 +4629,93 @@
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
     },
+    "/api/v1/changes": {
+      "get": {
+        "operationId": "get_api_v1_changes",
+        "summary": "Compare private change tokens for the signed-in browser",
+        "description": "Compare private change tokens for the signed-in browser",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "boards",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          {
+            "name": "projects",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compare private change tokens for the signed-in browser",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeCheckResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/changes.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/comments/{commentId}": {
       "delete": {
         "operationId": "delete_api_v1_comments_commentId",
@@ -19600,6 +19687,163 @@
         ],
         "additionalProperties": false,
         "x-zod-source": "packages/contracts/src/index.ts:cardSummarySchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "ChangeCheck": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "notifications": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pins": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "boards": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "projectBoards": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "session",
+          "notifications",
+          "pins",
+          "boards",
+          "projectBoards"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:changeCheckSchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "ChangeCheckQuery": {
+        "type": "object",
+        "properties": {
+          "boards": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "projects": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        },
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:changeCheckQuerySchema",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "ChangeCheckResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "notifications": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "pins": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "boards": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "projectBoards": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "session",
+              "notifications",
+              "pins",
+              "boards",
+              "projectBoards"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/index.ts:changeCheckResponseSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "Column": {

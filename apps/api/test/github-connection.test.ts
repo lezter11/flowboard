@@ -5,6 +5,7 @@ import { cleanupGithubRecords } from '../src/adapters/github.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
 import { createPersonalAccessToken } from '../src/adapters/tokens.ts';
 import worker from '../src/runtime/worker.ts';
+import { importTestDatabaseUrl } from './support/import-database.ts';
 import { githubFixture, prPayload, TEST_ORIGIN } from './support/github-fixture.ts';
 
 test('only the Owner and a Project Manager can see or change the connection', async (t) => {
@@ -145,7 +146,7 @@ test('deployed before migration 0033: calm answers, no database errors, then it 
     assert.equal((await f.request('GET', '/cards/card/activity', 'member')).status, 200);
     assert.equal((await f.request('PATCH', '/cards/card', 'member', { expectedVersion: 1, title: 'Still works' })).status, 200);
     await f.pool.query("UPDATE cards SET state='trashed',deleted_at=NOW()-INTERVAL '2 days',deleted_by=$1,restore_until=NOW()-INTERVAL '1 day' WHERE id='private_card'", [f.actors.owner!.user.id]);
-    const url = new URL(process.env['FLOWBOARD_IMPORT_TEST_DATABASE_URL']!);
+    const url = new URL(importTestDatabaseUrl());
     url.searchParams.set('options', `-c search_path=${f.schema}`);
     await worker.scheduled({}, { HYPERDRIVE: { connectionString: url.toString() }, IMAGES: { put: async () => { throw new Error('unexpected write'); }, get: async () => null, delete: async () => {} } } as never);
     assert.equal((await f.pool.query("SELECT state FROM cards WHERE id='private_card'")).rows[0].state, 'purged');

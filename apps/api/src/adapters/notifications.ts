@@ -64,7 +64,7 @@ async function inNotificationTransaction<T>(db: pg.Pool | pg.ClientBase, run: (c
   }
 }
 
-const visibleNotification = `n.user_id=$1 AND EXISTS (
+export const visibleNotification = `n.user_id=$1 AND EXISTS (
   SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id
   WHERE p.id=n.project_id AND p.workspace_id=n.workspace_id AND
     (w.owner_id=$1 OR (

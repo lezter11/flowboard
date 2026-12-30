@@ -87,6 +87,14 @@ Manager configures its project/boards, invites/changes/removes member/viewer, tr
 
 Grant check and mutation serialize under a common lock order: owner/workspace or project grant guard, project state, board coordination row, sorted cards. Revocation winning first denies the later write; write winning first records its event before revocation. Do not hold locks while parsing/uploading/sending email. Active-project/board guards also stop writes after archive. Reads authorize at the request, not via a stale cache.
 
+## Browser change checks
+
+`GET /api/v1/changes?boards=a,b&projects=p` accepts a browser session cookie. Each optional list accepts up to 25 distinct IDs. Invalid queries return 422. A missing or invalid session returns 401. Browser-only token rules apply. Responses are private and must never be cached.
+
+Compare each opaque value in `data.session`, `notifications`, `pins`, `boards[id]` and `projectBoards[id]` with the last successful check. Refetch the matching session, notifications, pinned boards, board snapshot or project board list on a change. A null entry means the item is missing or inaccessible. Clear any saved copy immediately. An unchanged value only covers the signed-in person's view. A token may change even if the visible answer stays the same. Set the Worker variable `CHANGE_CHECK=off` to return 404 and resume individual checks. Omit it to enable the route.
+
+Production scheduled jobs run every 15 minutes. Invitation email still sends immediately after commit. A retry runs on the first scheduled tick after its backoff expires. Job health uses a one-hour threshold. The daily summary job handles up to 15 people per tick during their three-hour morning window. That allows at most 180 recipients in one time zone even when the daily cap is 250.
+
 ## Account, project and invitations (S1)
 
 | Method and route | Input/result and authority |

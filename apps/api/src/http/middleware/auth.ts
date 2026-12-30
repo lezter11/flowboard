@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { HttpError } from '../errors.ts';
 import { getSessionWithUser, isLegacyGoogleEmailSession } from '../../adapters/session.ts';
@@ -60,6 +60,10 @@ export const personalAccessTokenMiddleware: MiddlewareHandler = async (c, next) 
   await next();
 };
 
+export function browserCookie(c: Context) {
+  return getCookie(c, SESSION_COOKIE_NAME) || getCookie(c, 'session');
+}
+
 export const authMiddleware: MiddlewareHandler = async (c, next) => {
   // The global middleware consumed the private Request identity before a body
   // limiter could replace raw Request. These values are server context only.
@@ -71,7 +75,7 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
     return personalAccessTokenMiddleware(c, next);
   }
 
-  const sessionId = getCookie(c, SESSION_COOKIE_NAME) || getCookie(c, 'session');
+  const sessionId = browserCookie(c);
   if (!sessionId) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
   }
@@ -107,7 +111,7 @@ export const optionalAuthMiddleware: MiddlewareHandler = async (c, next) => {
     return personalAccessTokenMiddleware(c, next);
   }
 
-  const sessionId = getCookie(c, SESSION_COOKIE_NAME) || getCookie(c, 'session');
+  const sessionId = browserCookie(c);
   if (sessionId) {
     const sessionData = await getSessionWithUser(sessionId);
     if (sessionData) {

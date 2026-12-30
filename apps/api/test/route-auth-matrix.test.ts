@@ -9,10 +9,10 @@ const normalize=(path:string)=>path.replace(/:([A-Za-z][A-Za-z0-9]*)/g,'{$1}');
 const key=(op:(typeof OPENAPI_ROUTES)[number])=>op.method+' '+(op.basePath??'/api/v1')+op.path;
 const output=process.env['FLOWBOARD_AUTH_MATRIX_EVIDENCE_PATH'];
 const result:any={kind:'generated_mounted_authentication_matrix_not_approval',inventory:[],cells:[],publicExemptions:[],notCovered:[],approval:null,score:null};
-const uri=process.env['FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL'];
+const uri=process.env['FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL'] ?? process.env['DATABASE_URL'];
 
 test('generated route auth matrix: mounted inventory, every bearer boundary, sessions and real private targets',{
-  skip:!uri&&'Set isolated identity-extra PostgreSQL URL',timeout:120000,
+  skip:!uri&&'Set a disposable local PostgreSQL URL',timeout:120000,
 },async(t)=>{
   const f=await routeAuthFixture(t);
   t.after(async()=>{if(output)await fs.writeFile(output,JSON.stringify(result,null,2)+'\n');});
@@ -102,6 +102,7 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
   // Existing real targets, with actor-owned foreign context and with project membership but no board grant.
   // These are selected meaningful privacy cases; unlisted resource/write workflows remain explicit gaps.
   const targetReads:Record<string,{foreign:number;grantless:number;empty?:boolean}>={
+    'GET /api/v1/changes':{foreign:200,grantless:200},
     'GET /api/v1/me/pinned-boards':{foreign:200,grantless:200},
     'GET /api/v1/projects/{projectId}':{foreign:404,grantless:200},
     'GET /api/v1/projects/{projectId}/boards':{foreign:404,grantless:200,empty:true},
