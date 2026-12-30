@@ -4,6 +4,8 @@ import type { QueryKey } from '@tanstack/react-query';
 export type LiveKey = { key: QueryKey; boardIds?: string[] };
 type Scope = { boards: string[]; projects: string[] };
 const overviewMs = 5 * 60_000;
+/** Project totals move with every card, so a busy board refreshes them once a minute at most. */
+const overviewGapMs = 60_000;
 
 export function changeScope(live: LiveKey[]): Scope | null {
   const boards = new Set<string>();
@@ -69,6 +71,11 @@ export function createChangePoll(options: {
       const started = now();
       if (previous && token === previous.token && started - previous.at < limit) {
         due = Math.min(due, previous.at + limit);
+        next.set(id, previous);
+        return;
+      }
+      if (previous && entry.key[0] === 'project-overview' && started - previous.at < overviewGapMs) {
+        due = Math.min(due, previous.at + overviewGapMs);
         next.set(id, previous);
         return;
       }

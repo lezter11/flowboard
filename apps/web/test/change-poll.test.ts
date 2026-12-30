@@ -58,12 +58,12 @@ test('after the first verified reads, one quiet minute costs four checks; edits,
   assert.equal(scheduler.state.lastSuccessAt, Date.now());
   data.boards.b = '2';
   await tick();
-  assert.deepEqual(requests.slice(4), [url, 'board', 'project-overview']);
+  assert.deepEqual(requests.slice(4), [url, 'board']);
   data.boards.b = null;
   await tick();
-  assert.deepEqual(requests.slice(7), [url, 'board', 'project-overview']);
+  assert.deepEqual(requests.slice(6), [url, 'board']);
   await tick();
-  assert.deepEqual(requests.slice(10), [url]);
+  assert.deepEqual(requests.slice(8), [url]);
   status = 401;
   await tick();
   assert.equal(scheduler.state.stopped, true);
@@ -182,4 +182,20 @@ test('transport and server failures reach backoff and keep the previous check pe
   assert.equal(reads, 0);
   await poll(live);
   assert.equal(reads, live.length);
+});
+
+test('project totals wait a minute between refreshes on a busy board, then catch up', async () => {
+  const data = snapshot();
+  let clock = 0;
+  const reads: string[] = [];
+  const poll = createChangePoll({ check: async () => structuredClone(data), held: () => false, now: () => clock,
+    refresh: async key => { reads.push(String(key[0])); return true; } });
+  await poll(live);
+  reads.length = 0;
+  data.boards.b = '2'; clock = 15_000;
+  assert.equal(await poll(live), 45_000);
+  assert.deepEqual(reads, ['board']);
+  clock = 60_000;
+  await poll(live);
+  assert.deepEqual(reads, ['board', 'project-overview']);
 });
