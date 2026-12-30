@@ -1,3 +1,4 @@
+import { writeHeaders } from './live.ts';
 import {
   hostedMcpAuthorizationViewSchema, hostedMcpDecisionResponseSchema, hostedMcpConnectionsResponseSchema,
   type HostedMcpDecisionInput,
@@ -14,7 +15,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, options: R
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal });
+    const response = await fetch(path, { ...options, headers: writeHeaders(options), credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal });
     const retry = response.headers.get('retry-after');
     const retryAfter = retry && /^\d+$/.test(retry) ? Math.min(Number(retry), 3600) : null;
     if (response.ok && response.status !== expectedStatus) throw new ApiError(502, 'MCP_INVALID_RESPONSE', 'Unexpected connection status.');

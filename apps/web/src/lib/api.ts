@@ -1,5 +1,7 @@
+import { tabId, writeHeaders } from './live.ts';
 import { allBoardGrants, allPeople } from './group-actions.ts';
 import {
+  LIVE_TAB_HEADER,
   type ChangeCheck,
   type GetSessionResponse,
   type GoogleLinkStartResponse,
@@ -134,7 +136,7 @@ async function download<T>(path: string, read: (response: Response) => Promise<T
 
 export async function request<T>(path: string, { limitMs, ...options }: RequestInit & { limitMs?: number } = {}): Promise<T> {
   const url = path;
-  const headers = new Headers(options.headers || {});
+  const headers = writeHeaders(options);
   
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
@@ -175,6 +177,7 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', path);
+    xhr.setRequestHeader(LIVE_TAB_HEADER, tabId());
     xhr.withCredentials = true;
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     let stalled = false; let timer: ReturnType<typeof setTimeout>;
