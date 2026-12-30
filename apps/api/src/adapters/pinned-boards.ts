@@ -36,20 +36,20 @@ async function assertUserExists(db: pg.Pool | pg.ClientBase, userId: string, loc
   }
 }
 
-export const ACTIVE_ACCESSIBLE_PIN = `
-  pb.user_id = $1
+export const activeAccessiblePin = (actor = '$1') => `
+  pb.user_id = ${actor}
   AND b.archived = FALSE
   AND p.archived = FALSE
   AND (
-    w.owner_id = $1
+    w.owner_id = ${actor}
     OR (
       EXISTS (
         SELECT 1 FROM project_memberships pm
-        WHERE pm.project_id = p.id AND pm.user_id = $1 AND pm.status = 'active'
+        WHERE pm.project_id = p.id AND pm.user_id = ${actor} AND pm.status = 'active'
       )
       AND EXISTS (
         SELECT 1 FROM board_grants bg
-        WHERE bg.board_id = b.id AND bg.project_id = p.id AND bg.workspace_id = p.workspace_id AND bg.user_id = $1
+        WHERE bg.board_id = b.id AND bg.project_id = p.id AND bg.workspace_id = p.workspace_id AND bg.user_id = ${actor}
       )
     )
   )`;
@@ -75,7 +75,7 @@ export async function listPinnedBoards(pool: pg.Pool, userId: string): Promise<P
      JOIN boards b ON b.id = pb.board_id AND b.project_id = pb.project_id AND b.workspace_id = pb.workspace_id
      JOIN projects p ON p.id = pb.project_id AND p.workspace_id = pb.workspace_id
      JOIN workspaces w ON w.id = pb.workspace_id
-     WHERE ${ACTIVE_ACCESSIBLE_PIN}
+     WHERE ${activeAccessiblePin()}
      ORDER BY pb.pinned_at ASC, pb.board_id ASC
      LIMIT $2`,
     [userId, MAX_PINNED_BOARDS],
@@ -160,7 +160,7 @@ export async function pinBoard(pool: pg.Pool, userId: string, boardId: string): 
     // could produce six pins. Read other projects without locking their
     // parents, since sample removal may already be cascading into their pins.
     const slots = await client.query<{ board_id: string; usable: boolean }>(
-      `SELECT pb.board_id, (${ACTIVE_ACCESSIBLE_PIN}) AS usable
+      `SELECT pb.board_id, (${activeAccessiblePin()}) AS usable
        FROM pinned_boards pb
        JOIN boards b ON b.id = pb.board_id AND b.project_id = pb.project_id AND b.workspace_id = pb.workspace_id
        JOIN projects p ON p.id = pb.project_id AND p.workspace_id = pb.workspace_id

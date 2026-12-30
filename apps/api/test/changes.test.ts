@@ -6,6 +6,7 @@ import { dispatchHostedMcpRequest } from '../src/http/hosted-mcp-context.ts';
 import { createPersonalAccessToken } from '../src/adapters/tokens.ts';
 import { createSession } from '../src/adapters/session.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
+import { schemaReady, withSchemaCache } from '../src/adapters/schema-ready.ts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 
 test('one PostgreSQL statement includes sign-in, grant checks and all five reads', async t => {
@@ -26,6 +27,12 @@ test('one PostgreSQL statement includes sign-in, grant checks and all five reads
     assert.doesNotMatch(statements[0]!, /\b(BEGIN|COMMIT)\b|;/i);
     return changeCheckResponseSchema.parse(await res.json()).data;
   }
+  await f.pool.query("UPDATE workspaces SET timezone='Invalid/Zone' WHERE id='ws'");
+  const invalid = await f.request('GET', path, 'owner');
+  assert.equal(invalid.status, 503);
+  assert.equal((await invalid.json() as {error: {code: string}}).error.code, 'CONFIG_ERROR');
+  assert.equal(statements.filter(sql => sql.includes('SELECT tokens.*')).length, 1);
+  await f.pool.query("UPDATE workspaces SET timezone='UTC' WHERE id='ws'");
   const first = await read('owner');
   assert.deepEqual(await read('owner'), first);
   assert.ok(first.boards.brd && first.projectBoards.prj);
@@ -89,4 +96,23 @@ test('change checks work across optional migrations and notice the upgrade', asy
   const after = await f.request('GET', '/changes?boards=brd');
   const current = changeCheckResponseSchema.parse(await after.json()).data;
   assert.notEqual(current.pins, old.pins);
+});
+
+test('a schema failure clears remembered answers before the retry', async t => {
+  const f = await lifecycleFixture(t);
+  await withSchemaCache({}, async () => {
+    await schemaReady('test-probe', async () => true);
+    const original = f.pool.query.bind(f.pool);
+    let retried = false;
+    t.mock.method(f.pool, 'query', async (sql: string, params: unknown[]) => {
+      if (!retried && sql.includes('SELECT tokens.*')) {
+        retried = true;
+        throw Object.assign(new Error('missing column'), { code: '42703' });
+      }
+      assert.equal(await schemaReady('test-probe', async () => false), false);
+      return original(sql, params);
+    });
+    assert.equal((await f.request('GET', '/changes', 'owner')).status, 200);
+    assert.ok(retried);
+  });
 });

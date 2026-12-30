@@ -15,17 +15,8 @@ import {deleteCommentInputSchema} from '@flowboard/contracts';
 import {hostedMcpMatrixFixture} from './hosted-mcp-matrix-fixture.ts';
 
 export async function routeAuthFixture(t:TestContext){
-  // This fixture creates and drops only its own random schema. Local runs can
-  // use the disposable harness when the separate identity database is absent.
-  const extra = process.env['FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL'];
-  const uri = extra ?? process.env['DATABASE_URL']!;
-  const u = new URL(uri);
-  assert.ok(['postgres:', 'postgresql:'].includes(u.protocol));
-  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
-  assert.ok(u.port && !['55432','55479'].includes(u.port));
-  assert.equal(u.username, 'flowboard_harness');
-  assert.equal(u.pathname, extra === undefined ? '/flowboard_harness' : '/flowboard_identity_extra_test');
-  assert.equal(u.search, '');
+  const uri=process.env['FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL']!;
+  const u=new URL(uri);assert.ok(['postgres:','postgresql:'].includes(u.protocol));assert.ok(['127.0.0.1','localhost','[::1]'].includes(u.hostname));assert.ok(u.port&&!['55432','55479'].includes(u.port));assert.equal(u.username,'flowboard_harness');assert.equal(u.pathname,'/flowboard_identity_extra_test');assert.equal(u.search,'');
   const previousCursorSecret=process.env['CURSOR_SECRET'];
   process.env['CURSOR_SECRET']=crypto.randomBytes(32).toString('hex');
   t.after(()=>{if(previousCursorSecret===undefined)delete process.env['CURSOR_SECRET'];else process.env['CURSOR_SECRET']=previousCursorSecret;});

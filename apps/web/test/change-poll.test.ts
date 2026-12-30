@@ -87,7 +87,7 @@ test('a busy, failed or held read cannot consume a change, including edits durin
   });
   await poll([board]);
   // The check answered, so one failed read is tried again on the next tick instead of slowing every other read.
-  assert.ok(await poll([board]) >= 1000);
+  assert.ok((await poll([board])).result === 'partial');
   await poll([board]);
   held = false;
   await poll([board]);
@@ -116,19 +116,20 @@ test('filtered views and counts track their own reads, unmatched keys stay live,
   assert.equal(reads.length, keys.length);
 });
 
-test('overflow refreshes everyone and a missing endpoint switches to ordinary reads for the page', async () => {
-  const many = Array.from({length:26}, (_,i) => ({key:['board',String(i)]}));
-  assert.equal(changeScope(many), null);
-  assert.equal(changeScope(many.map(({key}) => ({key:['boards',key[1]]}))), null);
+test('a missing endpoint is checked again after ten minutes', async () => {
+  let now = 0;
   let checks = 0;
   let reads = 0;
-  const poll = createChangePoll({check: async () => { checks++; throw {status:404}; },
+  const poll = createChangePoll({now: () => now, check: async () => { checks++; throw {status:404}; },
     held: () => false, refresh: async () => { reads++; return true; }});
-  await poll(many);
+  await poll([board]);
   await poll(live);
   await poll(live);
   assert.equal(checks, 1);
-  assert.equal(reads, 26 + 2 * live.length);
+  assert.equal(reads, 1 + 2 * live.length);
+  now = 600_000;
+  await poll(live);
+  assert.equal(checks, 2);
 });
 
 test('a save starting during the check defers the read without advancing the age', async t => {
@@ -148,7 +149,7 @@ test('a save starting during the check defers the read without advancing the age
   });
   const scheduler = createPoller({
     isVisible: () => true, isHeld: () => busy, random: () => 0.5,
-    run: async () => (await poll([board])) === 0 ? 'deferred' : 'ok',
+    run: async () => (await poll([board])).result,
   });
   scheduler.start();
   t.mock.timers.tick(15_000);
@@ -193,9 +194,118 @@ test('project totals wait a minute between refreshes on a busy board, then catch
   await poll(live);
   reads.length = 0;
   data.boards.b = '2'; clock = 15_000;
-  assert.equal(await poll(live), 45_000);
+  assert.equal((await poll(live)).maxWait, 45_000);
   assert.deepEqual(reads, ['board']);
   clock = 60_000;
   await poll(live);
   assert.deepEqual(reads, ['board', 'project-overview']);
+});
+
+test('busy queries back off, reset after success and cost no checks during a hold', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let checks = 0;
+  let held = false;
+  const poll = createChangePoll({
+    check: async () => { checks++; return snapshot(); },
+    held: () => held, refresh: async () => checks === 7,
+  });
+  const scheduler = createPoller({
+    isVisible: () => true, isHeld: () => held, random: () => 0.5,
+    run: async () => (await poll([{ key: ['card', 'c'] }])).result,
+  });
+  scheduler.start();
+  const advance = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  let expected = 0;
+  for (const seconds of [15, 1, 2, 4, 8, 15, 15]) {
+    await advance(seconds * 1000 - 1);
+    assert.equal(checks, expected);
+    await advance(1);
+    assert.equal(checks, ++expected);
+  }
+  scheduler.activity();
+  held = true;
+  await advance(15_000);
+  assert.equal(checks, 7);
+  held = false;
+  await advance(1000);
+  assert.equal(checks, 8);
+  await advance(1000);
+  assert.equal(checks, 9);
+  scheduler.stop();
+});
+
+test('partial reads preserve age and failures, retry at normal speed and only retry the broken key', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const reads: unknown[] = [];
+  const poll = createChangePoll({ check: async () => snapshot(), held: () => false,
+    refresh: async key => {
+      reads.push(key[0]);
+      if (key[0] === 'board') throw {status: 503};
+      return true;
+    } });
+  let ticks = 0;
+  const scheduler = createPoller({ isVisible: () => true, random: () => 0.5,
+    run: async () => ++ticks === 1 ? 'failed' : (await poll([board, {key:['session']}])).result });
+  scheduler.start();
+  for (const ms of [15000, 30000, 15000]) {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(scheduler.state.lastSuccessAt, null);
+    assert.equal(scheduler.state.failures, 1);
+  }
+  assert.deepEqual(reads, ['board', 'session', 'board']);
+  scheduler.stop();
+  const legacy = createChangePoll({ check: async () => { throw {status:404}; }, held: () => false,
+    refresh: async () => { throw new Error('offline'); } });
+  await assert.rejects(legacy(live), /offline/);
+});
+
+test('older notification pages keep refreshing beyond the token window', async () => {
+  let reads = 0;
+  const poll = createChangePoll({check: async () => snapshot(), held: () => false,
+    refresh: async () => { reads++; return true; }});
+  for (const lengths of [[50,51], [51,51], [1,1,1]]) {
+    const feed = { key: ['notifications','me'], pages: lengths.map(n => ({data: Array(n)})) };
+    await poll([feed]);
+    await poll([feed]);
+  }
+  assert.equal(reads, 5);
+});
+
+test('a refused project overview stays quiet until access returns', async () => {
+  const data = snapshot();
+  data.projectBoards.p = null;
+  let reads = 0;
+  const poll = createChangePoll({check: async () => data, held: () => false,
+    refresh: async () => { reads++; throw {status:404}; }});
+  await poll([live[5]!]);
+  await poll([live[5]!]);
+  assert.equal(reads, 1);
+});
+
+test('large checks wait for all parts and never apply an incomplete response', async () => {
+  const ids = Array.from({ length: 26 }, (_, i) => String(i));
+  const keys = ids.flatMap(id => [{key:['board',id]}, {key:['boards',id]}]);
+  assert.deepEqual(changeScope(keys)?.map(part => [part.boards.length,part.projects.length]), [[25,25],[1,1]]);
+  let reads = 0;
+  let answered = 0;
+  let fail = true;
+  const poll = createChangePoll({held: () => false, check: async scope => {
+    if (scope.boards.length === 1 && fail) throw new Error('second part failed');
+    await new Promise(resolve => setImmediate(resolve));
+    answered++;
+    return {...snapshot(), boards: Object.fromEntries(scope.boards.map(id => [id,id])),
+      projectBoards: Object.fromEntries(scope.projects.map(id => [id,id]))};
+  }, refresh: async () => { assert.equal(answered, 2); reads++; return true; }});
+  await assert.rejects(poll(keys), /second part failed/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 0);
+  fail = false;
+  answered = 0;
+  await poll(keys);
+  await poll(keys);
+  assert.equal(reads, 52);
 });

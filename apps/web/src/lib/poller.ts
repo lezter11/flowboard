@@ -4,7 +4,7 @@
  * Applies +-20% jitter, backs off x2 up to 2 min after
  * failures, resets on success, and stops for good when `run` reports the session ended.
  */
-export type TickResult = 'ok' | 'failed' | 'signedOut' | 'deferred';
+export type TickResult = 'ok' | 'failed' | 'signedOut' | 'deferred' | 'held' | 'partial';
 
 export interface PollerOptions {
   run: () => Promise<TickResult>;
@@ -53,6 +53,7 @@ export function createPoller(options: PollerOptions) {
 
   const state: PollerState = { lastSuccessAt: null, failures: 0, stopped: false };
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let retryMs = 1000;
   let running = false;
   let wakePending = false;
   let started = false;
@@ -86,18 +87,24 @@ export function createPoller(options: PollerOptions) {
     if (result === 'signedOut') { state.stopped = true; emit(); return; }
     const wake = wakePending;
     wakePending = false;
-    if (result === 'deferred') { schedule(1000); return; }
+    if (result === 'held') { schedule(1000); return; }
+    if (result === 'deferred') {
+      schedule(retryMs);
+      retryMs = Math.min(15_000, retryMs * 2);
+      return;
+    }
+    retryMs = 1000;
     const recovered = state.failures > 0 && result === 'ok';
-    if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else state.failures += 1;
+    if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else if (result === 'failed') state.failures += 1;
     emit();
     if (wake && result === 'ok' && options.isVisible()) {
       schedule(Math.max(0, lastRunAt + minGapMs - now()));
       return;
     }
-    const idle = !recovered && state.failures === 0 && now() - lastActivityAt >= IDLE_AFTER_MS;
+    const idle = !recovered && result !== 'failed' && now() - lastActivityAt >= IDLE_AFTER_MS;
     const interval = idle ? Math.max(intervalMs, IDLE_INTERVAL_MS) : intervalMs;
-    const delay = nextDelay(state.failures, { intervalMs: interval, jitter, maxBackoffMs, random });
-    schedule(state.failures ? delay : Math.min(delay, options.maxWait?.() ?? Infinity), idle);
+    const delay = nextDelay(result === 'failed' ? state.failures : 0, { intervalMs: interval, jitter, maxBackoffMs, random });
+    schedule(result === 'failed' ? delay : Math.min(delay, options.maxWait?.() ?? Infinity), idle);
   }
 
   return {

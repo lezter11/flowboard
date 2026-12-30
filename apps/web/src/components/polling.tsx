@@ -59,13 +59,18 @@ export function PollingProvider({ children }: { children: ReactNode }) {
         const active = Array.from(keys.current.values()).filter(({ key }) =>
           queryClient.getQueryCache().find({ queryKey: key, exact: true })?.isActive());
         const live = active.map(({ key }) => {
+          if (key[0] === 'notifications') {
+            const feed = queryClient.getQueryData<{ pages: { data: unknown[] }[] }>(key);
+            return { key, pages: feed?.pages };
+          }
           if (key[0] !== 'project-overview') return { key };
           const boards = queryClient.getQueryData<{ id: string; isArchived: boolean }[]>(['boards', key[1]]);
           return { key, boardIds: boards?.filter(board => !board.isArchived).map(board => board.id) };
         });
         try {
-          maxWait = await poll(live);
-          return maxWait === 0 ? 'deferred' : 'ok';
+          const tick = await poll(live);
+          maxWait = tick.maxWait;
+          return tick.result;
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) {
             if (!disposed) void queryClient.invalidateQueries({ queryKey: ['session'] });

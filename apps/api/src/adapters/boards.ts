@@ -40,6 +40,10 @@ async function requireBoardRead(client: pg.Pool | pg.ClientBase, boardId: string
   return role;
 }
 
+export function calendarError() {
+  return HttpError.serviceUnavailable('Workspace calendar configuration is unavailable.', 'CONFIG_ERROR');
+}
+
 export function getWorkspaceToday(timezone = 'UTC'): string {
   try {
     const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -50,7 +54,7 @@ export function getWorkspaceToday(timezone = 'UTC'): string {
     });
     return formatter.format(new Date());
   } catch {
-    throw HttpError.serviceUnavailable('Workspace calendar configuration is unavailable.', 'CONFIG_ERROR');
+    throw calendarError();
   }
 }
 

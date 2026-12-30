@@ -4,19 +4,17 @@ import type { Limits } from '../services/limits.ts';
 import { boardChangeSql } from './board-change.ts';
 import { readableDefaultBoardJoin } from './default-board.ts';
 import { visibleNotification } from './notifications.ts';
-import { ACTIVE_ACCESSIBLE_PIN, pinAccessSql, pinnedBoardsReady } from './pinned-boards.ts';
+import { activeAccessiblePin, pinAccessSql, pinnedBoardsReady } from './pinned-boards.ts';
 import { hashSessionToken, isLegacyGoogleEmailSession, sessionFrom } from './session.ts';
-
-// These shared predicates normally take the actor as the first parameter.
-// Here PostgreSQL gets that ID from the session in the same statement.
-const forViewer = (sql: string) => sql.replaceAll('$1', 'viewer.id');
+import { invalidateSchemaOnError } from './schema-ready.ts';
+import { calendarError } from './boards.ts';
 
 const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.pinned_at) ORDER BY pb.board_id)
   FROM pinned_boards pb
   JOIN boards b ON b.id=pb.board_id AND b.project_id=pb.project_id AND b.workspace_id=pb.workspace_id
   JOIN projects p ON p.id=pb.project_id AND p.workspace_id=pb.workspace_id
   JOIN workspaces w ON w.id=pb.workspace_id
-  WHERE ${forViewer(ACTIVE_ACCESSIBLE_PIN)})`;
+  WHERE ${activeAccessiblePin('viewer.id')})`;
 
 // The normal board read allows archived boards. Pins and remembered places
 // hide them. The project list token includes archived boards, for the list that shows them.
@@ -63,7 +61,7 @@ async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
       (SELECT array_agg(ROW(project_id,id,access_revision) ORDER BY id) FROM readable),
       (SELECT array_agg(id ORDER BY id) FROM accessible WHERE owner_id=viewer.id),
       (SELECT array_agg(inbox ORDER BY created_at DESC,id DESC) FROM (
-        SELECT n.* FROM notifications n WHERE ${forViewer(visibleNotification)}
+        SELECT n.* FROM notifications n WHERE ${visibleNotification('viewer.id')}
         ORDER BY n.created_at DESC,n.id DESC LIMIT 101
       ) inbox)
     )::text) AS notifications,
@@ -88,6 +86,9 @@ export async function readChanges(pool: pg.Pool, cookie: string, boards: string[
   try {
     return (await run(false)).rows[0];
   } catch (error) {
+    invalidateSchemaOnError(error as Error);
+    // PostgreSQL rejects an unknown time zone when computing the board date.
+    if ((error as pg.DatabaseError).code === '22023' && /time zone/i.test(String(error))) throw calendarError();
     // On a rolling upgrade only, ask the same readiness questions as the full reads.
     if (!['42P01', '42703', '42501'].includes((error as pg.DatabaseError).code ?? '')) throw error;
     return (await run(true)).rows[0];

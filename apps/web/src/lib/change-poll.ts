@@ -1,13 +1,13 @@
 import { MAX_CHANGE_CHECK_IDS, type ChangeCheck } from '@flowboard/contracts';
 import type { QueryKey } from '@tanstack/react-query';
 
-export type LiveKey = { key: QueryKey; boardIds?: string[] };
+export type LiveKey = { key: QueryKey; boardIds?: string[]; pages?: { data: unknown[] }[] };
 type Scope = { boards: string[]; projects: string[] };
 const overviewMs = 5 * 60_000;
 /** Project totals move with every card, so a busy board refreshes them once a minute at most. */
 const overviewGapMs = 60_000;
 
-export function changeScope(live: LiveKey[]): Scope | null {
+export function changeScope(live: LiveKey[]): Scope[] | null {
   const boards = new Set<string>();
   const projects = new Set<string>();
   for (const { key: [kind, id], boardIds } of live) {
@@ -16,20 +16,35 @@ export function changeScope(live: LiveKey[]): Scope | null {
     if (kind === 'boards' || kind === 'project-overview') projects.add(id);
     for (const board of boardIds ?? []) boards.add(board);
   }
-  const scope = { boards: [...boards].sort(), projects: [...projects].sort() };
-  return Object.values(scope).some(ids => ids.length > MAX_CHANGE_CHECK_IDS || ids.join(',').length > 4000 ||
-    ids.some(id => !/^[A-Za-z0-9_-]{1,200}$/.test(id))) ? null : scope;
+  const parts: Scope[] = [{ boards: [], projects: [] }];
+  for (const kind of ['boards', 'projects'] as const) {
+    const ids = kind === 'boards' ? boards : projects;
+    let index = 0;
+    for (const id of [...ids].sort()) {
+      if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) return null;
+      const list = parts[index]![kind];
+      if (list.length === MAX_CHANGE_CHECK_IDS || list.join(',').length + 1 + id.length > 4000) {
+        index++;
+        parts[index] ??= { boards: [], projects: [] };
+      }
+      parts[index]![kind].push(id);
+    }
+  }
+  return parts;
 }
 
-function revision({ key: [kind, id], boardIds }: LiveKey, changes: ChangeCheck) {
+function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: ChangeCheck) {
   switch (kind) {
     case 'session': return changes.session;
-    case 'notifications': return changes.notifications;
+    case 'notifications':
+      if (pages && (pages.length > 2 || pages.reduce((n, page) => n + page.data.length, 0) > 101)) return undefined;
+      return changes.notifications;
     case 'pinned-boards': return changes.pins;
     case 'boards': return changes.projectBoards[String(id)];
     case 'board':
     case 'board-stats': return changes.boards[String(id)];
     case 'project-overview':
+      if (changes.projectBoards[String(id)] === null) return null;
       if (!boardIds) return undefined;
       return JSON.stringify([changes.session, changes.projectBoards[String(id)],
         boardIds.map(board => [board, changes.boards[board]])]);
@@ -47,19 +62,27 @@ export function createChangePoll(options: {
 }) {
   const now = options.now ?? Date.now;
   let applied = new Map<string, Applied>();
-  let legacy = false;
+  let retryCheckAt = 0;
 
   return async (live: LiveKey[]) => {
     const scope = changeScope(live);
     let changes: ChangeCheck | undefined;
-    if (scope && !legacy) {
-      try { changes = await options.check(scope); }
+    if (scope && now() >= retryCheckAt) {
+      try {
+        // Wait for every part before starting any read. Use the first part for shared tokens.
+        const parts = await Promise.all(scope.map(part => options.check(part)));
+        changes = { ...parts[0]!, boards: {}, projectBoards: {} };
+        for (const part of parts) {
+          Object.assign(changes.boards, part.boards);
+          Object.assign(changes.projectBoards, part.projectBoards);
+        }
+      }
       catch (error) {
         if ((error as {status?: number})?.status !== 404) throw error;
-        legacy = true;
+        retryCheckAt = now() + 10 * 60_000;
       }
     }
-    if (options.held()) return 0;
+    if (options.held()) return { result: 'held', maxWait: Infinity } as const;
     let deferred = false;
     let due = Infinity;
     const next = new Map<string, Applied>();
@@ -105,6 +128,9 @@ export function createChangePoll(options: {
     // only a tick where every read failed counts as trouble.
     const transport = errors.filter(error => !error?.status || error.status >= 500);
     if (!changes && transport.length > 0 && transport.length === results.length) throw transport[0];
-    return deferred || options.held() ? 0 : Math.max(1000, due - now());
+    const maxWait = Math.max(1000, due - now());
+    if (options.held()) return { result: 'held', maxWait } as const;
+    if (transport.length) return { result: 'partial', maxWait } as const;
+    return { result: deferred ? 'deferred' : 'ok', maxWait } as const;
   };
 }

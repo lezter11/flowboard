@@ -268,7 +268,7 @@ test('local workerd: Google account linking uses native requests and refuses pro
   }
 });
 
-test('scheduled jobs purge old mail and reuse schema checks across ticks in the same environment',
+test('local workerd: scheduled callback runs purge and outbox jobs against the isolated DB binding',
   { timeout: 30_000 }, async t => {
     const setupPool = getPool();
     await runMigrations(setupPool);
