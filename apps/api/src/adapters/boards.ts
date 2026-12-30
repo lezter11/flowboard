@@ -1,3 +1,4 @@
+import { activeSessions, boardReaders, changed } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { githubTablesReady } from './github.ts';
 import { boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
@@ -166,8 +167,9 @@ export async function createBoard(
   await acquireWriteGrantLock(client, projectId, actorId, 'manager');
 
   // 2. Fetch project workspace_id
-  const prjRes = await client.query<{ id: string; workspace_id: string }>(
-    `SELECT id, workspace_id FROM projects WHERE id = $1`,
+  const prjRes = await client.query<{ id: string; workspace_id: string; readers: string[] }>(
+    `SELECT p.id, p.workspace_id, ${activeSessions('w.owner_id', 'readers')}
+     FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE p.id = $1`,
     [projectId],
   );
   if (prjRes.rows.length === 0 || !prjRes.rows[0]) {
@@ -220,6 +222,7 @@ export async function createBoard(
     );
   }
 
+  changed('notifySessions', ...prjRes.rows[0].readers);
   // Board-scoped: only people who can read the new board see this row.
   await recordActivity(client, {
     workspaceId,
@@ -371,6 +374,7 @@ export async function updateBoard(
 
   // 4. Update board. Each field changes only when the caller sent it; null clears the description.
   const updateRes = await client.query<{
+    readers: string[];
     id: string;
     workspace_id: string;
     project_id: string;
@@ -388,7 +392,7 @@ export async function updateBoard(
          snapshot_version = snapshot_version + 1,
          updated_at = NOW()
      WHERE id = $5
-     RETURNING id, workspace_id, project_id, name, description, structure_version, snapshot_version, archived, created_at, updated_at`,
+     RETURNING id, workspace_id, project_id, name, description, structure_version, snapshot_version, archived, created_at, updated_at, ${boardReaders('boards')}`,
     [
       input.name !== undefined,
       input.name?.trim() ?? null,
@@ -403,6 +407,7 @@ export async function updateBoard(
     throw new Error('Failed to update board.');
   }
 
+  changed('notifySessions', ...row.readers);
   // One row per field the caller sent. Description text is never copied into the log.
   if (input.name !== undefined) {
     await recordActivity(client, {

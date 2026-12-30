@@ -93,6 +93,7 @@ export async function routeAuthFixture(t:TestContext){
     if(/^\/api\/v1\/projects\//.test(path)&&/\/(archive|reopen)$/.test(path))body={expectedVersion:Number((await pool.query("SELECT version FROM projects WHERE id='prj'")).rows[0].version)};
     const query=new URLSearchParams();
     if(op.querySchema==='HostedOAuthAuthorizeQuery'&&oauth)for(const[name,value]of Object.entries(oauth.authorizeQuery))query.set(name,value);
+    if(op.querySchema==='LiveQuery')query.set('tab','0123456789abcdef');
     if(op.querySchema==='MyTasksQuery'||op.querySchema==='WorkspaceMyTasksQuery')query.set('projectId','prj');
     if(op.querySchema==='UnsubscribeQuery')query.set('key','00000000-0000-4000-8000-000000000002');
     if(op.querySchema==='PlacementInput'){query.set('movingCardId','card');query.set('at','first');}

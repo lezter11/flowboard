@@ -27,6 +27,7 @@ import { postgresWindowCounter } from '../adapters/rate-limit-postgres.ts';
 import { getPool } from '../adapters/postgres.ts';
 import { guideRoutes } from './routes/guides.ts';
 import { pinnedBoardsRoutes } from './routes/pinned-boards.ts';
+import { liveRoutes } from './routes/live.ts';
 import { changesRoutes } from './routes/changes.ts';
 import { sessionRoutes } from './routes/session.ts';
 import { googleAuthRoutes } from './routes/google-auth.ts';
@@ -114,6 +115,10 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
     c.set('limits', limits);
     await next();
   });
+
+  // The upgrade owns its origin and session checks. Header middleware can
+  // rebuild a Response and lose its socket, so finish the handshake here.
+  app.route('/api/v1', liveRoutes);
 
   // 0. CORS middleware for browser frontend integration & preflight handling
   const browserCors = cors({

@@ -1,5 +1,7 @@
 # Engineering checklist: 50 concerns
 
+CLA-35 · Live hints use the same PostgreSQL permissions as change checks (01), a single private hub (21), connection caps (47) and an off switch (49). Local code and tests are tracked separately from UAT, production and browser acceptance. See [delivery decision](decisions/CLA-35.md) and [operations](MONITORING.md).
+
 CLA-19 · Project selection changes cover transaction ordering, restricted runtime grants, credential cleanup and hidden board IDs. PostgreSQL races, upgrade and browser scenarios await execution and independent review. [Rollout and rollback](HOSTED_MCP_PLAN.md).
 
 Claude and GitHub card linking reuses the project search join and stores the card identifier in create receipts. Tests cover old receipts, replay and branch naming.

@@ -1,3 +1,5 @@
+import { visibleRecipient } from '../adapters/notifications.ts';
+import { changed, liveCommitted } from './live.ts';
 import type pg from 'pg';
 import crypto from 'node:crypto';
 import { getPool } from '../adapters/postgres.ts';
@@ -202,14 +204,15 @@ export async function purgeExpiredTrash(
       );
 
       // b) Redact mention notification bodies and invalidate links
-      await client.query(
-        `UPDATE notifications
+      const alerts = await client.query<{ recipient: string[] }>(
+        `UPDATE notifications n
          SET title = 'Notification',
              body = '[Card content purged]',
              link = '#'
-         WHERE card_id = $1`,
+         WHERE card_id = $1 RETURNING ${visibleRecipient()}`,
         [card.id],
       );
+      for (const row of alerts.rows) changed('notifySessions', ...row.recipient);
 
       // c) Scrub activity log safe_changes for this card to minimal tombstones
       await client.query(
@@ -263,6 +266,7 @@ export async function purgeExpiredTrash(
     }
 
     await client.query('COMMIT');
+    liveCommitted();
     await processPendingStorageDeletions(client, batchSize);
     return {
       claimedCount: purgedCardIds.length,

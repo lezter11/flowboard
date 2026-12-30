@@ -89,3 +89,10 @@ test('Pages Functions apply HSTS to HTTPS redirects and API responses while pres
   const http = await onRequest({ request: new Request(request.url.replace('https:', 'http:')), env: {}, next });
   assert.equal(http.headers.has('strict-transport-security'), false);
 });
+
+test('the Pages API proxy returns the original upgrade with its socket', async () => {
+  const upgrade = { status: 101, webSocket: {} } as unknown as Response;
+  const request = new Request('https://flowboard.example/api/v1/live', { headers: { Upgrade: 'websocket' } });
+  const response = await module.proxyApiRequest!(request, { API: { async fetch() { return upgrade; } } });
+  assert.equal(response, upgrade);
+});

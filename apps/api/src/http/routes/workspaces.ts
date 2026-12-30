@@ -1,3 +1,4 @@
+import { activeSessions, changed, projectSessions } from '../../services/live.ts';
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import {
@@ -119,6 +120,8 @@ workspacesRoutes.patch('/api/v1/workspaces/:workspaceId', authMiddleware, async 
     const nowIso = new Date().toISOString();
 
     const updateRes = await client.query<{
+      members: string[];
+      recipient: string[];
       id: string;
       name: string;
       timezone: string;
@@ -130,13 +133,17 @@ workspacesRoutes.patch('/api/v1/workspaces/:workspaceId', authMiddleware, async 
       `UPDATE workspaces
        SET name = $1, timezone = $2, version = $3, updated_at = $4
        WHERE id = $5
-       RETURNING id, name, timezone, owner_id, version, created_at, updated_at`,
+       RETURNING id, name, timezone, owner_id, version, created_at, updated_at,
+         ${projectSessions('SELECT id FROM projects WHERE workspace_id=$5')},
+         ${activeSessions('workspaces.owner_id', 'recipient')}`,
       [newName, newTimezone, newVersion, nowIso, workspaceId],
     );
 
     await client.query('COMMIT');
 
     const updatedRow = updateRes.rows[0]!;
+    changed('notifySessions', ...updatedRow.recipient);
+    if (newTimezone !== current.timezone) changed('notifySessions', ...updatedRow.members);
     const workspace: Workspace = {
       id: updatedRow.id,
       name: updatedRow.name,

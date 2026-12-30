@@ -1,3 +1,5 @@
+import { profileSessions } from './session.ts';
+import { changed } from '../services/live.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
@@ -108,7 +110,7 @@ export async function signInWithGoogle(
   if (bound || linkingSessionToken || firstLink) {
     // Recheck after acquiring the account lock. Another session may have linked it
     // after the email lookup, or a concurrent Google sign-in may have moved the address.
-    const updated = await client.query(
+    const updated = await client.query<{ members: string[] }>(
       `UPDATE users SET
          email = CASE WHEN $7 THEN email ELSE $2 END,
          google_email_conflict = $7,
@@ -121,11 +123,12 @@ export async function signInWithGoogle(
          updated_at = NOW()
        WHERE id = $1 AND (to_jsonb(users)->>'suspended_at') IS NULL AND CASE WHEN $8 THEN google_subject IS NULL AND LOWER(BTRIM(email)) = $2
          -- The account may have been removed while this sign-in waited for the lock.
-         ELSE google_issuer = $9 AND google_subject = $10 END`,
+         ELSE google_issuer = $9 AND google_subject = $10 END RETURNING ${profileSessions()}`,
       [userId, profile.email, profile.displayName, profile.avatarUrl, profile.firstName, profile.lastName, emailConflict, firstLink,
         GOOGLE_ISSUER, profile.subject],
     );
     if (!updated.rowCount) throw recoveryRequired();
+    changed('notifySessions', ...updated.rows[0]!.members);
   }
 
   await ensurePersonalWorkspace(client, userId);

@@ -108,3 +108,6 @@ OPENAPI_SCHEMAS.UpdateCardInput!.notes = 'Optional documentLinks replaces the or
 OPENAPI_SCHEMAS.DateOnly!.notes = 'Date-only YYYY-MM-DD; shared Gregorian-day refinement rejects impossible/leap-day dates beyond the structural regex.';
 
 Object.assign(OPENAPI_SCHEMAS, HOSTED_MCP_OPENAPI_SCHEMAS);
+
+wire('LiveQuery', z.object({ boards: z.string().max(4000).optional(), tab: shared.liveTabSchema }).strict(),
+  'packages/contracts/src/live.ts; packages/contracts/src/changes.ts');

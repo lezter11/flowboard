@@ -1,0 +1,61 @@
+import { LIVE_CLOSE_ACCESS, LIVE_PING, LIVE_PONG } from '@flowboard/contracts';
+import { decision, type LiveScope, type LiveViewer } from '../services/live.ts';
+
+interface Socket extends WebSocket {
+  serializeAttachment(value: LiveViewer): void;
+  deserializeAttachment(): LiveViewer;
+}
+interface State {
+  getWebSockets(tag?: string): Socket[];
+  acceptWebSocket(socket: Socket, tags: string[]): void;
+  setWebSocketAutoResponse(pair: unknown): void;
+}
+declare const WebSocketPair: new () => [Socket, Socket];
+declare const WebSocketRequestResponsePair: new (request: string, response: string) => unknown;
+
+function close(socket: Socket, code: number) {
+  try { socket.close(code); } catch { /* Already disconnected. */ }
+}
+
+// Only the private namespace binding can call this object. Never forward public headers here.
+export class LiveHub {
+  private ctx: State;
+  constructor(ctx: State) {
+    this.ctx = ctx;
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(LIVE_PING, LIVE_PONG));
+  }
+
+  async fetch(request: Request) {
+    if (new URL(request.url).pathname === '/publish') {
+      const scope = await request.json() as LiveScope;
+      const now = Date.now();
+      for (const socket of this.ctx.getWebSockets()) {
+        try {
+          const action = decision(socket.deserializeAttachment(), scope, now);
+          if (action === LIVE_CLOSE_ACCESS) close(socket, action);
+          else if (action) socket.send(action);
+        } catch { close(socket, 1011); }
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (request.method !== 'GET' || !request.headers.has('X-Viewer')) return new Response(null, { status: 404 });
+    const viewer = JSON.parse(decodeURIComponent(request.headers.get('X-Viewer')!)) as LiveViewer;
+    if (viewer.expires <= Date.now()) return new Response(null, { status: 401 });
+    const mine = this.ctx.getWebSockets(viewer.user);
+    if (this.ctx.getWebSockets().length >= 5000) return new Response(null, { status: 503 });
+    if (mine.length >= 20) {
+      const oldest = mine.sort((a, b) => a.deserializeAttachment().opened - b.deserializeAttachment().opened)[0]!;
+      oldest.close(4002, 'Tab limit');
+    }
+    const [client, server] = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [viewer.user]);
+    server.serializeAttachment(viewer);
+    // Pages middleware can return this response directly when HSTS is already set.
+    return new Response(null, { status: 101, webSocket: client,
+      headers: { 'Strict-Transport-Security': 'max-age=31536000' } } as ResponseInit);
+  }
+
+  webSocketMessage(socket: Socket) { close(socket, 1008); }
+  webSocketError(socket: Socket) { close(socket, 1011); }
+  webSocketClose(socket: Socket, code: number) { close(socket, code); }
+}

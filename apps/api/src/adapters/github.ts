@@ -1,3 +1,4 @@
+import { boardChanged, boardReaders, liveCheckpoint, projectChanged, projectSessions } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { movesReady, moveTrigger, moveForPull } from './pr-moves.ts';
 import crypto from 'node:crypto';
@@ -133,16 +134,17 @@ export function connectGithub(
     const id = `ghc_${crypto.randomUUID()}`;
     const salt = newSalt();
     // The partial unique index decides between two simultaneous requests: exactly one secret is issued.
-    const inserted = await client.query<{ workspace_id: string }>(
+    const inserted = await client.query<{ workspace_id: string; members: string[] }>(
       `INSERT INTO project_github_connections (id, workspace_id, project_id, secret_salt, secret_key_id, secret_set_by, created_by, repositories)
        SELECT $1, p.workspace_id, p.id, $3, $4, $5, $5, $6 FROM projects p WHERE p.id = $2
        ON CONFLICT (project_id) WHERE status = 'active' DO NOTHING
-       RETURNING workspace_id`,
+       RETURNING workspace_id, ${projectSessions('project_github_connections.project_id', true)}`,
       [id, projectId, salt, ready.key.id, actorId, repositories],
     );
     if (!inserted.rows[0]) {
       throw HttpError.conflict('GITHUB_ALREADY_CONNECTED', 'This project is already connected to GitHub.');
     }
+    projectChanged([projectId], inserted.rows[0].members);
     await recordActivity(client, {
       workspaceId: inserted.rows[0].workspace_id, projectId, actorId, visibilityScope: 'project', action: 'github_connected',
     });
@@ -192,9 +194,11 @@ export function disconnectGithub(pool: pg.Pool, projectId: string, connectionId:
       [connectionId, projectId]);
     if (!current.rows[0]) throw notFound();
     if (current.rows[0].status !== 'active') return;
-    await client.query(
+    const disconnected = await client.query<{ members: string[] }>(
       `UPDATE project_github_connections SET status = 'disconnected', secret_salt = NULL, secret_key_id = NULL,
-         disconnected_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1`, [connectionId]);
+         disconnected_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1
+       RETURNING ${projectSessions('project_github_connections.project_id', true)}`, [connectionId]);
+    projectChanged([projectId], disconnected.rows[0]!.members);
     await recordActivity(client, {
       workspaceId: current.rows[0].workspace_id, projectId, actorId, visibilityScope: 'project', action: 'github_disconnected',
     });
@@ -329,11 +333,13 @@ export async function applyPullRequest(pool: pg.Pool, connection: WebhookConnect
         try {
           await inTransaction(pool, async client => {
             await client.query("SET LOCAL statement_timeout = '1000ms'; SET LOCAL lock_timeout = '500ms'");
+            const discard = liveCheckpoint();
             await client.query('SAVEPOINT auto_move');
             try {
               await moveForPull(client, move.card, move.board, connection.projectId, move.trigger,
                 delivery.event, move.pullId, move.revision);
             } catch (error) {
+              discard();
               await client.query('ROLLBACK TO SAVEPOINT auto_move');
               if (!(error instanceof HttpError && [403,404,409,422].includes(error.status))) throw error;
             }
@@ -439,6 +445,7 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
     // Snapshot only existing rules. A rule configured after delivery must not
     // retroactively authorize a move. Isolate even a concurrent REVOKE here.
     if (trigger && targets.length) {
+      const discard = liveCheckpoint();
       await client.query('SAVEPOINT move_rules');
       try {
         if (await movesReady(client)) {
@@ -452,6 +459,7 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
           }
         }
       } catch {
+        discard();
         await client.query('ROLLBACK TO SAVEPOINT move_rules');
         moves.length = 0;
         console.warn('GitHub move settings unavailable');
@@ -481,8 +489,11 @@ function applyOnce(pool: pg.Pool, connection: WebhookConnection, delivery: Verif
     // Invalidate cached continuation pages when a link or its displayed state changes.
     const affectedBoards = [...new Set(cards.rows.filter((card) => card.linked || targets.includes(card)).map((card) => card.board_id))];
     if (affectedBoards.length) {
-      await client.query('UPDATE boards SET snapshot_version = snapshot_version + 1 WHERE id = ANY($1::text[]) AND project_id = $2 AND workspace_id = $3',
-        [affectedBoards, connection.projectId, connection.workspaceId]);
+      const touched = await client.query<{ id: string; readers: string[] }>(
+        `UPDATE boards SET snapshot_version = snapshot_version + 1
+         WHERE id = ANY($1::text[]) AND project_id = $2 AND workspace_id = $3
+         RETURNING id, ${boardReaders('boardWrite')}`, [affectedBoards, connection.projectId, connection.workspaceId]);
+      for (const row of touched.rows) boardChanged(row.id, row.readers);
     }
     if (targets.length === 0) return finish('no_card', 'processed');
     await client.query('INSERT INTO github_webhook_deliveries (connection_id, delivery_id, body_sha256) VALUES ($1, $2, $3)', receipt);

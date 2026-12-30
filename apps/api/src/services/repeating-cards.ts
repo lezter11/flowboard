@@ -1,3 +1,4 @@
+import { boardChanged, boardReaders, liveCheckpoint, liveCommitted } from './live.ts';
 import type pg from 'pg';
 import type { Card } from '@flowboard/contracts';
 import { createCard } from '../adapters/cards.ts';
@@ -74,7 +75,9 @@ async function advance(client: pg.PoolClient, item: Candidate) {
   const rule = row.repeat_rule;
   const dueDate = nextDue(row.due,row.today,rule.frequency,rule.day);
   if (!dueDate) {
-    await client.query('UPDATE cards SET repeat_rule=NULL, version=version+1, updated_at=now() WHERE id=$1', [id]);
+    const finished = await client.query(`UPDATE cards SET repeat_rule=NULL, version=version+1, updated_at=now()
+      WHERE id=$1 RETURNING ${boardReaders('cards')}`, [id]);
+    boardChanged(board, finished.rows[0]!.readers);
     return;
   }
   const copy = await createCard(client, board, {
@@ -108,11 +111,14 @@ export async function repeatCards(pool: pg.Pool) {
   let unexpectedFailures = 0;
   for (const item of candidates.rows) {
     const client = await pool.connect();
+    const discard = liveCheckpoint();
     try {
       await client.query('BEGIN');
       await advance(client,item);
       await client.query('COMMIT');
+      liveCommitted();
     } catch (error) {
+      discard();
       await client.query('ROLLBACK').catch(() => {});
       if (error instanceof HttpError && [403,404].includes(error.status)) continue;
       if (error instanceof HttpError && [409,422].includes(error.status)) {

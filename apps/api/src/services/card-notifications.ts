@@ -1,3 +1,5 @@
+import { visibleRecipient } from '../adapters/notifications.ts';
+import { activeSessions, changed, liveCommitted } from './live.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 
@@ -15,36 +17,40 @@ const cardLink = (card: Pick<CardPlace, 'id' | 'project_id' | 'board_id'>) =>
 export async function notifyAssigned(client: pg.ClientBase, card: CardPlace, actorId: string, addedUserIds: readonly string[]): Promise<void> {
   const recipients = [...new Set(addedUserIds)].filter((id) => id !== actorId);
   if (recipients.length === 0) return;
-  await client.query(
-    `INSERT INTO notifications (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
+  const inserted = await client.query(
+    `INSERT INTO notifications AS n (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
      SELECT r.id, $3, $4, r.user_id, 'assigned', $5, 'You were assigned to this card.', $6, FALSE, NOW(), $7
      FROM UNNEST($1::TEXT[], $2::TEXT[]) AS r(id, user_id)
      WHERE NOT EXISTS (
        SELECT 1 FROM notifications n
        WHERE n.card_id = $7 AND n.user_id = r.user_id AND n.type = 'assigned' AND n.read = FALSE
-     )`,
+     ) RETURNING ${visibleRecipient()}`,
     [recipients.map(() => 'ntf_' + crypto.randomUUID()), recipients, card.workspace_id, card.project_id, card.title, cardLink(card), card.id],
   );
+  for (const row of inserted.rows) changed('notifySessions', ...row.recipient);
 }
 
 /** Someone taken off a card no longer needs to act on its unread assignment or due-date alerts. */
 export async function settleUnassigned(client: pg.ClientBase, cardId: string, removedUserIds: readonly string[]): Promise<void> {
   if (removedUserIds.length === 0) return;
-  await client.query(
-    `UPDATE notifications SET read = TRUE
-     WHERE card_id = $1 AND user_id = ANY($2::TEXT[]) AND type IN ('assigned', 'due') AND read = FALSE`,
+  const settled = await client.query<{ recipient: string[] }>(
+    `UPDATE notifications n SET read = TRUE
+     WHERE card_id = $1 AND user_id = ANY($2::TEXT[]) AND type IN ('assigned', 'due') AND read = FALSE RETURNING ${visibleRecipient()}`,
     [cardId, [...removedUserIds]],
   );
+  for (const row of settled.rows) changed('notifySessions', ...row.recipient);
 }
 
 /** A new due date, or a finished card, makes earlier due-date alerts wrong. */
 export async function settleDueAlerts(client: pg.ClientBase, cardId: string): Promise<void> {
-  await client.query("UPDATE notifications SET read = TRUE WHERE card_id = $1 AND type = 'due' AND read = FALSE", [cardId]);
+  const settled = await client.query<{ recipient: string[] }>(`UPDATE notifications n SET read = TRUE WHERE card_id = $1 AND type = 'due' AND read = FALSE RETURNING ${visibleRecipient()}`, [cardId]);
+  for (const row of settled.rows) changed('notifySessions', ...row.recipient);
 }
 
 /** A card back from Done may need its reminder again: forget the recent ones, and the next run adds what still applies. */
 export async function reopenDueAlerts(client: pg.ClientBase, cardId: string): Promise<void> {
-  await client.query("DELETE FROM notifications WHERE card_id = $1 AND type = 'due' AND created_at > NOW() - INTERVAL '2 days'", [cardId]);
+  const settled = await client.query<{ recipient: string[] }>(`DELETE FROM notifications n WHERE card_id = $1 AND type = 'due' AND created_at > NOW() - INTERVAL '2 days' RETURNING ${visibleRecipient()}`, [cardId]);
+  for (const row of settled.rows) changed('notifySessions', ...row.recipient);
 }
 
 /** Reminders wait until the morning in the workspace's own timezone. */
@@ -89,16 +95,19 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
             CASE days_left WHEN 0 THEN 'This card is due today.' ELSE 'This card is due tomorrow.' END,
             '/projects/' || project_id || '/boards/' || board_id || '?cardId=' || card_id, FALSE, $1::timestamptz, card_id
      FROM fresh
-     ON CONFLICT (id) DO NOTHING`,
+     ON CONFLICT (id) DO NOTHING RETURNING ${activeSessions('notifications.user_id', 'recipient')}`,
     [now, DUE_REMINDER_HOUR, limit],
   );
+  for (const row of result.rows) changed('notifySessions', ...row.recipient);
+  liveCommitted();
   // "Due today" replaces "due tomorrow". A separate statement, so it never holds alert rows while waiting for a card.
-  await pool.query(
+  const settled = await pool.query<{ recipient: string[] }>(
     `UPDATE notifications n SET read = TRUE
      WHERE n.type = 'due' AND n.read = FALSE AND EXISTS (
        SELECT 1 FROM notifications newer
-       WHERE newer.type = 'due' AND newer.card_id = n.card_id AND newer.user_id = n.user_id AND newer.created_at > n.created_at)`,
+       WHERE newer.type = 'due' AND newer.card_id = n.card_id AND newer.user_id = n.user_id AND newer.created_at > n.created_at) RETURNING ${visibleRecipient()}`,
   );
+  for (const row of settled.rows) changed('notifySessions', ...row.recipient);
   return { created: result.rowCount ?? 0 };
 }
 
@@ -111,15 +120,16 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
 export async function notifyPullRequestFinished(
   client: pg.ClientBase, card: CardPlace, pr: { id: string; number: number; state: 'merged' | 'closed'; updatedAt: Date },
 ): Promise<void> {
-  await client.query(
+  const sent = await client.query(
     `INSERT INTO notifications (id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id)
      SELECT 'ntf_pr_' || md5($1 || ':' || ca.user_id || ':' || $5), $2, $3, ca.user_id, 'system', $6, $7, $8, FALSE, NOW(), $1
      FROM card_assignees ca JOIN workspaces w ON w.id = $2
      WHERE ca.card_id = $1 AND (w.owner_id = ca.user_id OR (
        EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = $3 AND pm.user_id = ca.user_id AND pm.status = 'active')
        AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = $4 AND g.project_id = $3 AND g.workspace_id = $2 AND g.user_id = ca.user_id)))
-     ON CONFLICT (id) DO NOTHING`,
+     ON CONFLICT (id) DO NOTHING RETURNING ${activeSessions('notifications.user_id', 'recipient')}`,
     [card.id, card.workspace_id, card.project_id, card.board_id, `${pr.id}:${pr.state}:${pr.updatedAt.toISOString()}`, card.title,
       `Pull request #${pr.number} was ${pr.state === 'merged' ? 'merged' : 'closed without merging'}.`, cardLink(card)],
   );
+  for (const row of sent.rows) changed('notifySessions', ...row.recipient);
 }

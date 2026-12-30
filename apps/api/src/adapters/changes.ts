@@ -9,6 +9,40 @@ import { hashSessionToken, isLegacyGoogleEmailSession, sessionFrom } from './ses
 import { invalidateSchemaOnError } from './schema-ready.ts';
 import { calendarError } from './boards.ts';
 
+// Both transports must agree on membership, ownership and individual grants.
+const accessSql = `WITH my_projects AS (
+      SELECT p.id FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE w.owner_id=viewer.id
+      UNION
+      SELECT project_id FROM project_memberships WHERE user_id=viewer.id AND status='active'
+    ), accessible AS (
+      SELECT p.id,p.workspace_id,p.archived,w.owner_id,pm.role,
+             ROW(p.id,p.workspace_id,p.name,p.description,p.archived,p.version,p.created_at,p.updated_at,
+                 to_jsonb(p)->>'is_sample',w.owner_id=viewer.id,pm.role,dbd.id) AS summary
+      FROM my_projects mine JOIN projects p ON p.id=mine.id JOIN workspaces w ON w.id=p.workspace_id
+      LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=viewer.id AND pm.status='active'
+      ${readableDefaultBoardJoin('viewer.id')}
+    ), readable AS (
+      SELECT b.*, a.archived AS project_archived
+      FROM accessible a JOIN boards b ON b.project_id=a.id AND b.workspace_id=a.workspace_id
+      WHERE a.owner_id=viewer.id OR EXISTS (
+        SELECT FROM board_grants g WHERE g.board_id=b.id AND g.project_id=b.project_id
+          AND g.workspace_id=b.workspace_id AND g.user_id=viewer.id)
+    )
+`;
+
+export async function liveAccess(pool: pg.Pool, cookie: string, boards: string[]) {
+  const result = await pool.query<{ user: string; session: string; expires: number; boards: string[]; projects: string[] }>(
+    `SELECT viewer.id AS "user", viewer.session, viewer.expires, allowed.*
+     FROM (SELECT u.id, s.id AS session, floor(extract(epoch FROM s.expires_at)*1000)::float8 AS expires
+       ${sessionFrom(cookie)}) viewer
+     CROSS JOIN LATERAL (
+       ${accessSql}
+       SELECT ARRAY(SELECT id FROM readable WHERE id=ANY($2::text[]) ORDER BY id) AS boards,
+              ARRAY(SELECT id FROM accessible ORDER BY id) AS projects
+     ) allowed`, [hashSessionToken(cookie), boards]);
+  return result.rows[0];
+}
+
 const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.pinned_at) ORDER BY pb.board_id)
   FROM pinned_boards pb
   JOIN boards b ON b.id=pb.board_id AND b.project_id=pb.project_id AND b.workspace_id=pb.workspace_id
@@ -29,24 +63,7 @@ async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
     ${sessionFrom(cookie)}
   ) viewer
   CROSS JOIN LATERAL (
-    WITH my_projects AS (
-      SELECT p.id FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE w.owner_id=viewer.id
-      UNION
-      SELECT project_id FROM project_memberships WHERE user_id=viewer.id AND status='active'
-    ), accessible AS (
-      SELECT p.id,p.workspace_id,p.archived,w.owner_id,pm.role,
-             ROW(p.id,p.workspace_id,p.name,p.description,p.archived,p.version,p.created_at,p.updated_at,
-                 to_jsonb(p)->>'is_sample',w.owner_id=viewer.id,pm.role,dbd.id) AS summary
-      FROM my_projects mine JOIN projects p ON p.id=mine.id JOIN workspaces w ON w.id=p.workspace_id
-      LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=viewer.id AND pm.status='active'
-      ${readableDefaultBoardJoin('viewer.id')}
-    ), readable AS (
-      SELECT b.*, a.archived AS project_archived
-      FROM accessible a JOIN boards b ON b.project_id=a.id AND b.workspace_id=a.workspace_id
-      WHERE a.owner_id=viewer.id OR EXISTS (
-        SELECT FROM board_grants g WHERE g.board_id=b.id AND g.project_id=b.project_id
-          AND g.workspace_id=b.workspace_id AND g.user_id=viewer.id)
-    )
+    ${accessSql}
     SELECT
     -- Archived projects and sample flags also determine how many projects the owner has used.
     md5(ROW(viewer, $4::text, $5::boolean,

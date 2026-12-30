@@ -1,3 +1,4 @@
+import { activeSessions, changed } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import type pg from 'pg';
 import { MAX_PINNED_BOARDS, type PinnedBoard, type PinnedBoardsData } from '@flowboard/contracts';
@@ -175,13 +176,14 @@ export async function pinBoard(pool: pg.Pool, userId: string, boardId: string): 
       await client.query('DELETE FROM pinned_boards WHERE user_id = $1 AND board_id = $2', [userId, hidden.board_id]);
     }
 
-    const inserted = await client.query<{ pinned_at: Date }>(
+    const inserted = await client.query<{ pinned_at: Date; members: string[] }>(
       `INSERT INTO pinned_boards (user_id, board_id, project_id, workspace_id)
-       VALUES ($1, $2, $3, $4) RETURNING pinned_at`,
+       VALUES ($1, $2, $3, $4) RETURNING pinned_at, ${activeSessions('pinned_boards.user_id', 'members')}`,
       [userId, boardId, access.projectId, access.workspaceId],
     );
     const pinnedAt = inserted.rows[0]!.pinned_at;
     await client.query('COMMIT');
+    changed('notifySessions', ...inserted.rows[0]!.members);
     return {
       boardId,
       projectId: access.projectId,
@@ -210,8 +212,11 @@ export async function unpinBoard(pool: pg.Pool, userId: string, boardId: string)
     if (!(await pinnedBoardsReady(client))) {
       throw HttpError.conflict('PINNED_BOARDS_UNAVAILABLE', 'Pinned boards are coming soon.');
     }
-    await client.query('DELETE FROM pinned_boards WHERE user_id = $1 AND board_id = $2', [userId, boardId]);
+    const removed = await client.query<{ members: string[] }>(
+      `DELETE FROM pinned_boards WHERE user_id = $1 AND board_id = $2
+       RETURNING ${activeSessions('pinned_boards.user_id', 'members')}`, [userId, boardId]);
     await client.query('COMMIT');
+    if (removed.rows[0]) changed('notifySessions', ...removed.rows[0].members);
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
