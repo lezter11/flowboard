@@ -7,6 +7,8 @@ import { authMiddleware, optionalAuthMiddleware, SESSION_COOKIE_NAME } from '../
 import { getOwnedWorkspaces, getAccessibleProjects } from '../../adapters/rbac.ts';
 import { writeLastLocation } from '../../adapters/last-location.ts';
 import { getPool } from '../../adapters/postgres.ts';
+import { LIVE_HEADER } from '@flowboard/contracts';
+import { liveOn, type LiveBindings } from '../../services/live.ts';
 import { limitsOf, type Limits } from '../../services/limits.ts';
 import {
   createDevUserAndSession,
@@ -90,6 +92,7 @@ sessionRoutes.get('/', authMiddleware, async (c) => {
   const { names, lastLocation, ownedUsed } = await readSessionState(actor.id);
   const limits = limitsOf(c);
 
+  if (liveOn(c.env as LiveBindings | undefined)) c.header(LIVE_HEADER, 'on');
   const response = getSessionResponseSchema.parse({
     data: {
       actor,

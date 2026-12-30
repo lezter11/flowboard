@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { changeCheckQuerySchema, liveTabSchema, parseOrThrow } from '@flowboard/contracts';
 import { liveAccess } from '../../adapters/changes.ts';
 import { getPool } from '../../adapters/postgres.ts';
-import type { LiveBindings } from '../../services/live.ts';
+import { liveOn, type LiveBindings } from '../../services/live.ts';
 import { HttpError } from '../errors.ts';
 import { browserCookie } from '../middleware/auth.ts';
 import { readHostedMcpContext } from '../hosted-mcp-context.ts';
@@ -11,7 +11,7 @@ export const liveRoutes = new Hono<{ Bindings: LiveBindings }>();
 
 liveRoutes.get('/live', async c => {
   const env = c.env;
-  if (env?.LIVE_UPDATES !== 'on' || !env.LIVE_HUB) throw HttpError.notFound();
+  if (!liveOn(env) || !env.LIVE_HUB) throw HttpError.notFound();
   if (c.req.method !== 'GET' || c.req.header('Upgrade')?.toLowerCase() !== 'websocket') {
     return new Response(null, { status: 426, headers: { Upgrade: 'websocket' } });
   }

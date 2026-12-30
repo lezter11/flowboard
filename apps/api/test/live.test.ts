@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
-import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER } from '@flowboard/contracts';
+import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER } from '@flowboard/contracts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 import { importTestDatabaseUrl } from './support/import-database.ts';
 import { collectChanges, changed, decision, liveCheckpoint, liveCommitted, type LiveScope, type LiveBindings } from '../src/services/live.ts';
@@ -28,6 +28,10 @@ test('live handshake checks the browser before contacting the binding', async t 
   const cookie = 'flowboard_session=' + f.actors.manager!.session.id;
   const headers = { cookie, origin, upgrade: 'websocket' };
   const get = (h: Record<string, string>, bindings = env) => f.app.request(url, { headers: h }, bindings);
+  for (const path of ['session', 'changes']) {
+    const flag = async (value: string) => (await f.app.request(origin + '/api/v1/' + path, { headers: { cookie } }, { ...env, LIVE_UPDATES: value })).headers.get(LIVE_HEADER);
+    assert.deepEqual([await flag('on'), await flag('off')], ['on', null], path);
+  }
   assert.equal((await get(headers, { ...env, LIVE_UPDATES: 'off' })).status, 404);
   assert.equal((await f.app.request(url, { headers })).status, 404);
   assert.equal((await f.app.request(url.replace(tab, 'short'), { headers }, env)).status, 422);

@@ -43,6 +43,8 @@ export interface LiveBindings {
   LIVE_HUB?: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
 }
 
+export const liveOn = (env?: LiveBindings) => env?.LIVE_UPDATES === 'on' && !!env.LIVE_HUB;
+
 const collection = new AsyncLocalStorage<LiveScope>();
 const committed = new WeakSet<LiveScope>();
 
@@ -143,7 +145,7 @@ async function deliver(hub: NonNullable<LiveBindings['LIVE_HUB']>, scope: LiveSc
 
 export async function collectChanges<T>(env: LiveBindings, request: Request | undefined,
   run: () => Promise<T>, ctx?: { waitUntil(work: Promise<void>): void }): Promise<T> {
-  if (env.LIVE_UPDATES !== 'on' || !env.LIVE_HUB) return run();
+  if (!liveOn(env) || !env.LIVE_HUB) return run();
   const scope: LiveScope = { boards: [], projects: [], users: [], sessions: [], notifySessions: [] };
   let result: T;
   try {

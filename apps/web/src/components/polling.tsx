@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { createLive, watchedBoards } from '@/lib/live';
+import { createLive, liveAvailable, onLiveAvailability, watchedBoards } from '@/lib/live';
 import { createChangePoll } from '@/lib/change-poll';
 import { api, ApiError } from '@/lib/api';
 import { createPoller, describeAge, isTrouble, type PollerState, type TickResult } from '@/lib/poller';
@@ -88,9 +88,11 @@ export function PollingProvider({ children }: { children: ReactNode }) {
       connect: path => new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path),
       visible: () => document.visibilityState === 'visible',
       online: () => navigator.onLine,
+      available: liveAvailable,
       healthy: poller.setLive,
       nudge: poller.nudge,
     });
+    onLiveAvailability(connection.sync);
     scopeChanged.current = () => connection.watch(watchedBoards(liveKeys()));
     scopeChanged.current();
     const unsubscribe = queryClient.getQueryCache().subscribe(event => {
@@ -114,6 +116,7 @@ export function PollingProvider({ children }: { children: ReactNode }) {
     return () => {
       disposed = true;
       unsubscribe();
+      onLiveAvailability(() => {});
       scopeChanged.current = () => {};
       poller.stop();
       connection.stop();

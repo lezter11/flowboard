@@ -1,6 +1,6 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLive, watchedBoards, tabId, writeHeaders } from '../src/lib/live.ts';
+import { createLive, liveAvailable, onLiveAvailability, readLiveHeader, watchedBoards, tabId, writeHeaders } from '../src/lib/live.ts';
 import { createPoller } from '../src/lib/poller.ts';
 
 class Socket {
@@ -26,7 +26,7 @@ function setup(random = 0.5) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const sockets: Socket[] = [];
   const runs: number[] = [];
-  let visible = true, online = true, held = false;
+  let visible = true, online = true, held = false, available = true;
   let finish: (() => void) | undefined;
   const poller = createPoller({
     isVisible: () => visible, isHeld: () => held, random: () => random,
@@ -39,12 +39,13 @@ function setup(random = 0.5) {
   poller.start();
   const live = createLive({
     connect: url => { const socket = new Socket(url); sockets.push(socket); return socket as unknown as WebSocket; },
-    visible: () => visible, online: () => online, random: () => random,
+    visible: () => visible, online: () => online, available: () => available, random: () => random,
     healthy: poller.setLive, nudge: poller.nudge,
   });
   return { sockets, live, poller, runs,
     visible(value: boolean) { visible = value; live.sync(); },
     online(value: boolean) { online = value; live.sync(); },
+    available(value: boolean) { available = value; live.sync(); },
     hold(value: boolean) { held = value; },
     block() { finish = () => {}; },
     release() { finish?.(); finish = undefined; },
@@ -272,4 +273,30 @@ test('a reopened connection checks at once, because a change may have been misse
     assert.equal(t.runs.length, before + 1, lose);
     mock.timers.reset();
   }
+});
+
+test('a tab connects only while the server says instant updates are on', async () => {
+  const t = setup();
+  t.available(false);
+  t.live.watch('a');
+  await advance(3_600_000);
+  assert.equal(t.sockets.length, 0);
+  t.available(true);
+  await advance(1000);
+  t.sockets[0]!.onopen();
+  t.available(false);
+  assert.equal(t.sockets[0]!.closed, true);
+  await advance(600_000);
+  assert.equal(t.sockets.length, 1);
+
+  let told = 0;
+  onLiveAvailability(() => { told++; });
+  const on = new Headers({ 'X-Flowboard-Live': 'on' });
+  readLiveHeader('/api/v1/boards/a', on);
+  assert.equal(liveAvailable(), false);
+  readLiveHeader('/api/v1/session', on);
+  readLiveHeader('/api/v1/changes?boards=a', on);
+  assert.deepEqual([liveAvailable(), told], [true, 1]);
+  readLiveHeader('/api/v1/changes?boards=a', new Headers());
+  assert.deepEqual([liveAvailable(), told], [false, 2]);
 });

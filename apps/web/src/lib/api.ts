@@ -1,4 +1,4 @@
-import { tabId, writeHeaders } from './live.ts';
+import { readLiveHeader, tabId, writeHeaders } from './live.ts';
 import { allBoardGrants, allPeople } from './group-actions.ts';
 import {
   LIVE_TAB_HEADER,
@@ -169,6 +169,7 @@ export async function request<T>(path: string, { limitMs, ...options }: RequestI
     );
   }
 
+  readLiveHeader(path, response.headers);
   return data as T;
 }
 

@@ -1,4 +1,4 @@
-import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER, MAX_CHANGE_CHECK_IDS } from '@flowboard/contracts';
+import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER, MAX_CHANGE_CHECK_IDS } from '@flowboard/contracts';
 import { POLL_INTERVAL_MS } from './poller.ts';
 import { changeScope, type LiveKey } from './change-poll.ts';
 
@@ -10,6 +10,19 @@ export function writeHeaders(options: RequestInit) {
   const headers = new Headers(options.headers);
   if ((options.method ?? 'GET').toUpperCase() !== 'GET') headers.set(LIVE_TAB_HEADER, tabId());
   return headers;
+}
+
+// The server says whether to connect at all, so a switched-off feature costs no failed attempts.
+let available = false;
+let availabilityChanged = () => {};
+export const liveAvailable = () => available;
+export const onLiveAvailability = (listener: () => void) => { availabilityChanged = listener; };
+export function readLiveHeader(path: string, headers: Headers) {
+  if (path !== '/api/v1/session' && !path.startsWith('/api/v1/changes')) return;
+  const next = headers.get(LIVE_HEADER) === 'on';
+  if (next === available) return;
+  available = next;
+  availabilityChanged();
 }
 
 export function watchedBoards(keys: LiveKey[]) {
@@ -24,6 +37,8 @@ export function createLive(options: {
   connect: (path: string) => Socket;
   visible: () => boolean;
   online: () => boolean;
+  /** False while the server has instant updates switched off. */
+  available: () => boolean;
   healthy: (value: boolean) => void;
   nudge: (delay: number, opening?: boolean) => void;
   random?: () => number;
@@ -64,7 +79,7 @@ export function createLive(options: {
 
   function sync() {
     clearTimeout(retry);
-    if (stopped || boards === null || !options.online()) {
+    if (stopped || boards === null || !options.online() || !options.available()) {
       retire(opening);
       opening = undefined;
       disconnect();
@@ -106,7 +121,7 @@ export function createLive(options: {
   }
 
   function connect() {
-    if (stopped || boards === null || !options.online() || !options.visible()) return;
+    if (stopped || boards === null || !options.online() || !options.available() || !options.visible()) return;
     const scope = boards;
     let socket: Socket;
     try { socket = options.connect('/api/v1/live?boards=' + scope + '&tab=' + tabId()); }

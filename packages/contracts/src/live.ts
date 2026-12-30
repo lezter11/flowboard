@@ -12,6 +12,8 @@ export const LIVE_PONG = 'pong';
 /** Access, sign-in or roles changed: check now, then connect again for fresh permissions. */
 export const LIVE_CLOSE_ACCESS = 4001;
 
+/** On GET /session and GET /changes: "on" while instant updates are available. Without it a tab does not try to connect. */
+export const LIVE_HEADER = 'X-Flowboard-Live';
 /** Sent on every change a tab makes, so that tab is not told about its own save. */
 export const LIVE_TAB_HEADER = 'X-Flowboard-Tab';
 export const liveTabSchema = z.string().regex(/^[A-Za-z0-9-]{16,64}$/);
