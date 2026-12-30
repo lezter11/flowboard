@@ -47,13 +47,13 @@ The Pages host forwards the exact `/health/live` and `/health/ready` paths to it
 
 ## 2. Alert Thresholds
 
-Thresholds are per environment, because the cron cadence differs.
+Both environments run the same schedule.
 
 ### 2a. Cron-based checks
 
 | Environment | Cron (from `wrangler.jsonc`) | Warning | Critical |
 | :--- | :--- | :--- | :--- |
-| Production | `*/5 * * * *` | No successful run for 10 minutes (one missed interval) | No successful run for 15 minutes (three missed intervals) |
+| Production | `*/15 * * * *` | No successful run for 30 minutes (two missed intervals) | No successful run for 45 minutes (three missed intervals) |
 | UAT | `*/15 * * * *` | No successful run for 30 minutes (two missed intervals) | No successful run for 45 minutes (three missed intervals) |
 
 Cron health is read from Cloudflare's Cron Trigger metrics. This is a manual check today, not an alert (see 2c).
@@ -84,7 +84,7 @@ The critical availability window is 60 minutes because a single probe is 1 of 12
 
 ## 3. Scheduled Cron Tasks
 
-Background jobs (`apps/api/wrangler.jsonc` triggers: production `*/5 * * * *`, UAT `*/15 * * * *`):
+Background jobs (`apps/api/wrangler.jsonc` triggers: production and UAT `*/15 * * * *`):
 1. **Trash Purge** (`purgeExpiredTrash`): permanently removes soft-deleted cards and boards past the 24-hour restore window.
 2. **Outbox Lease** (`processOutboxLease`): dispatches notifications and claims expired event leases.
 

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { withSchemaCache } from '../adapters/schema-ready.ts';
+import { invalidateSchemaOnError, withSchemaCache } from '../adapters/schema-ready.ts';
 import { repeatCards } from '../services/repeating-cards.ts';
 import { ImagesBindingVerifier, type ImageVerifierBinding } from '../services/image-verifier-worker.ts';
 import type { ExecutionContext } from 'hono';
@@ -23,6 +23,7 @@ import { R2StorageDriver, runWithStorageDriver, type R2BucketBinding } from '../
 import { sendSummaries, summaryCap } from '../adapters/daily-summary.ts';
 
 export type WorkerBindings = MailEnv & {
+  CHANGE_CHECK?: string;
   DAILY_SUMMARY_CAP?: string;
   HYPERDRIVE: { connectionString: string };
   DATABASE_URL?: string;
@@ -47,6 +48,7 @@ export async function runIsolated(jobs: ScheduledJob[], record?: (results: Array
     try {
       await job.run();
     } catch (error) {
+      if (error instanceof Error) invalidateSchemaOnError(error);
       failures.push({ name: job.name, error });
     }
   }
@@ -150,7 +152,7 @@ export default {
     const pool = createPool(connectionString, 1);
     const storage = imageStorage(env);
     try {
-      await runIsolated([
+      await withSchemaCache(env, () => runIsolated([
         { name: 'trash-purge', run: () => runWithStorageDriver(storage, () => purgeExpiredTrash(pool)) },
         { name: 'import-retention', run: () => cleanupExpiredImports(pool) },
         { name: 'orphan-uploads', run: () => runWithStorageDriver(storage, () => cleanupOrphanUploads(pool)) },
@@ -168,7 +170,7 @@ export default {
         { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
         { name: 'expired-records', run: () => purgeExpiredRecords(pool) },
-      ], (results) => recordJobRuns(pool, results));
+      ], (results) => recordJobRuns(pool, results)));
     } finally {
       await pool.end();
     }

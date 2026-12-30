@@ -164,3 +164,18 @@ test('assignee lists compare by content', () => {
   const r = reconcileDraft(card({ assigneeIds: ['a'] }), card({ assigneeIds: ['a', 'b'] }), card({ assigneeIds: ['a'] }));
   assert.deepEqual(r.draft.assigneeIds, ['a', 'b']);
 });
+
+test('input cannot push an imminent overview refresh past its deadline', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let runs = 0;
+  const poller = createPoller({
+    run: async () => { runs++; return 'ok'; },
+    isVisible: () => true, random: () => 0.5, maxWait: () => 5000,
+  });
+  poller.start();
+  await tickBy(60_000);
+  poller.activity();
+  await tickBy(5000);
+  assert.equal(runs, 2);
+  poller.stop(); mock.timers.reset();
+});

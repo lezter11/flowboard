@@ -44,7 +44,7 @@ function ImportScreen(){
   const boardList=(boards.data??[]).filter((b)=>!b.isArchived);
   const [boardId,setBoardId]=useMemoryValue([...targetScope,'board'],params.get('board')??'');
   const board=boardId?boardList.find((b)=>b.id===boardId):boardList[0];
-  const snapshot=useQuery({queryKey:['board',board?.id],queryFn:({signal})=>api.getBoardSnapshot(board!.id,{cardLimitPerColumn:1},signal).then((r)=>r.data),enabled:!!board&&!!actorId});
+  const snapshot=useQuery({queryKey:['board',board?.id,'columns'],queryFn:({signal})=>api.getBoardSnapshot(board!.id,{cardLimitPerColumn:1},signal).then((r)=>r.data),enabled:!!board&&!!actorId});
   const columns=[...(snapshot.data?.columns??[])].sort((a,b)=>a.position-b.position);
   const [columnId,setColumnId]=useMemoryValue([...targetScope,'column'],'');const column=columns.find((c)=>c.id===columnId)??columns[0];
   const [batchId,setBatchId]=useState(params.get('import')??'');

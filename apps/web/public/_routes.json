@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/_next/static/*",
+    "/release-status.json",
+    "/favicon.svg",
+    "/apple-touch-icon.png",
+    "/Practice.xlsx",
+    "/email/flowboard-lockup-dark.png",
+    "/email/invite-board-hero.png",
+    "/index.txt",
+    "/activity.txt",
+    "/add-card.txt",
+    "/all-work.txt",
+    "/board.txt",
+    "/connect.txt",
+    "/import.txt",
+    "/inbox.txt",
+    "/invitation.txt",
+    "/invitations/accept.txt",
+    "/my-tasks.txt",
+    "/people.txt",
+    "/project.txt",
+    "/projects.txt",
+    "/request.txt",
+    "/settings.txt",
+    "/signin.txt",
+    "/trash.txt"
+  ]
+}

@@ -40,6 +40,10 @@ async function requireBoardRead(client: pg.Pool | pg.ClientBase, boardId: string
   return role;
 }
 
+export function calendarError() {
+  return HttpError.serviceUnavailable('Workspace calendar configuration is unavailable.', 'CONFIG_ERROR');
+}
+
 export function getWorkspaceToday(timezone = 'UTC'): string {
   try {
     const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -50,7 +54,7 @@ export function getWorkspaceToday(timezone = 'UTC'): string {
     });
     return formatter.format(new Date());
   } catch {
-    throw HttpError.serviceUnavailable('Workspace calendar configuration is unavailable.', 'CONFIG_ERROR');
+    throw calendarError();
   }
 }
 
@@ -1125,7 +1129,7 @@ async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Pr
     ORDER BY pr.github_updated_at DESC, pr.id LIMIT 1) AS pull_request`;
 }
 
-async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
+export async function approvalColumnReady(db: pg.Pool | pg.ClientBase): Promise<boolean> {
   return schemaReady('boards', async () => {
     const res = await db.query<{ ready: boolean }>(
       `SELECT EXISTS (

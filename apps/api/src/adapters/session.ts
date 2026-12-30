@@ -172,13 +172,21 @@ export async function createSession(
   };
 }
 
+// Keep the sign-in rules identical for ordinary reads and the combined change check.
+export function sessionFrom(token: string): string {
+  const legacyEmail = isLegacyGoogleEmailSession(token);
+  return `FROM sessions s
+     JOIN users u ON s.user_id = u.id
+     WHERE s.id = $1 AND s.expires_at > NOW() AND (to_jsonb(u)->>'suspended_at') IS NULL
+       ${legacyEmail ? 'AND u.google_subject IS NULL' : ''}`;
+}
+
 export async function getSessionWithUser(
   sessionIdOrToken: string,
   clientOrPool?: pg.Pool | pg.ClientBase,
 ): Promise<SessionWithUser | null> {
   const pool = clientOrPool ?? getPool();
   const tokenHash = hashSessionToken(sessionIdOrToken);
-  const legacyEmail = isLegacyGoogleEmailSession(sessionIdOrToken);
   const res = await pool.query<{
     session_id: string;
     user_id: string;
@@ -196,10 +204,7 @@ export async function getSessionWithUser(
        u.email,
        u.display_name,
        u.avatar_url
-     FROM sessions s
-     JOIN users u ON s.user_id = u.id
-     WHERE s.id = $1 AND s.expires_at > NOW() AND (to_jsonb(u)->>'suspended_at') IS NULL
-       ${legacyEmail ? 'AND u.google_subject IS NULL' : ''}`,
+     ${sessionFrom(sessionIdOrToken)}`,
     [tokenHash],
   );
 

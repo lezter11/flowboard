@@ -19,6 +19,12 @@ test('the card drawer is removed only when its slide has ended', () => {
   assert.equal(ms, seconds * 1000);
 });
 
+test('only the visible Activity tab mounts the card activity feed and its poll registration', () => {
+  const drawer = read('components/board/card-detail-drawer.tsx');
+  assert.match(drawer, /tab === 'activity' && <CardActivity /);
+  assert.equal(drawer.match(/<CardActivity /g)?.length, 1);
+});
+
 test('Move stays on the card while the board updates, but does nothing', () => {
   const card = read('components/board/board-card.tsx');
   assert.match(card, /aria-disabled=\{moveLocked \|\| undefined\}/);

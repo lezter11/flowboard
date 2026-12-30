@@ -39,7 +39,7 @@
     "MAIL_FROM_EMAIL": "shubhamsinghlez@gmail.com"
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["*/15 * * * *"]
   },
   // Private image bucket for production (no public access, no r2.dev, no custom domain).
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "flowboard-images-prod" }],

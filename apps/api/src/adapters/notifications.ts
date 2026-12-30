@@ -64,15 +64,15 @@ async function inNotificationTransaction<T>(db: pg.Pool | pg.ClientBase, run: (c
   }
 }
 
-const visibleNotification = `n.user_id=$1 AND EXISTS (
+export const visibleNotification = (actor = '$1') => `n.user_id=${actor} AND EXISTS (
   SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace_id
   WHERE p.id=n.project_id AND p.workspace_id=n.workspace_id AND
-    (w.owner_id=$1 OR (
-      EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=$1 AND pm.status='active')
+    (w.owner_id=${actor} OR (
+      EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=${actor} AND pm.status='active')
       AND EXISTS (SELECT 1 FROM cards c JOIN boards b ON b.id=c.board_id
         AND b.project_id=c.project_id AND b.workspace_id=c.workspace_id
         JOIN board_grants g ON g.board_id=b.id AND g.project_id=b.project_id
-        AND g.workspace_id=b.workspace_id AND g.user_id=$1
+        AND g.workspace_id=b.workspace_id AND g.user_id=${actor}
         WHERE c.id=n.card_id AND c.project_id=n.project_id AND c.workspace_id=n.workspace_id AND c.state='active')
     ))
 )`;
@@ -120,7 +120,7 @@ export async function listNotifications(
       `SELECT n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at,
          to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
        FROM notifications n
-       WHERE ${visibleNotification}
+       WHERE ${visibleNotification()}
          AND ($2::boolean=FALSE OR n.read=FALSE)
          AND ($3::timestamptz IS NULL OR (n.created_at,n.id)<($3::timestamptz,$4::text))
        ORDER BY n.created_at DESC,n.id DESC LIMIT $5`,
@@ -183,7 +183,7 @@ export async function markNotificationRead(
     }
     const update = await client.query<NotificationRow>(
       `UPDATE notifications n SET read=TRUE
-       WHERE n.id=$2 AND ${visibleNotification}
+       WHERE n.id=$2 AND ${visibleNotification()}
        RETURNING n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at`,
       [actorId, notificationId]);
     const updated = update.rows[0];
@@ -215,7 +215,7 @@ export async function markAllNotificationsRead(
       }
     }
     const update = await client.query(
-      `UPDATE notifications n SET read=TRUE WHERE ${visibleNotification} AND n.read=FALSE`,
+      `UPDATE notifications n SET read=TRUE WHERE ${visibleNotification()} AND n.read=FALSE`,
       [actorId]);
     return { count: update.rowCount ?? 0 };
   });

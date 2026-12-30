@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-// Only Worker HTTP requests opt in, with the env object their isolate was given. A different env never
+// Worker requests and scheduled jobs opt in with the env object their isolate was given. A different env never
 // shares an answer, and nothing is kept once it is gone. Never retain a client, promise or failed probe.
 const environments = new AsyncLocalStorage<object>();
 const positives = new WeakMap<object, Set<string>>();

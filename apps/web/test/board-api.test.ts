@@ -1,6 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { QueryClient } from '@tanstack/react-query';
 import { api } from '../src/lib/api.ts';
+import { boardQueryOptions } from '../src/lib/queries.ts';
+
+test('the rail and empty board view share one request, while filters keep separate results', async () => {
+  const client = new QueryClient();
+  const original = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return Response.json({ data: { board: { id: 'b' } } });
+  };
+  try {
+    const rail = boardQueryOptions('b');
+    const view = boardQueryOptions('b', {});
+    const filtered = boardQueryOptions('b', { priority: 'none' });
+    assert.deepEqual(view.queryKey, ['board', 'b']);
+    const [previous] = await Promise.all([client.fetchQuery(rail), client.fetchQuery(view)]);
+    assert.deepEqual(requests, ['/api/v1/boards/b?cardLimitPerColumn=15']);
+    assert.deepEqual(filtered.queryKey, ['board', 'b', 'view', { priority: 'none' }]);
+    await client.fetchQuery(filtered);
+    assert.equal(requests.length, 2);
+    assert.equal(filtered.placeholderData?.(previous), previous);
+    assert.equal(boardQueryOptions('other', {}).placeholderData?.(previous), undefined);
+    await client.invalidateQueries({ queryKey: rail.queryKey });
+    assert.equal(client.getQueryState(filtered.queryKey)?.isInvalidated, true);
+    assert.equal(client.getQueryState(view.queryKey)?.isInvalidated, true);
+  } finally {
+    globalThis.fetch = original;
+    client.clear();
+  }
+});
 
 test('column continuation sends exact opaque cursor plus the original server filters', async () => {
   const original = globalThis.fetch; let sent = '';

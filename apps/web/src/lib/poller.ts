@@ -4,13 +4,15 @@
  * Applies +-20% jitter, backs off x2 up to 2 min after
  * failures, resets on success, and stops for good when `run` reports the session ended.
  */
-export type TickResult = 'ok' | 'failed' | 'signedOut';
+export type TickResult = 'ok' | 'failed' | 'signedOut' | 'deferred' | 'held' | 'partial';
 
 export interface PollerOptions {
   run: () => Promise<TickResult>;
   isVisible: () => boolean;
   /** True while something (a drag, a save in flight) must not be disturbed; the tick is retried shortly. */
   isHeld?: () => boolean;
+  /** The next safety read may be due before the next jittered tick. */
+  maxWait?: () => number;
   intervalMs?: number;
   jitter?: number;
   maxBackoffMs?: number;
@@ -51,11 +53,14 @@ export function createPoller(options: PollerOptions) {
 
   const state: PollerState = { lastSuccessAt: null, failures: 0, stopped: false };
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let retryMs = 1000;
   let running = false;
+  let wakePending = false;
   let started = false;
   let lastRunAt = -Infinity;
   let lastActivityAt = now();
   let idleTimer = false;
+  let scheduledAt = Infinity;
 
   const emit = () => options.onChange?.({ ...state });
   const clear = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
@@ -63,6 +68,7 @@ export function createPoller(options: PollerOptions) {
     clear();
     idleTimer = idle;
     if (state.stopped || !started) return;
+    scheduledAt = now() + ms;
     timer = setTimeout(tick, ms);
   };
 
@@ -79,12 +85,26 @@ export function createPoller(options: PollerOptions) {
     running = false;
     if (state.stopped || !started) return;
     if (result === 'signedOut') { state.stopped = true; emit(); return; }
+    const wake = wakePending;
+    wakePending = false;
+    if (result === 'held') { schedule(1000); return; }
+    if (result === 'deferred') {
+      schedule(retryMs);
+      retryMs = Math.min(15_000, retryMs * 2);
+      return;
+    }
+    retryMs = 1000;
     const recovered = state.failures > 0 && result === 'ok';
-    if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else state.failures += 1;
+    if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else if (result === 'failed') state.failures += 1;
     emit();
-    const idle = !recovered && state.failures === 0 && now() - lastActivityAt >= IDLE_AFTER_MS;
+    if (wake && result !== 'failed' && options.isVisible()) {
+      schedule(Math.max(0, lastRunAt + minGapMs - now()));
+      return;
+    }
+    const idle = !recovered && result !== 'failed' && now() - lastActivityAt >= IDLE_AFTER_MS;
     const interval = idle ? Math.max(intervalMs, IDLE_INTERVAL_MS) : intervalMs;
-    schedule(nextDelay(state.failures, { intervalMs: interval, jitter, maxBackoffMs, random }), idle);
+    const delay = nextDelay(result === 'failed' ? state.failures : 0, { intervalMs: interval, jitter, maxBackoffMs, random });
+    schedule(result === 'failed' ? delay : Math.min(delay, options.maxWait?.() ?? Infinity), idle);
   }
 
   return {
@@ -95,13 +115,13 @@ export function createPoller(options: PollerOptions) {
     activity() {
       lastActivityAt = now();
       if (idleTimer && timer !== null && options.isVisible()) {
-        schedule(Math.max(0, lastRunAt + intervalMs - lastActivityAt));
+        schedule(Math.max(0, Math.min(scheduledAt, lastRunAt + intervalMs) - lastActivityAt));
       }
     },
     /** Run soon (visibility, focus, after the user's own save). Respects the minimum gap and a hidden tab. */
     poke(delayMs = 0) {
-      if (state.stopped || !started || running) return;
-      if (!options.isVisible()) return;
+      if (state.stopped || !started || !options.isVisible()) return;
+      if (running) { wakePending = true; return; }
       lastActivityAt = now();
       const wait = Math.max(delayMs, lastRunAt + minGapMs - lastActivityAt, 0);
       schedule(wait);

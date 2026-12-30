@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { ApiError } from '@/lib/api';
+import { createChangePoll } from '@/lib/change-poll';
+import { api, ApiError } from '@/lib/api';
 import { createPoller, describeAge, isTrouble, type PollerState, type TickResult } from '@/lib/poller';
 import { useSession } from '@/lib/session';
 
@@ -13,14 +14,12 @@ import { useSession } from '@/lib/session';
 interface PollingValue {
   state: PollerState;
   online: boolean;
-  /** Refetch live keys soon, e.g. after the user's own save. */
-  pokeSoon: (ms?: number) => void;
   register: (keys: readonly QueryKey[]) => () => void;
   hold: () => () => void;
 }
 
 const PollingContext = createContext<PollingValue | null>(null);
-const FALLBACK: PollingValue = { state: { lastSuccessAt: null, failures: 0, stopped: false }, online: true, pokeSoon: () => {}, register: () => () => {}, hold: () => () => {} };
+const FALLBACK: PollingValue = { state: { lastSuccessAt: null, failures: 0, stopped: false }, online: true, register: () => () => {}, hold: () => () => {} };
 
 export function PollingProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -35,23 +34,50 @@ export function PollingProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!signedIn) return;
+    let disposed = false;
+    const held = () => disposed || holds.current > 0 || document.visibilityState !== 'visible' || queryClient.isMutating() > 0;
+    const poll = createChangePoll({
+      check: api.checkChanges,
+      held,
+      refresh: async key => {
+        const filters = { queryKey: key, exact: true, type: 'active' as const };
+        const query = queryClient.getQueryCache().find(filters);
+        // Joining an older fetch could mark stale data as current.
+        if (!query?.isActive()) return false;
+        if (query.state.fetchStatus !== 'idle') return false;
+        await queryClient.refetchQueries(filters, { throwOnError: true, cancelRefetch: false });
+        return query.state.fetchStatus === 'idle' && query.state.status === 'success' && !query.state.isInvalidated;
+      },
+    });
+    let maxWait = Infinity;
     const poller = createPoller({
+      maxWait: () => maxWait,
       isVisible: () => document.visibilityState === 'visible',
-      isHeld: () => holds.current > 0,
+      isHeld: held,
       onChange: setPollState,
       run: async (): Promise<TickResult> => {
-        const live = Array.from(keys.current.values());
-        if (live.length === 0) return 'ok';
-        const results = await Promise.allSettled(live.map(({ key }) => queryClient.refetchQueries({ queryKey: key, exact: true, type: 'active' }, { throwOnError: true })));
-        const errors = results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : []));
-        if (errors.some((e) => e instanceof ApiError && e.status === 401)) {
-          // The session gate turns this into the sign-in screen with the safe ?next= path.
-          void queryClient.invalidateQueries({ queryKey: ['session'] });
-          return 'signedOut';
+        const active = Array.from(keys.current.values()).filter(({ key }) =>
+          queryClient.getQueryCache().find({ queryKey: key, exact: true })?.isActive());
+        const live = active.map(({ key }) => {
+          if (key[0] === 'notifications') {
+            const feed = queryClient.getQueryData<{ pages: { data: unknown[] }[] }>(key);
+            return { key, pages: feed?.pages };
+          }
+          if (key[0] !== 'project-overview') return { key };
+          const boards = queryClient.getQueryData<{ id: string; isArchived: boolean }[]>(['boards', key[1]]);
+          return { key, boardIds: boards?.filter(board => !board.isArchived).map(board => board.id) };
+        });
+        try {
+          const tick = await poll(live);
+          maxWait = tick.maxWait;
+          return tick.result;
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) {
+            if (!disposed) void queryClient.invalidateQueries({ queryKey: ['session'] });
+            return 'signedOut';
+          }
+          return 'failed';
         }
-        // 403/404 mean the server answered; the screen that owns the query explains it. Only transport/5xx failures back off.
-        const transport = errors.filter((e) => !(e instanceof ApiError) || e.status === 0 || e.status >= 500);
-        return transport.length > 0 && transport.length === results.length ? 'failed' : 'ok';
       },
     });
     pollerRef.current = poller;
@@ -67,6 +93,7 @@ export function PollingProvider({ children }: { children: ReactNode }) {
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
     return () => {
+      disposed = true;
       poller.stop();
       for (const event of inputs) window.removeEventListener(event, poller.activity, true);
       pollerRef.current = null;
@@ -87,9 +114,7 @@ export function PollingProvider({ children }: { children: ReactNode }) {
     let released = false;
     return () => { if (released) return; released = true; holds.current -= 1; if (holds.current === 0) pollerRef.current?.poke(1000); };
   }, []);
-  const pokeSoon = useCallback((ms = 1000) => pollerRef.current?.poke(ms), []);
-
-  const value = useMemo(() => ({ state: pollState, online, pokeSoon, register, hold }), [pollState, online, pokeSoon, register, hold]);
+  const value = useMemo(() => ({ state: pollState, online, register, hold }), [pollState, online, register, hold]);
   return <PollingContext.Provider value={value}>{children}</PollingContext.Provider>;
 }
 

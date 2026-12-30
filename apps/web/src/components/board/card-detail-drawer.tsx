@@ -655,7 +655,7 @@ function DrawerBody({ card, asOfDate, columns, people, role, boardName, commentD
               <CardComments cardId={card.id} projectId={card.projectId} boardId={card.boardId} people={people} role={discussionRole} onChanged={onSaved} />
             </div>
             <div hidden={tab !== 'activity'} className="tab-panel" id="activityPanel" role="tabpanel" aria-labelledby="activityTab">
-              <CardActivity cardId={card.id} people={people} />
+              {tab === 'activity' && <CardActivity cardId={card.id} people={people} />}
             </div>
         </section>
       </div>

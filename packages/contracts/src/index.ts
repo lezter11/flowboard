@@ -10,6 +10,7 @@ export * from './board-templates.ts';
 export * from './card-document-links.ts';
 export * from './boards.ts';
 export * from './pinned-boards.ts';
+export * from './changes.ts';
 export * from './discussion.ts';
 export * from './activity-actions.ts';
 export * from './images.ts';

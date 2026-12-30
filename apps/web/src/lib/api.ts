@@ -1,5 +1,6 @@
 import { allBoardGrants, allPeople } from './group-actions.ts';
 import {
+  type ChangeCheck,
   type GetSessionResponse,
   type GoogleLinkStartResponse,
   type LogoutResponse,
@@ -195,6 +196,12 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
 }
 
 export const api = {
+  async checkChanges({ boards, projects }: { boards: string[]; projects: string[] }) {
+    const params = new URLSearchParams();
+    if (boards.length) params.set('boards', boards.join(','));
+    if (projects.length) params.set('projects', projects.join(','));
+    return (await request<{ data: ChangeCheck }>('/api/v1/changes' + (params.size ? '?' + params : ''))).data;
+  },
   requestForm(command: {boardId:string; action:'settings'|'disable'|'replace'} | {token:string; action:'history'|'submit'; input?:{title:string;description:string;dueDate:string|null}}) {
     return request<{data:{token?:string|null; requests?:Array<{title:string; category:'todo'|'active'|'done'}>}}>('/api/v1/request-forms', {
       method:'POST', body:JSON.stringify(command),

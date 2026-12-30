@@ -50,11 +50,10 @@ export function usePortfolio(loadedProjects:SessionProjectSummary[]) {
       queryKey: ['board-stats', board.id],
       queryFn: async ({signal}) => {try{return (await api.getBoardSnapshot(board.id, { cardLimitPerColumn: 1 },signal)).data;}catch(error){discardRefusedRows(client,['board-stats',board.id],error);throw error;}},
       staleTime: 30_000,
-      refetchInterval: 120_000,
     })),
   });
   // Access changes show up through the short board lists. The card counts are heavy reads, so they refresh every two minutes.
-  usePollKeys(portfolioPollKeys(projects.map((project)=>project.id)),state.status==='ready');
+  usePollKeys([...portfolioPollKeys(projects.map(project => project.id)), ...allBoards.map(board => ['board-stats', board.id])], state.status === 'ready');
   const statsByBoard = new Map<string, BoardStats | null>();
   allBoards.forEach((board, index) => statsByBoard.set(board.id, snapshotQueries[index]?.isSuccess?statsFromSnapshot(snapshotQueries[index]?.data):null));
   const loading = state.status === 'loading' || boardQueries.some((q) => q.isPending);
