@@ -32,7 +32,8 @@ export function softKeyFor(binding: RateLimitBinding, path: string, headers: Hea
 
 export function softBindingsFor(method: string, path: string): RateLimitBinding[] {
   if (path.startsWith('/health/')) return [];
-  if (path === '/api/v1/session/unsubscribe') return ['FB_RL_WRITES'];
+  // Connecting costs a database read, like a write, so it shares the per-address flood limit.
+  if (path === '/api/v1/session/unsubscribe' || path === '/api/v1/live') return ['FB_RL_WRITES'];
   if (method === 'POST' && GITHUB_DELIVERY.test(path)) return ['FB_RL_WEBHOOKS'];
   return SOFT_WRITE_METHODS.has(method) && path.startsWith('/api/v1/') ? ['FB_RL_WRITES'] : [];
 }

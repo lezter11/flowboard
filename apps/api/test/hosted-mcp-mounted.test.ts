@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 import worker, { type WorkerBindings } from '../src/runtime/worker.ts';
+import { collectChanges, type LiveBindings, type LiveScope } from '../src/services/live.ts';
 import { createApp } from '../src/http/app.ts';
 import { getPool, closePool, setGlobalPool } from '../src/adapters/postgres.ts';
 import { runMigrations } from '../src/adapters/migrations.ts';
@@ -510,6 +511,37 @@ test('deadline during queued verification still cancels the already-aborted body
     await Promise.race([lifetime, new Promise((_, reject) => setTimeout(() => reject(new Error('MCP lifetime did not settle after verification resumed')), 1000))]);
     assert.equal(cancelled, true);
   } finally { if (!released) blocker.release(); }
+});
+
+test('a Claude save that commits after its 504 answer still tells open tabs', async () => {
+  const grant = await issue();
+  const scopes: LiveScope[] = [];
+  const waits: Promise<void>[] = [];
+  const pending: Promise<void>[] = [];
+  const env: LiveBindings = { LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+    async fetch(request) { scopes.push(await request.json() as LiveScope); return new Response(null, { status: 204 }); },
+  }) } };
+  const bounded = createApp(undefined, { pool, mcpPublicOrigin: origin, deadlineMs: 400, onMcpWorkLifetime(work) { pending.push(work); } });
+  const blocker = new pg.Client({ connectionString: process.env['DATABASE_URL'], options: `-c search_path=${schema}` });
+  await blocker.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SELECT 1 FROM projects WHERE id='mcp_project_a' FOR UPDATE");
+    await blocker.query("SELECT 1 FROM boards WHERE id='mcp_board_a' FOR UPDATE");
+    const answer = await collectChanges(env, undefined, async () => bounded.request(`${origin}${root}`, { method: 'POST',
+      headers: { authorization: `Bearer ${grant.access_token}`, accept: 'application/json, text/event-stream',
+        'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flowboard_create_card',
+        arguments: { operationId: crypto.randomUUID(), boardId: 'mcp_board_a', column: 'mcp_column_a', title: 'Saved after the deadline' } } }),
+    }), { waitUntil: work => { waits.push(work); } }, pending);
+    assert.equal(answer.status, 504);
+    assert.equal(scopes.length, 0);
+    await blocker.query('ROLLBACK');
+    await Promise.all(waits);
+  } finally { await blocker.end(); }
+  assert.equal((await pool.query("SELECT count(*)::int n FROM cards WHERE title='Saved after the deadline'")).rows[0].n, 1);
+  assert.equal(scopes.length, 1);
+  assert.ok(scopes[0]!.boards.includes('mcp_board_a'));
 });
 
 test('oversize MCP refusal and actual work lifetime settle despite an uncooperative source cancellation', async () => {

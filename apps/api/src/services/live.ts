@@ -77,7 +77,7 @@ export function liveCheckpoint() {
   const scope = collection.getStore();
   if (!scope) return () => {};
   const memberCount = scope.members?.length ?? 0;
-  const previousReaders = { ...scope.readers };
+  const previousReaders = Object.assign(Object.create(null) as Record<string, string[]>, scope.readers);
   const lengths = kinds.map(kind => [kind, scope[kind].length] as const);
   return () => {
     if (scope.members) scope.members.length = memberCount;
@@ -91,7 +91,7 @@ export function liveCheckpoint() {
 // Pass the board when it is known: an import of 100 cards then looks its readers up once, not 100 times.
 export function boardReaders(source: 'boards' | 'activity_log' | 'cards' | 'boardWrite', board?: string | null) {
   const scope = collection.getStore();
-  if (!scope || (board && scope.readers?.[board])) return 'ARRAY[]::text[] AS readers';
+  if (!scope || board === null || (board && scope.readers?.[board])) return 'ARRAY[]::text[] AS readers';
   const table = source === 'boardWrite' ? 'boards' : source;
   const id = table === 'boards' ? 'boards.id' : table + '.board_id';
   const readers = `SELECT owner_id FROM workspaces WHERE id=${table}.workspace_id

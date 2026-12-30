@@ -171,10 +171,12 @@ export function rotateGithubSecret(
       });
     }
     const salt = newSalt();
-    await client.query(
+    const replaced = await client.query<{ members: string[] }>(
       `UPDATE project_github_connections SET secret_salt = $2, secret_key_id = $3, secret_set_by = $4,
-         secret_set_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1`,
+         secret_set_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = $1
+       RETURNING ${projectSessions('project_github_connections.project_id', true)}`,
       [connectionId, salt, ready.key.id, actorId]);
+    projectChanged([projectId], replaced.rows[0]!.members);
     await recordActivity(client, {
       workspaceId: current.rows[0].workspace_id, projectId, actorId, visibilityScope: 'project', action: 'github_secret_replaced',
     });

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_CLOSE_TABS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER } from '@flowboard/contracts';
+import { createApp } from '../src/http/app.ts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 import { importTestDatabaseUrl } from './support/import-database.ts';
 import { collectChanges, changed, decision, liveCheckpoint, liveCommitted, type LiveScope, type LiveBindings } from '../src/services/live.ts';
@@ -289,6 +290,7 @@ test('built Pages Functions → API service binding → sleeping hub', { timeout
     const response = await pagesWorker.fetch(url.replace(tab, id), {
       headers: { origin, cookie: cookie(actor), upgrade: 'websocket' },
     });
+    if (response.status === 101) assert.match(response.headers.get('x-request-id')!, /^[0-9a-f-]{36}$/);
     assert.equal(response.status, 101, response.status === 101 ? '' : response.headers.get('content-type') + ' ' + await response.text());
     const socket = (response as unknown as { webSocket: WebSocket & { accept(): void } }).webSocket;
     socket.accept();
@@ -399,4 +401,62 @@ test('deleting a sample project reconnects its owner and members', async t => {
   assert.equal(scopes.length, 1);
   assert.ok(scopes[0]!.users.includes(f.actors.owner!.user.id) && scopes[0]!.users.includes(f.actors.manager!.user.id));
   assert.ok(!scopes[0]!.users.includes(f.actors.outsider!.user.id));
+});
+
+test('connection limits stop a caller who changes the cookie each time, and a broken limiter is logged', async t => {
+  const f = await lifecycleFixture(t);
+  const logged = t.mock.method(console, 'error', () => {});
+  let connects = 0;
+  const hub = { getByName: () => ({ async fetch() { connects++; return new Response(null, { status: 202 }); } }) };
+  const env = { APP_ORIGIN: origin, LIVE_UPDATES: 'on', LIVE_HUB: hub, FB_RL_LIVE: { async limit() { throw Error('down'); } } };
+  const headers = (cookie: string) => ({ origin, upgrade: 'websocket', cookie: 'flowboard_session=' + cookie, 'cf-connecting-ip': '203.0.113.9' });
+  assert.equal((await f.app.request(url, { headers: headers(f.actors.manager!.session.id) }, env)).status, 202);
+  assert.match(String(logged.mock.calls.at(-1)!.arguments[0]), /rate_limit_error.*FB_RL_LIVE/);
+  assert.equal(connects, 1);
+
+  const seen: string[] = [];
+  const flooded = createApp(undefined, { pool: f.pool, rateLimiter: (_c, binding) => ({ async limit(key) { seen.push(binding + ' ' + key); return { success: false }; } }) });
+  const queries = t.mock.method(f.pool, 'query');
+  for (const cookie of ['random-1', 'random-2']) assert.equal((await flooded.request(url, { headers: headers(cookie) }, env)).status, 429);
+  assert.equal(queries.mock.callCount(), 0, 'refused before the database');
+  assert.equal(new Set(seen).size, 1, 'counted by address, not by cookie');
+  assert.match(seen[0]!, /^FB_RL_WRITES /);
+});
+
+test('a stalled connection is answered in time and closed if it arrives later', async t => {
+  const f = await lifecycleFixture(t);
+  t.mock.method(console, 'error', () => {});
+  const socket = { codes: [] as number[], accept() {}, close(code: number) { this.codes.push(code); } };
+  let arrive = (_response: Response) => {}, asked = () => {};
+  const reached = new Promise<void>(resolve => { asked = resolve; });
+  const env = { APP_ORIGIN: origin, LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+    fetch: () => new Promise<Response>(resolve => { arrive = resolve; asked(); }),
+  }) } };
+  const original = setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (run: () => void, ms?: number) => original(run, ms === 10_000 ? 300 : ms));
+  const pending = f.app.request(url, { headers: { origin, upgrade: 'websocket', cookie: 'flowboard_session=' + f.actors.manager!.session.id } }, env);
+  await reached;
+  assert.equal((await pending).status, 504);
+  arrive({ status: 101, webSocket: socket } as unknown as Response);
+  for (let i = 0; i < 100 && !socket.codes.length; i++) await new Promise(resolve => original(resolve, 10));
+  assert.deepEqual(socket.codes, [1008]);
+});
+
+test('a broken socket cannot stop the twenty-first tab from connecting', async t => {
+  const pair = 'WebSocketRequestResponsePair', sockets = 'WebSocketPair';
+  Object.defineProperty(globalThis, pair, { value: class {}, configurable: true });
+  Object.defineProperty(globalThis, sockets, { value: class { 0 = {}; 1 = { serializeAttachment() {} }; *[Symbol.iterator]() { yield this[0]; yield this[1]; } }, configurable: true });
+  t.after(() => { Reflect.deleteProperty(globalThis, pair); Reflect.deleteProperty(globalThis, sockets); });
+  const viewer = { user: 'u', session: 's', boards: [], projects: [], tab, opened: 5, expires: Date.now() + 10_000 };
+  const closed: string[] = [];
+  const open = (name: string, opened: number) => ({ deserializeAttachment: () => ({ ...viewer, opened }), close: () => { closed.push(name); } });
+  const broken = { deserializeAttachment() { throw Error('gone'); }, close() { closed.push('broken'); throw Error('gone'); } };
+  const mine = [...Array.from({ length: 19 }, (_, i) => open('tab ' + i, i + 1)), broken];
+  const accepted: string[][] = [];
+  const hub = new LiveHub({ getWebSockets: (tag?: string) => tag === undefined || tag === 'u:u' ? mine : [], setWebSocketAutoResponse() {},
+    acceptWebSocket: (_socket: unknown, tags: string[]) => { accepted.push(tags); } } as unknown as ConstructorParameters<typeof LiveHub>[0]);
+  // Node cannot build a 101 answer; everything before it is what this checks.
+  await assert.rejects(hub.fetch(new Request('https://hub/connect', { headers: { 'X-Viewer': encodeURIComponent(JSON.stringify(viewer)) } })), RangeError);
+  assert.deepEqual(closed, ['broken']);
+  assert.deepEqual(accepted, [['u:u', 's:s']]);
 });

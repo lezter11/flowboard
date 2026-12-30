@@ -13,6 +13,7 @@ interface State {
 declare const WebSocketPair: new () => [Socket, Socket];
 declare const WebSocketRequestResponsePair: new (request: string, response: string) => unknown;
 
+const userTag = (id: string) => 'u:' + id;
 const sessionTag = (digest: string) => 's:' + digest;
 
 function openedAt(socket: Socket) {
@@ -37,7 +38,7 @@ export class LiveHub {
       const now = Date.now();
       const decide = decisions(scope);
       const sockets = new Set<Socket>();
-      for (const user of new Set(scope.users)) for (const socket of this.ctx.getWebSockets(user)) sockets.add(socket);
+      for (const user of new Set(scope.users)) for (const socket of this.ctx.getWebSockets(userTag(user))) sockets.add(socket);
       for (const digest of liveSessions(scope)) for (const socket of this.ctx.getWebSockets(sessionTag(digest))) sockets.add(socket);
       for (const socket of sockets) {
         try {
@@ -51,20 +52,20 @@ export class LiveHub {
     if (request.method !== 'GET' || !request.headers.has('X-Viewer')) return new Response(null, { status: 404 });
     const viewer = JSON.parse(decodeURIComponent(request.headers.get('X-Viewer')!)) as LiveViewer;
     if (viewer.expires <= Date.now()) return new Response(null, { status: 401 });
-    const mine = this.ctx.getWebSockets(viewer.user);
+    const mine = this.ctx.getWebSockets(userTag(viewer.user));
     if (this.ctx.getWebSockets().length >= 5000) return new Response(null, { status: 503 });
     if (mine.length >= 20) {
       close(mine.sort((a, b) => openedAt(a) - openedAt(b))[0]!, LIVE_CLOSE_TABS);
     }
     const [client, server] = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, [viewer.user, sessionTag(viewer.session)]);
+    this.ctx.acceptWebSocket(server, [userTag(viewer.user), sessionTag(viewer.session)]);
     server.serializeAttachment(viewer);
     // Pages middleware can return this response directly when HSTS is already set.
     return new Response(null, { status: 101, webSocket: client,
-      headers: { 'Strict-Transport-Security': 'max-age=31536000' } } as ResponseInit);
+      headers: { 'Strict-Transport-Security': 'max-age=31536000', 'X-Request-Id': request.headers.get('X-Request-Id') ?? '' } } as ResponseInit);
   }
 
   webSocketMessage(socket: Socket) { close(socket, 1008); }
   webSocketError(socket: Socket) { close(socket, 1011); }
-  webSocketClose(socket: Socket, code: number) { close(socket, code); }
+  webSocketClose(socket: Socket) { close(socket, 1000); }
 }

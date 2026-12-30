@@ -118,6 +118,8 @@ export function createApp(probeDatabase: () => Promise<void> = async () => {}, o
 
   // The upgrade owns its origin and session checks. Header middleware can
   // rebuild a Response and lose its socket, so finish the handshake here.
+  // The flood limit is safe here: it refuses or steps aside and never touches the answer.
+  app.use('/api/v1/live', rateLimitMiddleware(options?.rateLimiter ?? cloudflareRateLimiter, { bindingsRequired: options?.rateLimitBindingsRequired ?? false }));
   app.route('/api/v1', liveRoutes);
 
   // 0. CORS middleware for browser frontend integration & preflight handling

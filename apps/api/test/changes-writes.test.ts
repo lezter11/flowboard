@@ -228,6 +228,7 @@ test('import, images and local pull request deliveries change the board', async 
   await check('merge pull request', async () => f.result(await f.deliver(connection, prPayload({
     title, action: 'closed', state: 'closed', merged: true, at: '2026-12-26T10:02:00Z',
   }))), 'board');
+  await check('replace GitHub secret', async () => f.read(await f.request('POST', '/projects/prj/github/' + connection.connection.id + '/secret', 'manager', { expectedVersion: 1 })));
   await check('disconnect GitHub', () => writer(f)('DELETE', '/projects/prj/github/' + connection.connection.id));
 });
 
