@@ -97,7 +97,7 @@ export function createPoller(options: PollerOptions) {
     const recovered = state.failures > 0 && result === 'ok';
     if (result === 'ok') { state.failures = 0; state.lastSuccessAt = now(); } else if (result === 'failed') state.failures += 1;
     emit();
-    if (wake && result === 'ok' && options.isVisible()) {
+    if (wake && result !== 'failed' && options.isVisible()) {
       schedule(Math.max(0, lastRunAt + minGapMs - now()));
       return;
     }

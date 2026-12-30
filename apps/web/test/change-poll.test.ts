@@ -61,9 +61,9 @@ test('after the first verified reads, one quiet minute costs four checks; edits,
   assert.deepEqual(requests.slice(4), [url, 'board']);
   data.boards.b = null;
   await tick();
-  assert.deepEqual(requests.slice(6), [url, 'board']);
+  assert.deepEqual(requests.slice(6), [url, 'board', 'project-overview']);
   await tick();
-  assert.deepEqual(requests.slice(8), [url]);
+  assert.deepEqual(requests.slice(9), [url]);
   status = 401;
   await tick();
   assert.equal(scheduler.state.stopped, true);
@@ -86,8 +86,7 @@ test('a busy, failed or held read cannot consume a change, including edits durin
     },
   });
   await poll([board]);
-  // The check answered, so one failed read is tried again on the next tick instead of slowing every other read.
-  assert.ok((await poll([board])).result === 'partial');
+  await assert.rejects(poll([board]), /offline/);
   await poll([board]);
   held = false;
   await poll([board]);
@@ -267,7 +266,7 @@ test('older notification pages keep refreshing beyond the token window', async (
   let reads = 0;
   const poll = createChangePoll({check: async () => snapshot(), held: () => false,
     refresh: async () => { reads++; return true; }});
-  for (const lengths of [[50,51], [51,51], [1,1,1]]) {
+  for (const lengths of [[50,50], [50,51], [1,1,1]]) {
     const feed = { key: ['notifications','me'], pages: lengths.map(n => ({data: Array(n)})) };
     await poll([feed]);
     await poll([feed]);
@@ -308,4 +307,34 @@ test('large checks wait for all parts and never apply an incomplete response', a
   await poll(keys);
   await poll(keys);
   assert.equal(reads, 52);
+});
+
+test('losing a board or a role refreshes project totals at once, inside the one-minute wait', async () => {
+  for (const change of [(data: ChangeCheck) => { data.boards.b = null; }, (data: ChangeCheck) => { data.session = 'demoted'; }]) {
+    const data = snapshot();
+    const reads: string[] = [];
+    const poll = createChangePoll({ check: async () => structuredClone(data), held: () => false, now: () => 0,
+      refresh: async key => { reads.push(String(key[0])); return true; } });
+    await poll(live);
+    reads.length = 0;
+    change(data);
+    await poll(live);
+    assert.ok(reads.includes('project-overview'));
+  }
+});
+
+test('with the check switched off, heavy board counts refresh every two minutes and the rest every tick', async () => {
+  let clock = 0;
+  const reads: string[] = [];
+  const poll = createChangePoll({ held: () => false, now: () => clock,
+    check: async () => { throw new ApiError(404, 'NOT_FOUND', 'Off'); },
+    refresh: async key => { reads.push(String(key[0])); return true; } });
+  const keys: LiveKey[] = [{ key: ['session'] }, { key: ['board-stats', 'b'] }];
+  for (clock = 0; clock <= 120_000; clock += 15_000) await poll(keys);
+  assert.equal(reads.filter(key => key === 'session').length, 9);
+  assert.equal(reads.filter(key => key === 'board-stats').length, 2);
+});
+
+test('an ID the server would refuse does not switch the check off for the other keys', () => {
+  assert.deepEqual(changeScope([{ key: ['board', 'bad!'] }, board]), [{ boards: ['b'], projects: [] }]);
 });

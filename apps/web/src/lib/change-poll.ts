@@ -6,8 +6,11 @@ type Scope = { boards: string[]; projects: string[] };
 const overviewMs = 5 * 60_000;
 /** Project totals move with every card, so a busy board refreshes them once a minute at most. */
 const overviewGapMs = 60_000;
+/** Without a check, the heavy board counts keep their own slower pace. */
+const statsGapMs = 120_000;
 
-export function changeScope(live: LiveKey[]): Scope[] | null {
+/** An ID the server would refuse is left out, so its own read reports the problem and the other keys keep their check. */
+export function changeScope(live: LiveKey[]): Scope[] {
   const boards = new Set<string>();
   const projects = new Set<string>();
   for (const { key: [kind, id], boardIds } of live) {
@@ -21,7 +24,7 @@ export function changeScope(live: LiveKey[]): Scope[] | null {
     const ids = kind === 'boards' ? boards : projects;
     let index = 0;
     for (const id of [...ids].sort()) {
-      if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) return null;
+      if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) continue;
       const list = parts[index]![kind];
       if (list.length === MAX_CHANGE_CHECK_IDS || list.join(',').length + 1 + id.length > 4000) {
         index++;
@@ -37,7 +40,7 @@ function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: Change
   switch (kind) {
     case 'session': return changes.session;
     case 'notifications':
-      if (pages && (pages.length > 2 || pages.reduce((n, page) => n + page.data.length, 0) > 101)) return undefined;
+      if (pages && (pages.length > 2 || pages.reduce((n, page) => n + page.data.length, 0) > 100)) return undefined;
       return changes.notifications;
     case 'pinned-boards': return changes.pins;
     case 'boards': return changes.projectBoards[String(id)];
@@ -51,7 +54,14 @@ function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: Change
   }
 }
 
-type Applied = { token: string | null; at: number };
+type Applied = { token: string | null | undefined; at: number };
+
+/** Card edits may wait. Losing a board, a role or the project may not. */
+function accessMoved(token: string | null | undefined, previous: Applied['token']) {
+  if (!token || !previous) return true;
+  const [session, , boards] = JSON.parse(token) as [string, string, [string, string | null][]];
+  return session !== JSON.parse(previous)[0] || boards.some(([, board]) => !board);
+}
 
 /** A check describes what to read next. It says nothing about an earlier read, even one still in flight. */
 export function createChangePoll(options: {
@@ -67,11 +77,11 @@ export function createChangePoll(options: {
   return async (live: LiveKey[]) => {
     const scope = changeScope(live);
     let changes: ChangeCheck | undefined;
-    if (scope && now() >= retryCheckAt) {
+    if (now() >= retryCheckAt) {
       try {
         // Wait for every part before starting any read. Use the first part for shared tokens.
         const parts = await Promise.all(scope.map(part => options.check(part)));
-        changes = { ...parts[0]!, boards: {}, projectBoards: {} };
+        changes = { ...parts[0]!, boards: Object.create(null), projectBoards: Object.create(null) };
         for (const part of parts) {
           Object.assign(changes.boards, part.boards);
           Object.assign(changes.projectBoards, part.projectBoards);
@@ -92,12 +102,17 @@ export function createChangePoll(options: {
       const token = changes && revision(entry, changes);
       const limit = entry.key[0] === 'project-overview' ? overviewMs : 2 * overviewMs;
       const started = now();
-      if (previous && token === previous.token && started - previous.at < limit) {
+      if (!changes && previous && entry.key[0] === 'board-stats' && started - previous.at < statsGapMs) {
+        next.set(id, { token: undefined, at: previous.at });
+        return;
+      }
+      if (previous && token !== undefined && token === previous.token && started - previous.at < limit) {
         due = Math.min(due, previous.at + limit);
         next.set(id, previous);
         return;
       }
-      if (previous && entry.key[0] === 'project-overview' && started - previous.at < overviewGapMs) {
+      if (previous && entry.key[0] === 'project-overview' && started - previous.at < overviewGapMs
+        && !accessMoved(token, previous.token)) {
         due = Math.min(due, previous.at + overviewGapMs);
         next.set(id, previous);
         return;
@@ -114,6 +129,7 @@ export function createChangePoll(options: {
         deferred = true;
         return;
       }
+      if (!changes && entry.key[0] === 'board-stats') next.set(id, { token, at: started });
       if (token !== undefined) {
         due = Math.min(due, started + limit);
         next.set(id, { token, at: started });
@@ -124,10 +140,10 @@ export function createChangePoll(options: {
     const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
     const unauthorized = errors.find(error => error?.status === 401);
     if (unauthorized) throw unauthorized;
-    // One broken read must not slow the others: it is read again on the next tick. Without a check that answered,
-    // only a tick where every read failed counts as trouble.
+    // One broken read must not slow the others: it is read again on the next tick. Only a tick where every read
+    // failed counts as trouble.
     const transport = errors.filter(error => !error?.status || error.status >= 500);
-    if (!changes && transport.length > 0 && transport.length === results.length) throw transport[0];
+    if (transport.length > 0 && transport.length === results.length) throw transport[0];
     const maxWait = Math.max(1000, due - now());
     if (options.held()) return { result: 'held', maxWait } as const;
     if (transport.length) return { result: 'partial', maxWait } as const;
