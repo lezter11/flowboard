@@ -1,3 +1,4 @@
+import { activeSessions, changed } from '../../services/live.ts';
 import { requireJson } from '../require-json.ts';
 import { projectNameSuffixes, withNameSuffix } from '../../services/person-suffix.ts';
 import { Hono, type Handler } from 'hono';
@@ -105,14 +106,18 @@ const handleApproval: Handler = async (c) => {
     await db.query('UPDATE boards SET snapshot_version=snapshot_version+1 WHERE id=$1', [boardId]);
     await recordActivity(db, { workspaceId: access.workspaceId, projectId: access.projectId, boardId,
       cardId, actorId: actor.id, action: 'card_updated', safeChanges: { approval: status, approverId } });
-    if (enabled.has(recipient)) await db.query(
-      `INSERT INTO notifications (id,workspace_id,project_id,user_id,type,title,body,link,read,created_at,card_id)
-       SELECT $1,$2,$3,$4,'system',$5,$6,$7,false,now(),$8 FROM workspaces w
-       WHERE w.id=$2 AND (w.owner_id=$4 OR EXISTS (
-         SELECT 1 FROM project_memberships m JOIN board_grants g ON g.project_id=m.project_id AND g.user_id=m.user_id
-         WHERE m.project_id=$3 AND m.user_id=$4 AND m.status='active' AND g.board_id=$9))`,
-      ['ntf_' + crypto.randomUUID(), access.workspaceId, access.projectId, recipient, card.title,
-        messages[status], `/projects/${access.projectId}/boards/${boardId}?cardId=${cardId}`, cardId, boardId]);
+    if (enabled.has(recipient)) {
+      const alert = await db.query<{ recipient: string[] }>(
+        `INSERT INTO notifications (id,workspace_id,project_id,user_id,type,title,body,link,read,created_at,card_id)
+         SELECT $1,$2,$3,$4,'system',$5,$6,$7,false,now(),$8 FROM workspaces w
+         WHERE w.id=$2 AND (w.owner_id=$4 OR EXISTS (
+           SELECT 1 FROM project_memberships m JOIN board_grants g ON g.project_id=m.project_id AND g.user_id=m.user_id
+           WHERE m.project_id=$3 AND m.user_id=$4 AND m.status='active' AND g.board_id=$9))
+           RETURNING ${activeSessions('user_id', 'recipient')}`,
+        ['ntf_' + crypto.randomUUID(), access.workspaceId, access.projectId, recipient, card.title,
+          messages[status], `/projects/${access.projectId}/boards/${boardId}?cardId=${cardId}`, cardId, boardId]);
+      if (alert.rowCount) changed('notifySessions', ...alert.rows[0]!.recipient);
+    }
     await db.query('COMMIT');
     return c.json({ data: { success: true } });
   } catch (error) {

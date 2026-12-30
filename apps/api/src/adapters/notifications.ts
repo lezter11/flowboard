@@ -1,3 +1,4 @@
+import { activeSessions, changed } from '../services/live.ts';
 import { isCursorTimestamp, isCursorText } from '../services/cursor-timestamp.ts';
 import type pg from 'pg';
 import type { Notification, NotificationType } from '@flowboard/contracts';
@@ -101,6 +102,11 @@ export interface ListNotificationsResponse {
   nextCursor: string | null;
 }
 
+// A retained notification may now belong to someone who lost access.
+// Keep the cleanup, but only return recipients whose inbox can still show it.
+export const visibleRecipient = () =>
+  activeSessions(`SELECT n.user_id WHERE ${visibleNotification('n.user_id')}`, 'recipient');
+
 /**
  * NTF-01: Durable in-app mention inbox. Queries notifications table for current actor with pagination.
  * Filters out ungranted or removed projects so private summaries/titles are never leaked.
@@ -181,13 +187,14 @@ export async function markNotificationRead(
       if (owner.rows[0]?.owner_id !== actorId)
         throw HttpError.notFound('Notification not found.', 'NOT_FOUND');
     }
-    const update = await client.query<NotificationRow>(
+    const update = await client.query<NotificationRow & { members: string[] }>(
       `UPDATE notifications n SET read=TRUE
        WHERE n.id=$2 AND ${visibleNotification()}
-       RETURNING n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at`,
+       RETURNING n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at, ${activeSessions('n.user_id','members')}`,
       [actorId, notificationId]);
     const updated = update.rows[0];
     if (!updated) throw HttpError.notFound('Notification not found.', 'NOT_FOUND');
+    changed('notifySessions', ...updated.members);
     return toNotification(updated);
   });
 }
@@ -214,9 +221,11 @@ export async function markAllNotificationsRead(
         throw error;
       }
     }
-    const update = await client.query(
-      `UPDATE notifications n SET read=TRUE WHERE ${visibleNotification()} AND n.read=FALSE`,
+    const update = await client.query<{ members: string[] }>(
+      `UPDATE notifications n SET read=TRUE WHERE ${visibleNotification()} AND n.read=FALSE
+       RETURNING ${activeSessions('$1', 'members')}`,
       [actorId]);
+    if (update.rows[0]) changed('notifySessions', ...update.rows[0].members);
     return { count: update.rowCount ?? 0 };
   });
 }
@@ -291,6 +300,7 @@ export async function processOutboxLease(
       // The lease row locks precede this savepoint. A job-specific SQL error
       // must undo partial delivery and recover the transaction before retry
       // bookkeeping; otherwise PostgreSQL rejects that bookkeeping with25P02.
+      const hints: string[] = [];
       await client.query('SAVEPOINT outbox_job');
       try {
         if (row.event_type === 'comment.created') {
@@ -358,13 +368,16 @@ export async function processOutboxLease(
 
                 if (existingRes.rows.length === 0) {
                   const notifId = 'ntf_' + crypto.randomUUID();
-                  await client.query(
-                    `INSERT INTO notifications (
+                  const inserted = await client.query<{ recipient: string[] }>(
+                    `INSERT INTO notifications AS n (
                        id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id, comment_id
                      ) VALUES ($1, $2, $3, $4, 'mention', $5, $6, $7, FALSE, NOW(), $8, $9)
-                     ON CONFLICT (comment_id,user_id) WHERE type='mention' AND comment_id IS NOT NULL DO NOTHING`,
+                     ON CONFLICT (comment_id,user_id) WHERE type='mention' AND comment_id IS NOT NULL DO NOTHING
+                     RETURNING ${visibleRecipient()}`,
                     [notifId, row.workspace_id, row.project_id, targetUserId, notifTitle, notifBody, notifLink, cardId, commentId],
                   );
+                  const recipient = inserted.rows[0]?.recipient;
+                  if (recipient) hints.push(...recipient);
                 }
               }
             }
@@ -386,6 +399,7 @@ export async function processOutboxLease(
           `UPDATE outbox SET status = 'delivered', settled_at = NOW() WHERE id = $1`,
           [row.id],
         );
+        changed('notifySessions', ...hints);
         delivered++;
       } catch (err) {
         await client.query('ROLLBACK TO SAVEPOINT outbox_job');

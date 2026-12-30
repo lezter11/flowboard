@@ -1,3 +1,4 @@
+import { boardChanged, boardReaders } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { lockSelectedAssignees, validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
@@ -766,14 +767,15 @@ export async function updateCard(
   );
 
   // 7. Increment board snapshot_version
-  await client.query(
+  const revised = await client.query<{ readers: string[] }>(
     `UPDATE boards
      SET snapshot_version = snapshot_version + 1,
          updated_at = NOW()
-     WHERE id = $1`,
+     WHERE id = $1 RETURNING ${boardReaders('boardWrite', card.board_id)}`,
     [card.board_id],
   );
 
+  boardChanged(card.board_id, revised.rows[0]!.readers);
   // 8. Record activity log fact (AUD-01, AUD-02)
   if (Object.keys(changes).length > 0) {
     await recordActivity(client, {

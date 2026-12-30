@@ -1,3 +1,5 @@
+import { visibleRecipient } from './notifications.ts';
+import { changed } from '../services/live.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import {
@@ -366,12 +368,13 @@ export async function postComment(
       validated.body.length > 200 ? validated.body.slice(0, 197) + '...' : validated.body;
     const notifLink = `/projects/${card.project_id}/boards/${card.board_id}?cardId=${card.id}`;
 
-    await client.query(
-      `INSERT INTO notifications (
+    const alert = await client.query<{ recipient: string[] }>(
+      `INSERT INTO notifications AS n (
          id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id, comment_id
-       ) VALUES ($1, $2, $3, $4, 'mention', (SELECT display_name FROM users WHERE id = $5) || ' mentioned you on a card', $6, $7, FALSE, $8, $9, $10)`,
+       ) VALUES ($1, $2, $3, $4, 'mention', (SELECT display_name FROM users WHERE id = $5) || ' mentioned you on a card', $6, $7, FALSE, $8, $9, $10) RETURNING ${visibleRecipient()}`,
       [notifId, card.workspace_id, card.project_id, targetUserId, actorId, notifBody, notifLink, nowIso, card.id, commentId],
     );
+    if (alert.rows[0]?.recipient) changed('notifySessions', ...alert.rows[0].recipient);
   }
 
   // 8. Atomic activity_log commit

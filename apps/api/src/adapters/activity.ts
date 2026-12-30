@@ -1,3 +1,4 @@
+import { boardChanged, boardReaders } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { isCursorTimestamp, isCursorText } from '../services/cursor-timestamp.ts';
 import type pg from 'pg';
@@ -618,10 +619,10 @@ export async function recordActivity(
     }
 
     if (options.createdAt) {
-      await client.query(
+      const logged = await client.query<{ readers: string[] }>(
         `INSERT INTO activity_log (
            id, workspace_id, project_id, board_id, visibility_scope, card_id, actor_id, action, safe_changes, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10) RETURNING ${boardReaders('activity_log', boardId)}`,
         [
           actId,
           options.workspaceId,
@@ -635,11 +636,12 @@ export async function recordActivity(
           options.createdAt instanceof Date ? options.createdAt.toISOString() : options.createdAt,
         ],
       );
+      if (boardId) boardChanged(boardId, logged.rows[0]!.readers);
     } else {
-      await client.query(
+      const logged = await client.query<{ readers: string[] }>(
         `INSERT INTO activity_log (
            id, workspace_id, project_id, board_id, visibility_scope, card_id, actor_id, action, safe_changes, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW())`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW()) RETURNING ${boardReaders('activity_log', boardId)}`,
         [
           actId,
           options.workspaceId,
@@ -652,6 +654,7 @@ export async function recordActivity(
           safeChangesJson,
         ],
       );
+      if (boardId) boardChanged(boardId, logged.rows[0]!.readers);
     }
   } else {
     // Legacy schema fallback

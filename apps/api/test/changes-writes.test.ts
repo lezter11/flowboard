@@ -1,3 +1,6 @@
+import { collectChanges, decision, type LiveScope } from '../src/services/live.ts';
+import { liveAccess } from '../src/adapters/changes.ts';
+import { LIVE_CLOSE_ACCESS } from '@flowboard/contracts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -46,12 +49,37 @@ async function observe(f: Fixture) {
 async function track(f: Fixture) {
   let before = await observe(f);
   return async function check<T>(label: string, write: () => Promise<T>, expected?: Resource) {
-    const result = await write();
+    const manager = f.actors.manager!;
+    const viewer = await liveAccess(f.pool, manager.session.id, ['brd']);
+    assert.ok(viewer);
+    const scopes: LiveScope[] = [];
+    const result = await collectChanges({ LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+      async fetch(request) {
+        scopes.push(await request.json() as LiveScope);
+        return new Response(null, { status: 204 });
+      },
+    }) } }, undefined, write);
     const after = await observe(f);
     for (const [key, answer] of after.answers) {
       const changed = !isDeepStrictEqual(before.answers.get(key), answer);
       if (key === expected) assert.ok(changed, label + ' did not change ' + paths[key]);
       if (changed) assert.notEqual(before.tokens[key], after.tokens[key], label + ' missed ' + paths[key]);
+    }
+    if (!isDeepStrictEqual(before.tokens, after.tokens) && label !== 'midnight') {
+      assert.equal(scopes.length, 1, label + ' publish count');
+      const scope = scopes[0]!;
+      const tab = { ...viewer, tab: '1234567890123456', opened: Date.now() };
+      const action = decision(tab, scope, Date.now());
+      assert.ok(action, label + ' missed viewer');
+      if (/grant|role|remove member/.test(label)) {
+        assert.equal(action, LIVE_CLOSE_ACCESS, label);
+        assert.deepEqual(scope.users, [manager.user.id], label);
+        assert.deepEqual(scope.sessions, [], label);
+      }
+      assert.equal(decision({ ...tab, user: 'outsider', projects: [], boards: [], session: 'outsider' }, scope, Date.now()), undefined);
+      if (!scope.projects.length) {
+        assert.equal(decision({ ...tab, user: 'no-grant', boards: [], session: 'no-grant' }, scope, Date.now()), undefined, label);
+      }
     }
     before = after;
     return result;
@@ -200,6 +228,7 @@ test('import, images and local pull request deliveries change the board', async 
   await check('merge pull request', async () => f.result(await f.deliver(connection, prPayload({
     title, action: 'closed', state: 'closed', merged: true, at: '2026-12-26T10:02:00Z',
   }))), 'board');
+  await check('replace GitHub secret', async () => f.read(await f.request('POST', '/projects/prj/github/' + connection.connection.id + '/secret', 'manager', { expectedVersion: 1 })));
   await check('disconnect GitHub', () => writer(f)('DELETE', '/projects/prj/github/' + connection.connection.id));
 });
 

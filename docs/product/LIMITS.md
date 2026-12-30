@@ -46,6 +46,7 @@ Defined in `apps/api/src/services/rate-limit.ts` and `apps/api/wrangler.jsonc`. 
 | --- | --- | --- | --- | --- | --- |
 | `FB_RL_WRITES` | `6,000` | `60 s` | Client IP (`cf-connecting-ip`) | `POST`, `PUT`, `PATCH`, `DELETE` on `/api/v1/*` (except GitHub webhook and OAuth MCP internal dispatch) | Only via `wrangler.jsonc` |
 | `FB_RL_WEBHOOKS` | `300` | `60 s` | Connection ID + client IP | `POST /api/v1/webhooks/github/:connectionId` (before signature check) | Only via `wrangler.jsonc` |
+| `FB_RL_LIVE` | `60` | `60 s` | Sign-in (session digest) | `GET /api/v1/live` connections, before any database work (`apps/api/src/http/routes/live.ts`) | Only via `wrangler.jsonc` |
 
 ### 2.2 Exact fixed-window limits (PostgreSQL, `rate_limit_windows`)
 

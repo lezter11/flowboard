@@ -1,3 +1,4 @@
+import { activeSessions, changed } from '../services/live.ts';
 // Per-user "where I left off" pointer: users.last_project_id and users.last_board_id.
 //
 // The pointer is a convenience, not a permission. Every read re-checks access, so a
@@ -93,11 +94,13 @@ export async function writeLastLocation(
     throw HttpError.notFound('Board not found.', 'NOT_FOUND');
   }
 
-  await db.query(
+  const saved = await db.query<{ members: string[] }>(
     `UPDATE users SET last_project_id = $2, last_board_id = $3
      WHERE id = $1
-       AND (last_project_id IS DISTINCT FROM $2 OR last_board_id IS DISTINCT FROM $3)`,
+       AND (last_project_id IS DISTINCT FROM $2 OR last_board_id IS DISTINCT FROM $3)
+     RETURNING ${activeSessions('users.id', 'members')}`,
     [userId, projectId, boardId],
   );
+  if (saved.rows[0]) changed('notifySessions', ...saved.rows[0].members);
   return { projectId, boardId };
 }

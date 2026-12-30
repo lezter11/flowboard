@@ -1,3 +1,4 @@
+import { collectChanges, type LiveBindings } from '../services/live.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { invalidateSchemaOnError, withSchemaCache } from '../adapters/schema-ready.ts';
 import { repeatCards } from '../services/repeating-cards.ts';
@@ -22,7 +23,9 @@ import { R2StorageDriver, runWithStorageDriver, type R2BucketBinding } from '../
 
 import { sendSummaries, summaryCap } from '../adapters/daily-summary.ts';
 
-export type WorkerBindings = MailEnv & {
+export { LiveHub } from './live-hub.ts';
+
+export type WorkerBindings = MailEnv & LiveBindings & {
   CHANGE_CHECK?: string;
   DAILY_SUMMARY_CAP?: string;
   HYPERDRIVE: { connectionString: string };
@@ -140,13 +143,14 @@ export default {
       pending,
     };
     try {
-      return await withSchemaCache(env, () => workerRequest.run(state, () => app.fetch(request, env, ctx)));
+      return await withSchemaCache(env, () => workerRequest.run(state, () =>
+        collectChanges(env, request, async () => app.fetch(request, env, ctx), ctx, pending)));
     } finally {
       await closePoolAfterWork(pool, pending, ctx);
     }
   },
 
-  async scheduled(_event: unknown, env: WorkerBindings): Promise<void> {
+  async scheduled(_event: unknown, env: WorkerBindings, ctx?: ExecutionContext): Promise<void> {
     const connectionString = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
     if (!connectionString) return;
     const pool = createPool(connectionString, 1);
@@ -170,7 +174,7 @@ export default {
         { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
         { name: 'expired-records', run: () => purgeExpiredRecords(pool) },
-      ], (results) => recordJobRuns(pool, results)));
+      ].map(job => ({ ...job, run: () => collectChanges<unknown>(env, undefined, job.run, ctx) })), (results) => recordJobRuns(pool, results)));
     } finally {
       await pool.end();
     }

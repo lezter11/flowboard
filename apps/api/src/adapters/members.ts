@@ -1,3 +1,4 @@
+import { changed, projectChanged, projectSessions } from '../services/live.ts';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
 import type {
@@ -149,13 +150,16 @@ export async function updateProjectMember(
       ? `UPDATE project_memberships
          SET role = $1, status = $2, version = version + 1, updated_at = NOW()
          WHERE project_id = $3 AND user_id = $4 AND version = $5
-         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at`
+         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at,
+           ${projectSessions('project_memberships.project_id')}`
       : `UPDATE project_memberships
          SET role = $1, status = $2, version = version + 1, updated_at = NOW()
          WHERE project_id = $3 AND user_id = $4 AND version = $5 AND role IN ('member', 'viewer')
-         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at`;
+         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at,
+           ${projectSessions('project_memberships.project_id')}`;
 
     const updateRes = await client.query<{
+      members: string[];
       id: string;
       project_id: string;
       workspace_id: string;
@@ -184,6 +188,10 @@ export async function updateProjectMember(
     // Project-scope events: only owner and managers read them in the Activity page. Recorded only
     // when the role or status actually changed, in the same transaction as the update.
     const updated = updateRes.rows[0]!;
+    if (updated.role !== targetMember.role || updated.status !== targetMember.status) {
+      changed('users', targetUserId);
+      projectChanged([projectId], updated.members);
+    }
     if (updated.role !== targetMember.role) {
       await recordActivity(client, {
         workspaceId: targetMember.workspace_id,
@@ -317,13 +325,16 @@ export async function removeProjectMember(
       ? `UPDATE project_memberships
          SET status = 'removed', version = version + 1, updated_at = NOW()
          WHERE project_id = $1 AND user_id = $2
-         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at`
+         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at,
+           ${projectSessions('project_memberships.project_id')}`
       : `UPDATE project_memberships
          SET status = 'removed', version = version + 1, updated_at = NOW()
          WHERE project_id = $1 AND user_id = $2 AND role IN ('member', 'viewer')
-         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at`;
+         RETURNING id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at,
+           ${projectSessions('project_memberships.project_id')}`;
 
     const updateRes = await client.query<{
+      members: string[];
       id: string;
       project_id: string;
       workspace_id: string;
@@ -348,6 +359,8 @@ export async function removeProjectMember(
     await revokeMemberInvitations(client, projectId, targetEmail, targetMember.workspace_id, actor.id);
 
     const updated = updateRes.rows[0]!;
+    changed('users', targetUserId);
+    projectChanged([projectId], updated.members);
     await recordActivity(client, {
       workspaceId: targetMember.workspace_id,
       projectId,

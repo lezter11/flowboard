@@ -1,3 +1,4 @@
+import { boardReaders, changed } from '../../services/live.ts';
 import { lockMachineCredential } from './machine-write.ts';
 import { Hono } from 'hono';
 import {
@@ -793,6 +794,7 @@ boardsRoutes.post('/api/v1/boards/:boardId/archive', authMiddleware, async (c) =
     if (bRow.snapshot_version !== body.expectedVersion) throw HttpError.conflict('Stale board snapshot version.','STALE_VERSION');
 
     const updateRes = await client.query<{
+      readers: string[];
       id: string;
       workspace_id: string;
       project_id: string;
@@ -806,11 +808,12 @@ boardsRoutes.post('/api/v1/boards/:boardId/archive', authMiddleware, async (c) =
       `UPDATE boards
        SET archived = TRUE, structure_version = structure_version + 1, snapshot_version = snapshot_version + 1, updated_at = NOW()
        WHERE id = $1
-       RETURNING id, workspace_id, project_id, name, archived, structure_version, snapshot_version, created_at, updated_at`,
+       RETURNING id, workspace_id, project_id, name, archived, structure_version, snapshot_version, created_at, updated_at, ${boardReaders('boards')}`,
       [boardId],
     );
 
     const updated = updateRes.rows[0]!;
+    changed('notifySessions', ...updated.readers);
     await recordActivity(client, {
       workspaceId: updated.workspace_id,
       projectId: updated.project_id,
@@ -927,6 +930,7 @@ boardsRoutes.post('/api/v1/boards/:boardId/reopen', authMiddleware, async (c) =>
     }
 
     const updateRes = await client.query<{
+      readers: string[];
       id: string;
       workspace_id: string;
       project_id: string;
@@ -940,11 +944,12 @@ boardsRoutes.post('/api/v1/boards/:boardId/reopen', authMiddleware, async (c) =>
       `UPDATE boards
        SET archived = FALSE, structure_version = structure_version + 1, snapshot_version = snapshot_version + 1, updated_at = NOW()
        WHERE id = $1
-       RETURNING id, workspace_id, project_id, name, archived, structure_version, snapshot_version, created_at, updated_at`,
+       RETURNING id, workspace_id, project_id, name, archived, structure_version, snapshot_version, created_at, updated_at, ${boardReaders('boards')}`,
       [boardId],
     );
 
     const updated = updateRes.rows[0]!;
+    changed('notifySessions', ...updated.readers);
     await recordActivity(client, {
       workspaceId: updated.workspace_id,
       projectId: updated.project_id,

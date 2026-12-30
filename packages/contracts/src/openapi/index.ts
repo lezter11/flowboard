@@ -52,6 +52,11 @@ for (const path of ['/health/live','/health/jobs','/api/v1/activity/health','/ap
     { auth: 'public', basePath: path.startsWith('/api/v1') ? '/api/v1' : '', source: path.startsWith('/health/') ? 'apps/api/src/http/app.ts' : source(path.includes('activity') ? 'activity' : 'notifications') });
 }
 add('GET','/health/ready','authenticated','Database readiness probe','Ready',{auth:'public',basePath:'',source:'apps/api/src/http/app.ts'});
+add('GET','/live','authenticated','Open a browser WebSocket for private change hints',undefined,{
+  source:source('live'), querySchema:'LiveQuery',
+  description:'Same-origin session cookie and WebSocket upgrade required. Send ping for pong. On changed, check /changes. On close 4001, refresh access before reconnecting.',
+  responses:{101:{description:'WebSocket upgrade',empty:true},426:{description:'WebSocket upgrade required',empty:true}},
+});
 add('GET','/changes','authenticated','Compare private change tokens for the signed-in browser','ChangeCheckResponse',{source:source('changes'),querySchema:'ChangeCheckQuery'});
 add('GET','/session','authenticated','Read signed-in actor, owned containers, authorized project summaries, limits and last location','GetSessionResponse',{source:source('session')});
 add('POST','/request-forms','authenticated','Manage a board request link, or submit and list requests with one','RequestFormResponse',{requestSchema:'RequestFormInput',source:source('request-forms')});

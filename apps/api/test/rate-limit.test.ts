@@ -246,7 +246,7 @@ test('admin status route reports the binding and needs the admin secret', async 
   assert.deepEqual(body.data.rateLimitBindings, { FB_RL_WRITES: true, FB_RL_WEBHOOKS: false });
 });
 
-test('config: wrangler declares only the two soft bindings, with the documented limits, in production and UAT', () => {
+test('config: wrangler declares the two shared soft bindings and the live connection limit, with the documented limits, in production and UAT', () => {
   const configPath = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url));
   const source = readFileSync(configPath, 'utf8').split('\n').filter((line) => !line.trim().startsWith('//')).join('\n');
   const config = JSON.parse(source) as {
@@ -254,8 +254,8 @@ test('config: wrangler declares only the two soft bindings, with the documented 
     env: { uat: { ratelimits: typeof config.ratelimits } };
   };
   for (const [environment, limiters] of Object.entries({ production: config.ratelimits, uat: config.env.uat.ratelimits })) {
-    assert.deepEqual(limiters.map((l) => l.name), Object.keys(RATE_LIMIT_BINDINGS), environment);
-    assert.deepEqual(limiters.map((l) => l.simple), [{ limit: 6000, period: 60 }, { limit: 300, period: 60 }], environment);
+    assert.deepEqual(limiters.map((l) => l.name), [...Object.keys(RATE_LIMIT_BINDINGS), 'FB_RL_LIVE'], environment);
+    assert.deepEqual(limiters.map((l) => l.simple), [{ limit: 6000, period: 60 }, { limit: 300, period: 60 }, { limit: 60, period: 60 }], environment);
   }
   const namespaces = [...config.ratelimits, ...config.env.uat.ratelimits].map((l) => l.namespace_id);
   assert.equal(new Set(namespaces).size, namespaces.length);

@@ -1,3 +1,4 @@
+import { changed, projectChanged, projectSessions } from '../services/live.ts';
 import { eligibleBoards, grantInvitationBoards, invitationBoards, invitationBoardsReady, lockInvitationAccounts, lockInviterRole, singleSelection } from './invitation-boards.ts';
 import { lockProjectQuota, countActiveMembers, countPendingInvitations, quotaExceeded } from './quotas.ts';
 import { DEFAULT_LIMITS, type Limits } from '../services/limits.ts';
@@ -445,7 +446,7 @@ export async function acceptInvitation(
   );
 
   const memberId = 'pm_' + crypto.randomUUID();
-  const membershipRes = await client.query<{ id: string }>(
+  const membershipRes = await client.query<{ id: string; members: string[] }>(
     `INSERT INTO project_memberships (
        id, project_id, workspace_id, user_id, role, status, version, created_at, updated_at
      ) VALUES (
@@ -457,7 +458,7 @@ export async function acceptInvitation(
        status = 'active',
        version = project_memberships.version + 1,
        updated_at = NOW()
-     RETURNING id`,
+     RETURNING id, ${projectSessions('project_memberships.project_id')}`,
     [memberId, invitation.project_id, invitation.workspace_id, actor.id, invitation.role],
   );
 
@@ -470,6 +471,8 @@ export async function acceptInvitation(
     safeChanges: { invitationId: invitation.id, role: invitation.role },
   });
 
+  changed('users', actor.id);
+  projectChanged([invitation.project_id], membershipRes.rows[0]!.members);
   const boardId = await grantInvitationBoards(client, invitation, actor.id, source.role);
   const finalMemberId = membershipRes.rows[0]?.id ?? memberId;
 
@@ -1047,10 +1050,10 @@ export async function leaveProject(
   const membership = memberRes.rows[0];
 
   // 3. Transition status = 'removed', version = version + 1, updated_at = NOW()
-  await client.query(
+  const removed = await client.query<{ members: string[] }>(
     `UPDATE project_memberships
      SET status = 'removed', version = version + 1, updated_at = NOW()
-     WHERE id = $1`,
+     WHERE id = $1 RETURNING ${projectSessions('project_memberships.project_id')}`,
     [membership.id],
   );
 
@@ -1063,6 +1066,8 @@ export async function leaveProject(
     safeChanges: { userId: actor.id, role: membership.role },
   });
 
+  changed('users', actor.id);
+  projectChanged([projectId], removed.rows[0]!.members);
   if (actorEmail) {
     const revoked = await client.query<{ id: string; role: string }>(
       `UPDATE project_invitations

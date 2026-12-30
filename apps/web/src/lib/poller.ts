@@ -62,12 +62,17 @@ export function createPoller(options: PollerOptions) {
   let idleTimer = false;
   let scheduledAt = Infinity;
 
+  let live = false;
+  let nudgeAt = Infinity;
+  let lastNudgeAt = -Infinity;
+
   const emit = () => options.onChange?.({ ...state });
   const clear = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
   const schedule = (ms: number, idle = false) => {
     clear();
     idleTimer = idle;
     if (state.stopped || !started) return;
+    ms = Math.max(0, Math.min(ms, nudgeAt - now()));
     scheduledAt = now() + ms;
     timer = setTimeout(tick, ms);
   };
@@ -77,9 +82,17 @@ export function createPoller(options: PollerOptions) {
     if (state.stopped || !started || running) return;
     // Hidden tab: do nothing now; the visibility handler restarts polling.
     if (!options.isVisible()) return;
-    if (options.isHeld?.()) { schedule(1000); return; }
+    if (options.isHeld?.()) {
+      if (nudgeAt !== Infinity) nudgeAt = now() + 1000;
+      schedule(1000);
+      return;
+    }
     running = true;
     lastRunAt = now();
+    if (nudgeAt !== Infinity) {
+      lastNudgeAt = lastRunAt;
+      nudgeAt = Infinity;
+    }
     let result: TickResult;
     try { result = await options.run(); } catch { result = 'failed'; }
     running = false;
@@ -102,6 +115,12 @@ export function createPoller(options: PollerOptions) {
       return;
     }
     const idle = !recovered && result !== 'failed' && now() - lastActivityAt >= IDLE_AFTER_MS;
+    if (live) {
+      // Keep the early half of the usual jitter. Access checks must never slip past a minute.
+      const delay = nextDelay(0, { intervalMs: IDLE_INTERVAL_MS, jitter, maxBackoffMs, random });
+      schedule(Math.min(delay, IDLE_INTERVAL_MS, options.maxWait?.() ?? Infinity));
+      return;
+    }
     const interval = idle ? Math.max(intervalMs, IDLE_INTERVAL_MS) : intervalMs;
     const delay = nextDelay(result === 'failed' ? state.failures : 0, { intervalMs: interval, jitter, maxBackoffMs, random });
     schedule(result === 'failed' ? delay : Math.min(delay, options.maxWait?.() ?? Infinity), idle);
@@ -114,9 +133,27 @@ export function createPoller(options: PollerOptions) {
     /** Resume the normal cadence once, without postponing ticks on repeated input. */
     activity() {
       lastActivityAt = now();
-      if (idleTimer && timer !== null && options.isVisible()) {
+      if (!live && idleTimer && timer !== null && options.isVisible()) {
         schedule(Math.max(0, Math.min(scheduledAt, lastRunAt + intervalMs) - lastActivityAt));
       }
+    },
+    setLive(healthy: boolean) {
+      if (live === healthy) return;
+      live = healthy;
+      if (!live && timer !== null) {
+        if (now() - lastActivityAt >= IDLE_AFTER_MS) {
+          idleTimer = true;
+          return;
+        }
+        schedule(Math.max(0, Math.min(scheduledAt, lastRunAt + intervalMs) - now()));
+      }
+    },
+    /** Keep the earliest pending check, even if a read is still running. */
+    nudge(delayMs = 0, opening = false) {
+      if (state.stopped || !started || !options.isVisible()) return;
+      const due = Math.max(now() + delayMs, opening ? 0 : lastNudgeAt + 3000, lastRunAt + minGapMs);
+      nudgeAt = Math.min(nudgeAt, due);
+      if (!running && (timer === null || nudgeAt < scheduledAt)) schedule(nudgeAt - now());
     },
     /** Run soon (visibility, focus, after the user's own save). Respects the minimum gap and a hidden tab. */
     poke(delayMs = 0) {

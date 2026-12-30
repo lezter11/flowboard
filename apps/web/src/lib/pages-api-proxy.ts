@@ -26,6 +26,7 @@ export async function proxyApiRequest(request: Request, env: PagesApiEnv): Promi
     return Response.json({ error: { code: 'CONFIG_ERROR', message: 'API service binding is not configured.' } },
       { status: protocol ? 503 : 500, headers: { 'Cache-Control': 'no-store' } });
   }
+  if (upstream.status === 101) return upstream;
   const response = new Response(upstream.body, upstream);
   response.headers.set('Cache-Control', 'no-store');
   return response;

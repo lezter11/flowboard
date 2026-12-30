@@ -1,3 +1,4 @@
+import { changed } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
@@ -43,7 +44,9 @@ export async function removeSample(client: pg.ClientBase, owner: string, id: str
     [id, owner],
   );
   if (!mine.rowCount) throw HttpError.notFound('Sample project not found.', 'NOT_FOUND');
-  await client.query('SELECT 1 FROM project_memberships WHERE project_id=$1 ORDER BY user_id FOR UPDATE', [id]);
+  const members = await client.query<{ user_id: string; status: string }>(
+    'SELECT user_id, status FROM project_memberships WHERE project_id=$1 ORDER BY user_id FOR UPDATE', [id]);
+  changed('users', owner, ...members.rows.filter(row => row.status === 'active').map(row => row.user_id));
   await client.query('SELECT 1 FROM board_grants WHERE project_id=$1 ORDER BY board_id, user_id FOR UPDATE', [id]);
   const result = await client.query(
     `SELECT p.name FROM projects p WHERE p.id=$1 AND to_jsonb(p)->>'is_sample'='true' FOR UPDATE OF p`,

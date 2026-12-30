@@ -1,3 +1,4 @@
+import { changed, projectChanged, projectSessions } from '../../services/live.ts';
 import { lockMachineCredential } from './machine-write.ts';
 import { checkSampleRoom, removeSample } from '../../adapters/sample-projects.ts';
 import { processPendingStorageDeletions } from '../../services/trash-purge.ts';
@@ -185,6 +186,7 @@ projectsRoutes.post('/api/v1/workspaces/:workspaceId/projects', authMiddleware, 
     await consumeProjectCreateWindows(client, actor.id);
     await assertOwnedProjectRoom(client, actor.id, limitsOf(c));
     await assertOwnedProjectTotalRoom(client, actor.id, limitsOf(c));
+    changed('users', actor.id);
     const project = await insertProjectRow(client, workspaceId, body.name, body.description ?? null);
 
     const responsePayload = { data: project };
@@ -263,6 +265,7 @@ projectsRoutes.post('/api/v1/projects', authMiddleware, async (c) => {
       await assertOwnedProjectRoom(client, actor.id, limits);
       await assertOwnedProjectTotalRoom(client, actor.id, limits);
     }
+    changed('users', actor.id);
     const project = await insertProjectRow(client, workspaceId, body.name, body.description ?? null, body.isSample);
 
     const responsePayload = { data: project };
@@ -660,6 +663,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
     }
 
     const updateRes = await client.query<{
+      members: string[];
       id: string;
       workspace_id: string;
       name: string;
@@ -673,12 +677,13 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
       `UPDATE projects
        SET archived = TRUE, version = version + 1, updated_at = NOW()
        WHERE id = $1 AND version = $2
-       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
+       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample, ${projectSessions('projects.id')}`,
       [projectId, body.expectedVersion],
     );
 
     const row = updateRes.rows[0];
     if (!row) throw HttpError.conflict('Stale project version.', 'STALE_VERSION');
+    projectChanged([projectId], row.members);
     const project = {
       id: row.id,
       workspaceId: row.workspace_id,
@@ -798,6 +803,7 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
     }
 
     const updateRes = await client.query<{
+      members: string[];
       id: string;
       workspace_id: string;
       name: string;
@@ -811,12 +817,13 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
       `UPDATE projects
        SET archived = FALSE, version = version + 1, updated_at = NOW()
        WHERE id = $1 AND version = $2
-       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
+       RETURNING id, workspace_id, name, description, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample, ${projectSessions('projects.id')}`,
       [projectId, body.expectedVersion],
     );
 
     const row = updateRes.rows[0];
     if (!row) throw HttpError.conflict('Stale project version.', 'STALE_VERSION');
+    projectChanged([projectId], row.members);
     const project = {
       id: row.id,
       workspaceId: row.workspace_id,
