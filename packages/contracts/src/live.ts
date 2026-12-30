@@ -11,6 +11,8 @@ export const LIVE_PING = 'ping';
 export const LIVE_PONG = 'pong';
 /** Access, sign-in or roles changed: check now, then connect again for fresh permissions. */
 export const LIVE_CLOSE_ACCESS = 4001;
+/** More tabs are open than one person may connect. This one goes back to regular checks. */
+export const LIVE_CLOSE_TABS = 4002;
 
 /** On GET /session and GET /changes: "on" while instant updates are available. Without it a tab does not try to connect. */
 export const LIVE_HEADER = 'X-Flowboard-Live';

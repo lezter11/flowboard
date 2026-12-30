@@ -1,4 +1,4 @@
-import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER, MAX_CHANGE_CHECK_IDS } from '@flowboard/contracts';
+import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_CLOSE_TABS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER, MAX_CHANGE_CHECK_IDS } from '@flowboard/contracts';
 import { POLL_INTERVAL_MS } from './poller.ts';
 import { changeScope, type LiveKey } from './change-poll.ts';
 
@@ -53,6 +53,7 @@ export function createLive(options: {
   let retry: Timer | undefined;
   let heartbeat: Timer | undefined;
   let deadline: Timer | undefined;
+  let handshake: Timer | undefined;
   let stopped = false;
   let failures = 0;
   let opened = false;
@@ -109,6 +110,10 @@ export function createLive(options: {
       options.nudge(0, true);
       retryAt = now() + 1000;
       sync();
+    } else if (code === LIVE_CLOSE_TABS) {
+      // Trying again at once would only push out another of this person's tabs.
+      retryAt = now() + 600_000;
+      sync();
     } else failed();
   }
 
@@ -127,9 +132,12 @@ export function createLive(options: {
     try { socket = options.connect('/api/v1/live?boards=' + scope + '&tab=' + tabId()); }
     catch { failed(); return; }
     opening = socket;
+    clearTimeout(handshake);
+    handshake = setTimeout(() => { if (opening === socket) lost(socket); }, 20_000);
     socket.onclose = event => lost(socket, event.code);
     socket.onopen = () => {
       opening = undefined;
+      clearTimeout(handshake);
       retire(active);
       clearTimeout(heartbeat);
       clearTimeout(deadline);

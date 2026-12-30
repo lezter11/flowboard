@@ -25,16 +25,31 @@ export interface LiveScope {
   notifySessions: string[];
 }
 
+/** Every session a message could concern. The hub looks up only these, so unrelated tabs cost nothing. */
+export const liveSessions = (scope: LiveScope) => new Set([
+  ...scope.sessions, ...scope.notifySessions, ...scope.members ?? [], ...Object.values(scope.readers ?? {}).flat(),
+]);
+
+/** Prepares one message once, then answers for each tab. */
+export function decisions(scope: LiveScope) {
+  const users = new Set(scope.users);
+  const sessions = new Set(scope.sessions);
+  const notify = new Set(scope.notifySessions);
+  const members = new Set(scope.members);
+  const projects = new Set(scope.projects);
+  const readers = new Map(Object.entries(scope.readers ?? {}).map(([board, list]) => [board, new Set(list)]));
+  return (viewer: LiveViewer, now: number) => {
+    if (viewer.expires <= now || sessions.has(viewer.session) || users.has(viewer.user)) return LIVE_CLOSE_ACCESS;
+    if (viewer.tab === scope.tab) return;
+    const watched = viewer.boards.some(id => readers.get(id)?.has(viewer.session));
+    const sharedProject = members.has(viewer.session) && viewer.projects.some(id => projects.has(id));
+    if (watched || sharedProject || notify.has(viewer.session)) return LIVE_CHANGED;
+  };
+}
+
+/** What one tab hears about one message, or undefined when it is not looked up at all. */
 export function decision(viewer: LiveViewer, scope: LiveScope, now: number) {
-  if (viewer.expires <= now || scope.sessions.includes(viewer.session) || scope.users.includes(viewer.user)) {
-    return LIVE_CLOSE_ACCESS;
-  }
-  if (viewer.tab === scope.tab) return;
-  const watched = viewer.boards.some(id => scope.readers?.[id]?.includes(viewer.session));
-  const sharedProject = scope.members?.includes(viewer.session) && viewer.projects.some(id => scope.projects.includes(id));
-  if (watched || sharedProject || scope.notifySessions.includes(viewer.session)) {
-    return LIVE_CHANGED;
-  }
+  if (scope.users.includes(viewer.user) || liveSessions(scope).has(viewer.session)) return decisions(scope)(viewer, now);
 }
 
 export interface LiveBindings {
@@ -73,8 +88,10 @@ export function liveCheckpoint() {
 
 // A lost revocation must not authorize the next card hint. Ask the same
 // statement that writes the change for the current readers of that board.
-export function boardReaders(source: 'boards' | 'activity_log' | 'cards' | 'boardWrite') {
-  if (!collection.getStore()) return 'ARRAY[]::text[] AS readers';
+// Pass the board when it is known: an import of 100 cards then looks its readers up once, not 100 times.
+export function boardReaders(source: 'boards' | 'activity_log' | 'cards' | 'boardWrite', board?: string | null) {
+  const scope = collection.getStore();
+  if (!scope || (board && scope.readers?.[board])) return 'ARRAY[]::text[] AS readers';
   const table = source === 'boardWrite' ? 'boards' : source;
   const id = table === 'boards' ? 'boards.id' : table + '.board_id';
   const readers = `SELECT owner_id FROM workspaces WHERE id=${table}.workspace_id
@@ -114,7 +131,7 @@ export function boardChanged(board: string, readers: string[]) {
   const scope = collection.getStore();
   if (!scope) return;
   scope.readers ??= Object.create(null) as Record<string, string[]>;
-  scope.readers[board] = readers;
+  scope.readers[board] ??= readers;
   changed('boards', board);
 }
 
@@ -144,8 +161,9 @@ async function deliver(hub: NonNullable<LiveBindings['LIVE_HUB']>, scope: LiveSc
 }
 
 export async function collectChanges<T>(env: LiveBindings, request: Request | undefined,
-  run: () => Promise<T>, ctx?: { waitUntil(work: Promise<void>): void }): Promise<T> {
+  run: () => Promise<T>, ctx?: { waitUntil(work: Promise<void>): void }, unfinished: readonly Promise<void>[] = []): Promise<T> {
   if (!liveOn(env) || !env.LIVE_HUB) return run();
+  const hub = env.LIVE_HUB;
   const scope: LiveScope = { boards: [], projects: [], users: [], sessions: [], notifySessions: [] };
   let result: T;
   try {
@@ -156,7 +174,14 @@ export async function collectChanges<T>(env: LiveBindings, request: Request | un
   }
   // Route handlers and jobs await their commits before returning. Hono converts
   // thrown errors to HTTP responses, so reject both ways a write can fail.
-  if (result instanceof Response && result.status >= 400) return result;
+  if (result instanceof Response && result.status >= 400) {
+    // A timed-out answer can come before the save it started. Wait for that work, then tell people.
+    // If the save failed after all, the extra check they make is harmless.
+    if (unfinished.length && ctx) ctx.waitUntil(Promise.allSettled(unfinished).then(async () => {
+      if (kinds.some(kind => scope[kind].length)) await publish(hub, scope);
+    }));
+    return result;
+  }
   if (kinds.some(kind => scope[kind].length)) {
     const tab = liveTabSchema.safeParse(request?.headers.get(LIVE_TAB_HEADER));
     if (tab.success) scope.tab = tab.data;

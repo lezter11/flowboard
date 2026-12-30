@@ -622,7 +622,7 @@ export async function recordActivity(
       const logged = await client.query<{ readers: string[] }>(
         `INSERT INTO activity_log (
            id, workspace_id, project_id, board_id, visibility_scope, card_id, actor_id, action, safe_changes, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10) RETURNING ${boardReaders('activity_log')}`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10) RETURNING ${boardReaders('activity_log', boardId)}`,
         [
           actId,
           options.workspaceId,
@@ -641,7 +641,7 @@ export async function recordActivity(
       const logged = await client.query<{ readers: string[] }>(
         `INSERT INTO activity_log (
            id, workspace_id, project_id, board_id, visibility_scope, card_id, actor_id, action, safe_changes, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW()) RETURNING ${boardReaders('activity_log')}`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW()) RETURNING ${boardReaders('activity_log', boardId)}`,
         [
           actId,
           options.workspaceId,

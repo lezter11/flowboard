@@ -1,5 +1,5 @@
-import { LIVE_CLOSE_ACCESS, LIVE_PING, LIVE_PONG } from '@flowboard/contracts';
-import { decision, type LiveScope, type LiveViewer } from '../services/live.ts';
+import { LIVE_CLOSE_ACCESS, LIVE_CLOSE_TABS, LIVE_PING, LIVE_PONG } from '@flowboard/contracts';
+import { decisions, liveSessions, type LiveScope, type LiveViewer } from '../services/live.ts';
 
 interface Socket extends WebSocket {
   serializeAttachment(value: LiveViewer): void;
@@ -12,6 +12,12 @@ interface State {
 }
 declare const WebSocketPair: new () => [Socket, Socket];
 declare const WebSocketRequestResponsePair: new (request: string, response: string) => unknown;
+
+const sessionTag = (digest: string) => 's:' + digest;
+
+function openedAt(socket: Socket) {
+  try { return socket.deserializeAttachment().opened; } catch { return 0; }
+}
 
 function close(socket: Socket, code: number) {
   try { socket.close(code); } catch { /* Already disconnected. */ }
@@ -29,9 +35,13 @@ export class LiveHub {
     if (new URL(request.url).pathname === '/publish') {
       const scope = await request.json() as LiveScope;
       const now = Date.now();
-      for (const socket of this.ctx.getWebSockets()) {
+      const decide = decisions(scope);
+      const sockets = new Set<Socket>();
+      for (const user of new Set(scope.users)) for (const socket of this.ctx.getWebSockets(user)) sockets.add(socket);
+      for (const digest of liveSessions(scope)) for (const socket of this.ctx.getWebSockets(sessionTag(digest))) sockets.add(socket);
+      for (const socket of sockets) {
         try {
-          const action = decision(socket.deserializeAttachment(), scope, now);
+          const action = decide(socket.deserializeAttachment(), now);
           if (action === LIVE_CLOSE_ACCESS) close(socket, action);
           else if (action) socket.send(action);
         } catch { close(socket, 1011); }
@@ -44,11 +54,10 @@ export class LiveHub {
     const mine = this.ctx.getWebSockets(viewer.user);
     if (this.ctx.getWebSockets().length >= 5000) return new Response(null, { status: 503 });
     if (mine.length >= 20) {
-      const oldest = mine.sort((a, b) => a.deserializeAttachment().opened - b.deserializeAttachment().opened)[0]!;
-      oldest.close(4002, 'Tab limit');
+      close(mine.sort((a, b) => openedAt(a) - openedAt(b))[0]!, LIVE_CLOSE_TABS);
     }
     const [client, server] = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, [viewer.user]);
+    this.ctx.acceptWebSocket(server, [viewer.user, sessionTag(viewer.session)]);
     server.serializeAttachment(viewer);
     // Pages middleware can return this response directly when HSTS is already set.
     return new Response(null, { status: 101, webSocket: client,

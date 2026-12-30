@@ -682,8 +682,8 @@ projectsRoutes.post('/api/v1/projects/:projectId/archive', authMiddleware, async
     );
 
     const row = updateRes.rows[0];
-    projectChanged([projectId], updateRes.rows[0]!.members);
     if (!row) throw HttpError.conflict('Stale project version.', 'STALE_VERSION');
+    projectChanged([projectId], row.members);
     const project = {
       id: row.id,
       workspaceId: row.workspace_id,
@@ -822,8 +822,8 @@ projectsRoutes.post('/api/v1/projects/:projectId/reopen', authMiddleware, async 
     );
 
     const row = updateRes.rows[0];
-    projectChanged([projectId], updateRes.rows[0]!.members);
     if (!row) throw HttpError.conflict('Stale project version.', 'STALE_VERSION');
+    projectChanged([projectId], row.members);
     const project = {
       id: row.id,
       workspaceId: row.workspace_id,

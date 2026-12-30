@@ -144,7 +144,7 @@ export default {
     };
     try {
       return await withSchemaCache(env, () => workerRequest.run(state, () =>
-        collectChanges(env, request, async () => app.fetch(request, env, ctx), ctx)));
+        collectChanges(env, request, async () => app.fetch(request, env, ctx), ctx, pending)));
     } finally {
       await closePoolAfterWork(pool, pending, ctx);
     }

@@ -300,3 +300,36 @@ test('a tab connects only while the server says instant updates are on', async (
   readLiveHeader('/api/v1/changes?boards=a', new Headers());
   assert.deepEqual([liveAvailable(), told], [false, 2]);
 });
+
+test('a tab over the limit keeps checking and does not push out another tab', async () => {
+  const t = setup();
+  t.live.watch('a');
+  await advance(1000);
+  t.sockets[0]!.onopen();
+  await advance(40_000);
+  t.sockets[0]!.receive('pong');
+  const before = t.runs.length;
+  t.sockets[0]!.drop(4002);
+  t.poller.activity();
+  await advance(16_000);
+  assert.ok(t.runs.length > before);
+  await advance(583_999);
+  assert.equal(t.sockets.length, 1);
+  await advance(1);
+  assert.equal(t.sockets.length, 2);
+});
+
+test('a connection that never opens is given up after 20 seconds', async () => {
+  const t = setup();
+  t.live.watch('a');
+  await advance(1000);
+  await advance(19_999);
+  assert.equal(t.sockets[0]!.closed, false);
+  await advance(1);
+  assert.equal(t.sockets[0]!.closed, true);
+  await advance(2000);
+  assert.equal(t.sockets.length, 2);
+  t.sockets[1]!.onopen();
+  await advance(25_000);
+  assert.equal(t.sockets[1]!.closed, false);
+});

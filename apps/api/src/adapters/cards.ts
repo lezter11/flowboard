@@ -771,7 +771,7 @@ export async function updateCard(
     `UPDATE boards
      SET snapshot_version = snapshot_version + 1,
          updated_at = NOW()
-     WHERE id = $1 RETURNING ${boardReaders('boardWrite')}`,
+     WHERE id = $1 RETURNING ${boardReaders('boardWrite', card.board_id)}`,
     [card.board_id],
   );
 

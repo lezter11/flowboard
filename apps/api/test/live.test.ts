@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
-import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER } from '@flowboard/contracts';
+import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_CLOSE_TABS, LIVE_HEADER, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER } from '@flowboard/contracts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 import { importTestDatabaseUrl } from './support/import-database.ts';
 import { collectChanges, changed, decision, liveCheckpoint, liveCommitted, type LiveScope, type LiveBindings } from '../src/services/live.ts';
@@ -66,7 +66,9 @@ test('access changes take precedence over tab suppression and logout is per sess
   const viewer = { user: 'u', session: 'one', boards: ['b'], projects: ['p'], tab, opened: 0, expires: 100 };
   const scope: LiveScope = { boards: ['b'], projects: [], users: [], sessions: ['two'], notifySessions: [], tab };
   assert.equal(decision(viewer, scope, 99), undefined);
-  assert.equal(decision(viewer, scope, 100), LIVE_CLOSE_ACCESS);
+  // An expired tab hears nothing. It is closed by its own next check, or when a message does concern it.
+  assert.equal(decision(viewer, scope, 100), undefined);
+  assert.equal(decision(viewer, { ...scope, notifySessions: ['one'] }, 100), LIVE_CLOSE_ACCESS);
   assert.equal(decision({ ...viewer, session: 'two' }, scope, 99), LIVE_CLOSE_ACCESS);
   assert.equal(decision(viewer, { ...scope, users: ['u'] }, 99), LIVE_CLOSE_ACCESS);
   assert.equal(decision({ ...viewer, tab: 'other', boards: [] }, scope, 99), undefined);
@@ -79,7 +81,8 @@ test('a broken socket cannot block another reader and the global cap refuses an 
   const broken = { ...healthy, send: () => { throw Error('gone'); } };
   const expired = { ...healthy, deserializeAttachment: () => ({ ...viewer, expires: 0 }) };
   const sockets = [broken, expired, healthy];
-  const state = { getWebSockets: () => sockets, setWebSocketAutoResponse() {}, acceptWebSocket() { assert.fail(); } };
+  const tags: Array<string | undefined> = [];
+  const state = { getWebSockets: (tag?: string) => { tags.push(tag); return tag === undefined || tag === 's:s' ? sockets : []; }, setWebSocketAutoResponse() {}, acceptWebSocket() { assert.fail(); } };
   const key = 'WebSocketRequestResponsePair';
   Object.defineProperty(globalThis, key, { value: class {}, configurable: true });
   t.after(() => { Reflect.deleteProperty(globalThis, key); });
@@ -90,6 +93,7 @@ test('a broken socket cannot block another reader and the global cap refuses an 
   }));
   assert.equal(response.status, 204);
   assert.deepEqual(received, [1011, LIVE_CLOSE_ACCESS, LIVE_CHANGED]);
+  assert.deepEqual(tags, ['s:s'], 'only the people concerned are looked up');
   sockets.length = 5000;
   assert.equal((await hub.fetch(new Request('https://hub/connect', {
     headers: { 'X-Viewer': encodeURIComponent(JSON.stringify(viewer)) },
@@ -329,7 +333,70 @@ test('built Pages Functions → API service binding → sleeping hub', { timeout
   extras[0]!.send(LIVE_PING);
   assert.equal((await barrier)[0].data, LIVE_PONG);
   outsider.send(LIVE_PING);
-  assert.equal((await oldestClosed)[0].code, 4002);
+  assert.equal((await oldestClosed)[0].code, LIVE_CLOSE_TABS);
   for (const socket of extras) socket.close(1000);
   owner.close(1000);
+});
+
+test('a save that finishes after its timed-out answer still tells people', async () => {
+  const scopes: LiveScope[] = [];
+  const waits: Promise<unknown>[] = [];
+  const env: LiveBindings = { LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+    async fetch(request) { scopes.push(await request.json() as LiveScope); return new Response(null, { status: 204 }); },
+  }) } };
+  const pending: Promise<void>[] = [];
+  let commit = () => {};
+  const answer = await collectChanges(env, undefined, async () => {
+    pending.push(new Promise<void>(resolve => { commit = resolve; }).then(() => changed('users', 'late')));
+    return new Response(null, { status: 504 });
+  }, { waitUntil: work => { waits.push(work); } }, pending);
+  assert.equal(answer.status, 504);
+  assert.equal(scopes.length, 0);
+  commit();
+  await Promise.all(waits);
+  assert.deepEqual(scopes.map(scope => scope.users), [['late']]);
+});
+
+test('access removed while the connection opens discards that connection', async t => {
+  const f = await lifecycleFixture(t);
+  const socket = { accepted: 0, codes: [] as number[], accept() { this.accepted++; }, close(code: number) { this.codes.push(code); } };
+  const env = { APP_ORIGIN: origin, LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+    async fetch() {
+      await f.pool.query('DELETE FROM board_grants WHERE user_id=$1', [f.actors.manager!.user.id]);
+      return { status: 101, webSocket: socket } as unknown as Response;
+    },
+  }) } };
+  const response = await f.app.request(url, { headers: { origin, upgrade: 'websocket', cookie: 'flowboard_session=' + f.actors.manager!.session.id } }, env);
+  assert.equal(response.status, 403);
+  assert.deepEqual([socket.accepted, socket.codes], [1, [1008]]);
+});
+
+test('connecting is limited per sign-in before the database, and refusals carry a reference', async t => {
+  const f = await lifecycleFixture(t);
+  const keys: string[] = [];
+  const env = { APP_ORIGIN: origin, LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({ async fetch() { return assert.fail(); } }) },
+    FB_RL_LIVE: { async limit({ key }: { key: string }) { keys.push(key); return { success: false }; } } };
+  const id = f.actors.manager!.session.id;
+  const response = await f.app.request(url, { headers: { origin, upgrade: 'websocket', cookie: 'flowboard_session=' + id, 'x-request-id': 'reference-1' } }, env);
+  assert.equal(response.status, 429);
+  assert.deepEqual(['retry-after', 'cache-control', 'x-request-id'].map(name => response.headers.get(name)), ['60', 'no-store', 'reference-1']);
+  assert.deepEqual(keys, [createHash('sha256').update(id).digest('hex')]);
+});
+
+test('deleting a sample project reconnects its owner and members', async t => {
+  const f = await lifecycleFixture(t);
+  const made = await f.request('POST', '/projects', 'owner', { name: 'Sample', isSample: true });
+  assert.equal(made.status, 201, await made.clone().text());
+  const { id, workspaceId } = (await made.json() as { data: { id: string; workspaceId: string } }).data;
+  await f.pool.query(`INSERT INTO project_memberships(id,project_id,workspace_id,user_id,role,status,version,created_at,updated_at)
+    VALUES('sample-member',$1,$2,$3,'member','active',1,now(),now())`, [id, workspaceId, f.actors.manager!.user.id]);
+  const scopes: LiveScope[] = [];
+  const env: LiveBindings = { LIVE_UPDATES: 'on', LIVE_HUB: { getByName: () => ({
+    async fetch(request) { scopes.push(await request.json() as LiveScope); return new Response(null, { status: 204 }); },
+  }) } };
+  const response = await collectChanges(env, undefined, async () => f.request('DELETE', '/projects/' + id, 'owner', { name: 'Sample' }));
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal(scopes.length, 1);
+  assert.ok(scopes[0]!.users.includes(f.actors.owner!.user.id) && scopes[0]!.users.includes(f.actors.manager!.user.id));
+  assert.ok(!scopes[0]!.users.includes(f.actors.outsider!.user.id));
 });
