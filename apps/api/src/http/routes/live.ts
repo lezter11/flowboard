@@ -27,7 +27,7 @@ liveRoutes.get('/live', async c => {
   const viewer = await liveAccess(pool, cookie, boards);
   if (!viewer) throw HttpError.unauthorized('Invalid or missing authentication session.');
   const body = JSON.stringify({ ...viewer, tab, opened: Date.now() });
-  if (new TextEncoder().encode(body).length > 2048 || viewer.user.length > 256) {
+  if (new TextEncoder().encode(body).length > 8192 || viewer.user.length > 256) {
     return new Response(null, { status: 413 });
   }
   const response = await env.LIVE_HUB.getByName('live').fetch(new Request('https://hub/connect', {

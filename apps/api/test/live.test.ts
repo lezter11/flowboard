@@ -48,7 +48,7 @@ test('live handshake checks the browser before contacting the binding', async t 
   assert.deepEqual(calls[1]!.boards, []);
   assert.deepEqual(calls[1]!.projects, []);
   await f.pool.query(`INSERT INTO projects(id,workspace_id,name,created_at,updated_at)
-    SELECT repeat('x',100)||i, 'ws','Extra '||i,now(),now() FROM generate_series(1,22) i`);
+    SELECT repeat('x',100)||i, 'ws','Extra '||i,now(),now() FROM generate_series(1,90) i`);
   assert.equal((await get({ ...headers, cookie: 'flowboard_session=' + f.actors.owner!.session.id })).status, 413);
   await f.pool.query("UPDATE users SET suspended_at=now() WHERE id=$1", [f.actors.manager!.user.id]);
   assert.equal((await get(headers)).status, 401);

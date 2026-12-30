@@ -1,4 +1,5 @@
 import { LIVE_CHANGED, LIVE_CLOSE_ACCESS, LIVE_PING, LIVE_PONG, LIVE_TAB_HEADER, MAX_CHANGE_CHECK_IDS } from '@flowboard/contracts';
+import { POLL_INTERVAL_MS } from './poller.ts';
 import { changeScope, type LiveKey } from './change-poll.ts';
 
 // A duplicated tab gets its own module instance, even when the browser copies session storage.
@@ -40,6 +41,9 @@ export function createLive(options: {
   let stopped = false;
   let failures = 0;
   let opened = false;
+  // After a lost connection a change may have been missed. A first or widened connection has fresh page data,
+  // so its catch-up check waits for the usual 15 seconds and a short visit costs nothing extra.
+  let missed = false;
   let retryAt = 0;
   let stableAt = Infinity;
 
@@ -50,6 +54,7 @@ export function createLive(options: {
   }
 
   function disconnect() {
+    if (active) missed = true;
     clearTimeout(heartbeat);
     clearTimeout(deadline);
     retire(active);
@@ -120,7 +125,8 @@ export function createLive(options: {
       stableAt = now() + 30_000;
       retryAt = 0;
       options.healthy(true);
-      options.nudge(0, true);
+      options.nudge(missed ? 0 : POLL_INTERVAL_MS, true);
+      missed = false;
       heartbeat = setTimeout(ping, 30_000);
     };
     socket.onmessage = ({ data }) => {

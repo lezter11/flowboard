@@ -108,8 +108,10 @@ test('open checks once, messages spread and group with a trailing check during a
   await advance(1000);
   const s = t.sockets[0]!;
   s.onopen();
-  await advance(0);
-  assert.deepEqual(t.runs, [1000]);
+  await advance(13999);
+  assert.deepEqual(t.runs, [], 'a short visit does not read the page twice');
+  await advance(1);
+  assert.deepEqual(t.runs, [15000]);
   await advance(3100);
   t.block();
   s.receive('changed');
@@ -147,14 +149,14 @@ test('ping after 30s, pong buys another cycle, timeout restores active polling i
   assert.equal(t.runs.length, 1);
   s.receive('pong');
   await advance(30000);
-  assert.equal(t.runs.length, 2);
+  assert.equal(t.runs.length, 1);
   t.poller.activity();
   await advance(9999);
   assert.equal(s.closed, false);
   await advance(1);
   assert.ok(s.closed);
   await advance(5000);
-  assert.equal(t.runs.length, 3);
+  assert.equal(t.runs.length, 2);
 });
 
 test('healthy safety check capped at 60s, idle nudge leaves idle cadence intact', async () => {
@@ -252,4 +254,22 @@ test('a late pong cannot save a dead connection and hidden tabs wait for visibil
   t.visible(true);
   await advance(0);
   assert.equal(t.sockets.length, 2);
+});
+
+test('a reopened connection checks at once, because a change may have been missed', async () => {
+  for (const lose of ['drop', 'offline'] as const) {
+    const t = setup();
+    t.live.watch('');
+    await advance(1000);
+    t.sockets[0]!.onopen();
+    await advance(20000);
+    if (lose === 'drop') t.sockets[0]!.drop();
+    else { t.online(false); t.online(true); }
+    await advance(1500);
+    const before = t.runs.length;
+    t.sockets[1]!.onopen();
+    await advance(1000);
+    assert.equal(t.runs.length, before + 1, lose);
+    mock.timers.reset();
+  }
 });
