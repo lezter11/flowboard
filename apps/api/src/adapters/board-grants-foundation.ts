@@ -1,3 +1,4 @@
+import { changed, boardReaders } from '../services/live.ts';
 /**
  * Board-access helpers used by mounted routes (lockBoardAccess, grant writes, and the grant
  * lock order below). Call only inside an explicit transaction.
@@ -135,7 +136,10 @@ export async function writeLockedGrant(
     : await client.query('DELETE FROM board_grants WHERE board_id = $1 AND project_id = $2 AND user_id = $3 RETURNING board_id',
       [boardId, projectId, targetId]);
   if (!result.rowCount) return false;
-  await client.query('UPDATE boards SET access_revision = access_revision + 1 WHERE id = $1', [boardId]);
+  changed('users', targetId);
+  const current = await client.query<{ readers: string[] }>(
+    `UPDATE boards SET access_revision = access_revision + 1 WHERE id = $1 RETURNING ${boardReaders('boards')}`, [boardId]);
+  changed('notifySessions', ...current.rows[0]!.readers);
   await recordActivity(client, {
     workspaceId: workspaceId,
     projectId: projectId,
@@ -169,7 +173,10 @@ export async function grantCreatorBoardAccess(
     [boardId, projectId, workspaceId, creatorId],
   );
   if (!inserted.rowCount) return;
-  await client.query('UPDATE boards SET access_revision = access_revision + 1 WHERE id = $1', [boardId]);
+  changed('users', creatorId);
+  const current = await client.query<{ readers: string[] }>(
+    `UPDATE boards SET access_revision = access_revision + 1 WHERE id = $1 RETURNING ${boardReaders('boards')}`, [boardId]);
+  changed('notifySessions', ...current.rows[0]!.readers);
   await recordActivity(client, {
     workspaceId,
     projectId,

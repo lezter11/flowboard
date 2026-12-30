@@ -1,3 +1,4 @@
+import { changed, projectSessions, activeSessions } from '../services/live.ts';
 import { ownedActiveProjectsSql } from './quotas.ts';
 import { resolveLastLocation } from './last-location.ts';
 import { HttpError } from '../http/errors.ts';
@@ -164,6 +165,7 @@ export async function createSession(
     throw HttpError.unauthorized('Account unavailable.');
   }
 
+  changed('users', userId);
   return {
     id: rawToken,
     userId: row.user_id,
@@ -236,11 +238,13 @@ export async function revokeSession(
 ): Promise<void> {
   const pool = clientOrPool ?? getPool();
   await pool.query('DELETE FROM sessions WHERE id = $1', [storedSessionId]);
+  changed('sessions', storedSessionId);
 }
 
 /** Ends every browser session of one person. Connected apps and access tokens have their own switches. */
 export async function revokeAllSessions(userId: string, clientOrPool?: pg.Pool | pg.ClientBase): Promise<void> {
   await (clientOrPool ?? getPool()).query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+  changed('users', userId);
 }
 
 export async function createDevUserAndSession(
@@ -293,6 +297,12 @@ export async function createDevUserAndSession(
 /** An account removed while this request waited keeps its "Deleted person" name (scripts/remove-account.mjs). The row is re-read after the wait. */
 const NOT_REMOVED = "(to_jsonb(users)->>'suspended_at') IS NULL AND email NOT LIKE 'deleted-%@deleted.invalid'";
 
+// A display name appears in the project's people list and in board snapshots.
+export const profileSessions = () => projectSessions(`
+  SELECT project_id FROM project_memberships WHERE user_id=users.id
+  UNION SELECT p.id FROM projects p JOIN workspaces w ON w.id=p.workspace_id WHERE w.owner_id=users.id
+`);
+
 export async function updateUserProfile(
   userId: string,
   input: { displayName: string },
@@ -311,16 +321,19 @@ export async function updateUserProfile(
     email: string;
     display_name: string;
     avatar_url: string | null;
+    members: string[];
+    recipient: string[];
   }>(
     `UPDATE users
      SET ${fields.join(', ')}
      WHERE id = $${idx} AND ${NOT_REMOVED}
-     RETURNING id, email, display_name, avatar_url`,
+     RETURNING id, email, display_name, avatar_url, ${profileSessions()}, ${activeSessions('users.id', 'recipient')}`,
     values,
   );
 
   const row = res.rows[0];
   if (!row) throw HttpError.unauthorized('Invalid or missing authentication session.');
+  changed('notifySessions', ...row.recipient, ...row.members);
 
   return {
     id: row.id,
@@ -394,7 +407,7 @@ export async function saveUserName(
   clientOrPool?: pg.Pool | pg.ClientBase,
 ): Promise<SessionActor> {
   const pool = clientOrPool ?? getPool();
-  const res = await pool.query<{ id: string; email: string; display_name: string; avatar_url: string | null }>(
+  const res = await pool.query<{ id: string; email: string; display_name: string; avatar_url: string | null; members: string[]; recipient: string[] }>(
     `UPDATE users
      SET first_name = $2,
          last_name = $3,
@@ -402,10 +415,11 @@ export async function saveUserName(
          name_confirmed_at = COALESCE(name_confirmed_at, NOW()),
          updated_at = NOW()
      WHERE id = $1 AND ${NOT_REMOVED}
-     RETURNING id, email, display_name, avatar_url`,
+     RETURNING id, email, display_name, avatar_url, ${profileSessions()}, ${activeSessions('users.id', 'recipient')}`,
     [userId, firstName, lastName, `${firstName} ${lastName}`],
   );
   const row = res.rows[0];
   if (!row) throw HttpError.unauthorized('Invalid or missing authentication session.');
+  changed('notifySessions', ...row.recipient, ...row.members);
   return { id: row.id, email: row.email, displayName: row.display_name, avatarUrl: row.avatar_url ?? null };
 }

@@ -1,3 +1,5 @@
+import { visibleRecipient } from '../adapters/notifications.ts';
+import { changed } from './live.ts';
 import type pg from 'pg';
 
 /** A closed allowlist: retained jobs carry source identity, never body/title/raw copies. */
@@ -40,9 +42,10 @@ export async function redactCommentCopies(client: pg.ClientBase, source: {
   projectId: string;
   workspaceId: string;
 }): Promise<void> {
-  await client.query(`UPDATE notifications SET title='Comment deleted',body='[Comment deleted]'
+  const alerts = await client.query<{ recipient: string[] }>(`UPDATE notifications n SET title='Comment deleted',body='[Comment deleted]'
     WHERE type='mention' AND project_id=$2 AND workspace_id=$3
-      AND (comment_id=$1 OR (comment_id IS NULL AND card_id=$4))`, [source.commentId, source.projectId, source.workspaceId, source.cardId]);
+      AND (comment_id=$1 OR (comment_id IS NULL AND card_id=$4)) RETURNING ${visibleRecipient()}`, [source.commentId, source.projectId, source.workspaceId, source.cardId]);
+  for (const row of alerts.rows) changed('notifySessions', ...row.recipient);
   await client.query(`UPDATE outbox o SET payload=${safeCommentPayload} WHERE o.id IN (
     SELECT id FROM outbox WHERE event_type='comment.created' AND project_id=$2 AND workspace_id=$3
       AND payload->>'commentId'=$1 AND payload->>'cardId'=$4 FOR UPDATE SKIP LOCKED)`, [source.commentId, source.projectId, source.workspaceId, source.cardId]);
@@ -55,9 +58,10 @@ export async function redactCommentCopies(client: pg.ClientBase, source: {
 export async function redactEditedCommentCopies(client: pg.ClientBase, source: {
   commentId: string; cardId: string; projectId: string; workspaceId: string;
 }): Promise<void> {
-  await client.query(`UPDATE notifications SET title='Comment edited',body='[Comment edited]'
-    WHERE type='mention' AND comment_id=$1 AND card_id=$4 AND project_id=$2 AND workspace_id=$3`,
+  const alerts = await client.query<{ recipient: string[] }>(`UPDATE notifications n SET title='Comment edited',body='[Comment edited]'
+    WHERE type='mention' AND comment_id=$1 AND card_id=$4 AND project_id=$2 AND workspace_id=$3 RETURNING ${visibleRecipient()}`,
     [source.commentId,source.projectId,source.workspaceId,source.cardId]);
+  for (const row of alerts.rows) changed('notifySessions', ...row.recipient);
   await client.query(`UPDATE outbox o SET payload=${safeCommentPayload} WHERE o.id IN (
     SELECT id FROM outbox WHERE event_type='comment.created' AND project_id=$2 AND workspace_id=$3
       AND payload->>'commentId'=$1 AND payload->>'cardId'=$4 FOR UPDATE SKIP LOCKED)`,

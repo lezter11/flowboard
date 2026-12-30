@@ -34,7 +34,7 @@ OAuth registration/authorize/token/revoke live under `/api/v1/mcp/oauth/`. Cooki
 
 An account created before Flowboard stored Google subjects is linked by its first Google sign-in with the account's verified address. Account Settings can also link it from a live session. Linking revokes any API tokens and Claude connections created using the email-only sign-in of earlier UAT builds. This also invalidates those connections' OAuth codes, access tokens and refresh tokens. Credentials created from trusted sessions keep working. Migration `0031` records how credentials were issued and makes revocation atomic with confirmation.
 
-Canonical payloads and bounds are in [HOSTED_MCP_SPEC](HOSTED_MCP_SPEC.md) and `packages/contracts/src/hosted-mcp.ts`; generated OpenAPI now inventories 143 operations. The six PAT capability routes remain unchanged. [Backend API review](reviews/HOSTED-MCP-20261104/independent-backend-review/BACKEND-API-PASS.md) is a local UI handoff, not proof of Google/Claude or deployment acceptance. UI sign-in continuation requires final affected-source review; current release status is tracked in [PROGRESS](../PROGRESS.md).
+Canonical payloads and bounds are in [HOSTED_MCP_SPEC](HOSTED_MCP_SPEC.md) and `packages/contracts/src/hosted-mcp.ts`; generated OpenAPI now inventories 145 operations. The six PAT capability routes remain unchanged. [Backend API review](reviews/HOSTED-MCP-20261104/independent-backend-review/BACKEND-API-PASS.md) is a local UI handoff, not proof of Google/Claude or deployment acceptance. UI sign-in continuation requires final affected-source review; current release status is tracked in [PROGRESS](../PROGRESS.md).
 
 ## MCP / personal access tokens — repair contract, 2026-11-03
 
@@ -86,6 +86,14 @@ Exactly one workspace owner has access to all owned projects. project_membership
 Manager configures its project/boards, invites/changes/removes member/viewer, trashes/restores cards, moderates and imports. Only owner creates/archives projects, appoints/removes managers and transfers ownership. Member creates/edits/moves cards, comments and uploads, without administration/trash/import. Viewer reads granted project cards/history/images only. [Full matrix](FEATURE_SPEC.md#2-people-projects-and-permissions). No project manager can modify peer manager/owner grants.
 
 Grant check and mutation serialize under a common lock order: owner/workspace or project grant guard, project state, board coordination row, sorted cards. Revocation winning first denies the later write; write winning first records its event before revocation. Do not hold locks while parsing/uploading/sending email. Active-project/board guards also stop writes after archive. Reads authorize at the request, not via a stale cache.
+
+## Browser live updates
+
+`GET /api/v1/live?boards=a,b&tab=1234567890123456` upgrades to a WebSocket (101). Send the exact configured app origin, a valid browser session cookie and an Upgrade header. The tab ID is a random 16–64 character value using letters, digits and hyphens. The optional comma-separated board list uses the same limits as /changes. An absent board and one that the person cannot read are both ignored. Use `X-Flowboard-Tab` on writes to suppress the saving tab's own hint.
+
+The only update is the text `changed`. Check /changes immediately. Send `ping` for `pong`. Other application messages close the connection. On close 4001, check the session and access before subscribing again. The hub closes the oldest connection above 20 per person and refuses connections at 5,000. Private socket attachments are limited to 2,048 bytes.
+
+The disabled route returns 404. With live updates on, missing upgrades return 426, wrong or absent origins and machine credentials return 403, and invalid or expired sessions return 401. Invalid queries return 422. Oversize access lists return 413. A full hub returns 503. Keep checking every 60 seconds while connected. Return to regular polling on refusal or disconnect. No write depends on delivery. Implicit changes such as midnight still need the periodic check.
 
 ## Browser change checks
 

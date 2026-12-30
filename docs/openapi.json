@@ -6176,6 +6176,97 @@
         "x-response-validation": "Documented wire projection; not a claim all handlers execute output-schema parsing."
       }
     },
+    "/api/v1/live": {
+      "get": {
+        "operationId": "get_api_v1_live",
+        "summary": "Open a browser WebSocket for private change hints",
+        "description": "Same-origin session cookie and WebSocket upgrade required. Send ping for pong. On changed, check /changes. On close 4001, refresh access before reconnecting.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "boards",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{16,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            }
+          },
+          "426": {
+            "description": "WebSocket upgrade required",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Assigned by shared middleware when app initialization succeeds."
+              }
+            }
+          },
+          "default": {
+            "description": "Route/global validation, authentication, authorization, quota, lifecycle, rate, body, storage and availability errors. Machine codes and known statuses are in x-error-catalog. Worker bootstrap CONFIG_ERROR is a separate pre-middleware shape.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "429 and retryable conflicts when supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkerBootstrapError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-minimum-project-role": "authenticated",
+        "x-authority-note": "Owner is implicit only in owned workspace. Board-derived paths require current project membership plus board grant for non-Owners; role alone is insufficient. Resource ancestry, actor ownership and lifecycle rules apply.",
+        "x-runtime-source": "apps/api/src/http/routes/live.ts",
+        "x-lifecycle": "active",
+        "x-personal-access-token": "Forbidden, including explicit bearer credentials on otherwise public/session operations."
+      }
+    },
     "/api/v1/mcp": {
       "delete": {
         "operationId": "delete_api_v1_mcp",
@@ -28439,6 +28530,31 @@
         },
         "x-zod-source": "apps/api/src/http/routes/projects.ts:parseLimit; activity.ts; notifications.ts",
         "description": "These legacy list routes clamp/fallback malformed limits rather than rejecting every invalid value; documented bounds are output/query semantics.",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "LiveQuery": {
+        "type": "object",
+        "properties": {
+          "boards": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "tab": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{16,64}$"
+          }
+        },
+        "required": [
+          "tab"
+        ],
+        "additionalProperties": false,
+        "x-zod-source": "packages/contracts/src/live.ts; packages/contracts/src/changes.ts",
+        "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
+      },
+      "LiveTab": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9-]{16,64}$",
+        "x-zod-source": "packages/contracts/src/index.ts:liveTabSchema",
         "x-validation-limit": "JSON Schema preserves structural/native constraints. JavaScript refinements, transforms and database/authorization rules still require the shared Zod validator and mounted handler."
       },
       "LogoutResponse": {

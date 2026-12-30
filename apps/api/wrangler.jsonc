@@ -5,6 +5,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "placement": { "region": "aws:ap-northeast-2" },
+  "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
   "main": "src/runtime/worker.ts",
   "compatibility_date": "2026-10-19",
   "compatibility_flags": ["nodejs_compat"],
@@ -28,7 +29,9 @@
   // FB_LIMIT_OWNED_PROJECTS_TOTAL (20), FB_LIMIT_BOARDS_PER_PROJECT_TOTAL (25),
   // FB_LIMIT_MEMBERS_PER_PROJECT (600), FB_LIMIT_PENDING_INVITES_PER_PROJECT (600).
   // Whole numbers 1–1000 only; invalid or missing values use defaults. Configure each environment separately.
+  "durable_objects": { "bindings": [{ "name": "LIVE_HUB", "class_name": "LiveHub" }] },
   "vars": {
+    "LIVE_UPDATES": "off",
     "DAILY_SUMMARY_CAP": "250",
     "FRONTEND_URL": "https://flowboard-app.pages.dev",
     "CORS_ORIGIN": "https://flowboard-app.pages.dev",
@@ -60,7 +63,9 @@
         { "name": "FB_RL_WRITES", "namespace_id": "2002", "simple": { "limit": 6000, "period": 60 } },
         { "name": "FB_RL_WEBHOOKS", "namespace_id": "2003", "simple": { "limit": 300, "period": 60 } }
       ],
+      "durable_objects": { "bindings": [{ "name": "LIVE_HUB", "class_name": "LiveHub" }] },
       "vars": {
+        "LIVE_UPDATES": "off",
         "DAILY_SUMMARY_CAP": "10",
         "FRONTEND_URL": "https://flowboard-app-uat.pages.dev",
         "CORS_ORIGIN": "https://flowboard-app-uat.pages.dev",

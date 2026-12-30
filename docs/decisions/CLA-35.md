@@ -1,0 +1,9 @@
+# CLA-35 · Live board updates
+
+High risk, local candidate. Only browser sessions from the app origin may connect. Verify that an authorized tab hears a committed edit through Pages, an unrelated viewer hears nothing, removal closes access, and failed writes stay silent. Cover REST, MCP, webhook and scheduled writes. Run PostgreSQL API tests, Workers integration, contracts, typecheck and OpenAPI checks. Deployment and browser UI are outside this server change.
+
+A card move sends a hint through one sleeping hub. The browser still asks /changes for a current answer. Polling alone costs a query every 15 seconds while active. Sending full cards would duplicate access checks and expose data on stale connections. A lost hint waits for the next check, up to 60 seconds while connected. One hub keeps duration bounded but limits connection capacity.
+
+The connection uses a PostgreSQL snapshot twice. The second read rejects a socket if a revocation raced the initial permission lookup. A write folds the current audience into an existing statement's RETURNING clause. This costs more work inside the statement but protects a former reader if a disconnect hint was lost. A historical alert may need redaction after the reader lost access. Only currently visible recipients receive that hint. The hub sees digests privately. Browser frames carry no scope. The client still checks on reconnect, on access close and at least once a minute.
+
+Cloudflare documents [hibernating sockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/), [automatic replies](https://developers.cloudflare.com/durable-objects/api/state/), [Pages bindings](https://developers.cloudflare.com/pages/functions/bindings/) and [class creation](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/). The production duration and latency assumptions need hosted measurement.

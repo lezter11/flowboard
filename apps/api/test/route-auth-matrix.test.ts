@@ -23,7 +23,10 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
   assert.deepEqual(OPENAPI_ROUTES.filter(r=>r.patScope).map(r=>key(r)+' '+r.patScope).sort(),PERSONAL_ACCESS_TOKEN_ROUTES.map(r=>r.method+' '+normalize(r.path)+' '+r.scope).sort());
   result.inventory=OPENAPI_ROUTES.map(op=>({operation:key(op),auth:op.auth,minimumRole:op.minimumRole,patScope:op.patScope??null}));
   const cookie=(actor:string)=>`flowboard_session=${f.actors[actor]!.session.id}`;
-  const variants=async(op:(typeof OPENAPI_ROUTES)[number]):Promise<Array<{name:string;expected:number;headers:Record<string,string>}>>=>op.path==='/mcp'?(op.method==='OPTIONS'?[
+  const variants=async(op:(typeof OPENAPI_ROUTES)[number]):Promise<Array<{name:string;expected:number;headers:Record<string,string>}>>=>op.path==='/live'?[
+    {name:'disabled',expected:404,headers:{}},
+    {name:'disabled_with_bearer',expected:404,headers:{Authorization:'Bearer '+f.pat.token}},
+  ]:op.path==='/mcp'?(op.method==='OPTIONS'?[
     {name:'anonymous_protocol_preflight',expected:204,headers:{Origin:'http://localhost','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'Authorization, Content-Type, MCP-Protocol-Version'}},
     {name:'valid_pat_with_owner_cookie',expected:204,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.pat.token}},
     {name:'expired_pat_with_owner_cookie',expected:204,headers:{Cookie:cookie('owner'),Authorization:'Bearer '+f.expiredPat.token}},
@@ -61,7 +64,8 @@ test('generated route auth matrix: mounted inventory, every bearer boundary, ses
         assert.deepEqual(effects,[],`${key(op)} denied operation changed persisted state`);
         if(op.path==='/mcp'){assert.equal(parsed?.jsonrpc,'2.0');assert.equal(typeof parsed?.error?.code,'number');if(response.status===401)assert.match(response.headers.get('www-authenticate')??'',/resource_metadata=/);}
         else{
-          if(variant.name==='expired_pat_with_owner_cookie')assert.equal(parsed?.error?.code,'UNAUTHORIZED');
+          if(op.path==='/live')assert.equal(parsed?.error?.code,'NOT_FOUND');
+          else if(variant.name==='expired_pat_with_owner_cookie')assert.equal(parsed?.error?.code,'UNAUTHORIZED');
           if(variant.name==='valid_pat_with_owner_cookie')assert.equal(parsed?.error?.code,patAllowed.has(key(op))?'TOKEN_SCOPE_REQUIRED':'TOKEN_OPERATION_FORBIDDEN');
         }
       }else if(variant.expected===204){assert.equal(text,'');if(op.path==='/mcp'){assert.equal(response.headers.get('set-cookie'),null);assert.equal(response.headers.get('access-control-allow-credentials'),null);assert.match(response.headers.get('allow')??'',/POST/);}else assert.match(response.headers.get('set-cookie')??'',/flowboard_session=;/);assert.equal(hasData,false);assert.deepEqual(effects,[]);

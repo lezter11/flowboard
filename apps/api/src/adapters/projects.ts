@@ -1,3 +1,4 @@
+import { projectChanged, projectSessions } from '../services/live.ts';
 import { isCursorText } from '../services/cursor-timestamp.ts';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
@@ -349,6 +350,7 @@ export async function updateProjectSettings(
 
     // 3. Execute OCC update within the active write transaction
     const updateRes = await client.query<{
+      members: string[];
       id: string;
       workspace_id: string;
       name: string;
@@ -368,7 +370,7 @@ export async function updateProjectSettings(
            version = version + 1,
            updated_at = NOW()
        WHERE id = $9 AND version = $10
-       RETURNING id, workspace_id, name, description, brief, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample`,
+       RETURNING id, workspace_id, name, description, brief, archived, version, created_at, updated_at, (to_jsonb(projects)->>'is_sample')::boolean AS is_sample, ${projectSessions('projects.id')}`,
       [
         input.name !== undefined,
         input.name ?? null,
@@ -437,6 +439,7 @@ export async function updateProjectSettings(
       });
     }
 
+    projectChanged([projectId], updateRes.rows[0]!.members);
     // The caller is the owner here, so this is the landing board id as they can read it.
     const defaultBoardId = await readReadableDefaultBoardId(client, projectId, actor.id);
     const links = await getProjectLinks(client, projectId);
