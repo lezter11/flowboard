@@ -16,6 +16,14 @@
 /release-status.json
   Cache-Control: no-store
 
+/connect.txt
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
+/request.txt
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
 /request
   Cache-Control: no-store
   Referrer-Policy: no-referrer

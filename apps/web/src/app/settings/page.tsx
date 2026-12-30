@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
+import { boardQueryOptions } from '@/lib/queries';
 import { canLeave, describeLeaveFailure, leaveCopy } from '@/lib/leave-project';
 import { useRouter } from '@/lib/guarded-router';
 import { describeError } from '@/lib/errors';
@@ -457,8 +458,7 @@ function SettingsScreen() {
   const [columnsOpen, setColumnsOpen] = useState(false);
   // The columns dialog reads the board from the query cache, so make sure it is there on the Board tab.
   const snapshot = useQuery({
-    queryKey: ['board', board?.id],
-    queryFn: async () => (await api.getBoardSnapshot(board!.id, { cardLimitPerColumn: 1 })).data,
+    ...boardQueryOptions(board?.id ?? null),
     enabled: !!board && tab === 'board',
   });
   // Integrations only needs the first column name for the sample prompt.

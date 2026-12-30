@@ -51,7 +51,7 @@ import { PrMovesDialog } from './pr-moves-dialog';
 import { ColumnsDialog } from './columns-dialog';
 import { MenuButton } from '@/components/ui/action-menu';
 import { useToast } from '@/components/ui/toasts';
-import { PollAge, usePolling, usePollHold, usePollKeys } from '@/components/polling';
+import { PollAge, usePollHold, usePollKeys } from '@/components/polling';
 import { useShell } from '@/components/shell/shell-context';
 import { CardDetailDrawer } from '@/components/board/card-detail-drawer';
 import { BoardColumn, type ColumnPaging } from './board-column';
@@ -167,7 +167,6 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     return () => window.clearTimeout(timer);
   }, [dropHint]);
 
-  const { pokeSoon } = usePolling();
   // Changing a filter starts a new query. useQueries does not hand it the previous result, so the last board is kept here; without it the
   // whole board, the search field being typed in and the open Filter panel would be replaced by a loading note on every change.
   const lastSnapshots = useRef(new Map<string, BoardSnapshotData>());
@@ -184,8 +183,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
   const refresh = useCallback((id?: string) => {
     if (id) void queryClient.invalidateQueries({ queryKey: ['board', id] });
     else for (const each of boardIds) void queryClient.invalidateQueries({ queryKey: ['board', each] });
-    pokeSoon(1000);
-  }, [queryClient, boardIds, pokeSoon]);
+  }, [queryClient, boardIds]);
 
   usePollKeys(boardIds.map((id) => boardQueryOptions(id, queryFilters).queryKey), state.status==='ready');
 
@@ -277,7 +275,7 @@ function BoardWorkspace({ boardIds, toolbarLead }: WorkspaceProps) {
     onError: (error) => { toastFailure(toast, error, { role, projectName: project?.name }); },
     onSettled: async (_data, _error, vars) => {
       try { await queryClient.invalidateQueries({ queryKey: ['board', vars.boardId] }); }
-      finally { setOptimistic(null); pokeSoon(1000); }
+      finally { setOptimistic(null); }
     },
   });
 

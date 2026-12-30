@@ -1,5 +1,6 @@
 'use client';
 
+import { usePollKeys } from '@/components/polling';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useState } from 'react';
 import Link from 'next/link';
@@ -16,7 +17,8 @@ import { Icon } from '@/components/ui/icon';
 
 export const overviewQueryKey = (projectId: string) => ['project-overview', projectId] as const;
 
-export function useProjectOverview(projectId: string, options: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useProjectOverview(projectId: string, options: { enabled?: boolean } = {}) {
+  usePollKeys([overviewQueryKey(projectId)], !!projectId && options.enabled !== false);
   return useQuery({
     ...options,
     queryKey: overviewQueryKey(projectId),

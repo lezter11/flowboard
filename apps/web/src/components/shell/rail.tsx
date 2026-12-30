@@ -106,7 +106,7 @@ export function Rail() {
   usePollKeys([notificationKey], !!session);
   // Without a server total, only show a number when the whole list is loaded.
   const unread = unreadQuery.isSuccess && !unreadQuery.hasNextPage ? unreadQuery.items.filter((n) => !n.read).length : null;
-  const overview = useProjectOverview(projectId ?? '', { enabled: !!projectId && !!session, refetchInterval: 60_000 });
+  const overview = useProjectOverview(projectId ?? '', { enabled: !!projectId && !!session });
   const counts = overview.isError ? undefined : overview.data;
   const progress = progressSummary(counts?.cards, counts?.readableBoardCount ?? 0);
 
