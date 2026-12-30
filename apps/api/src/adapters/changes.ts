@@ -19,7 +19,7 @@ const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.p
   WHERE ${forViewer(ACTIVE_ACCESSIBLE_PIN)})`;
 
 // The normal board read allows archived boards. Pins and remembered places
-// hide them, and the project list omits archived boards by default.
+// hide them. The project list token includes archived boards, for the list that shows them.
 async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
   const board = await boardChangeSql(pool, probe);
   const available = !probe || await pinnedBoardsReady(pool);
@@ -76,7 +76,7 @@ async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
     )) FROM unnest($2::text[]) request(id)) AS boards,
     (SELECT jsonb_object_agg(request.id, (
        SELECT md5(ROW(viewer.id,a.id,a.role,a.summary,
-         (SELECT array_agg(r ORDER BY r.id) FROM readable r WHERE r.project_id=a.id AND NOT r.archived)
+         (SELECT array_agg(r ORDER BY r.id) FROM readable r WHERE r.project_id=a.id)
        )::text) FROM accessible a WHERE a.id=request.id
     )) FROM unnest($3::text[]) request(id)) AS "projectBoards"
   ) tokens`;
