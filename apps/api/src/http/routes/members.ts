@@ -51,10 +51,6 @@ async function authorizeMemberMutation(
   if (newRole !== undefined && (newStatus !== 'removed' || newRole !== target.rows[0].role)) {
     await acquireWritableProjectContextLock(client, projectId);
   }
-  // A status change updates every board this person can open (migration 0007). Lock those before the retry key,
-  // like saves do. Never lock the project itself here: access changes take the project before the member.
-  await client.query(`SELECT 1 FROM boards WHERE id IN (SELECT board_id FROM board_grants WHERE project_id = $1 AND user_id = $2)
-    ORDER BY id FOR NO KEY UPDATE`, [projectId, targetUserId]);
   return { removalOnly: newStatus === 'removed' && newRole === target.rows[0].role, targetEmail };
 }
 
