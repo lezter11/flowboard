@@ -341,10 +341,10 @@ test('an ID the server would refuse does not switch the check off for the other 
 
 const revision = (letter: string) => letter.repeat(32);
 /** One first check of a page that was read with this header. Says whether the page was read again. */
-async function firstCheck(key: LiveKey['key'], page: object, data: ChangeCheck, boardIds?: string[]) {
+async function firstCheck(key: LiveKey['key'], page: object, data: ChangeCheck) {
   let reads = 0;
   const poll = createChangePoll({ check: async () => data, held: () => false, refresh: async () => { reads++; return true; } });
-  await poll([{ key, boardIds, initial: initialSnapshot(page, boardIds) }]);
+  await poll([{ key, initial: initialSnapshot(page) }]);
   return reads;
 }
 
@@ -363,16 +363,4 @@ test('the first check trusts only the exact page on screen', async () => {
   assert.equal(await firstCheck(['board', 'b'], structuredClone(newer), now), 1, 'an optimistic copy is not the page the server sent');
   // Another person's session has another revision, even for equal content.
   assert.equal(await firstCheck(['session'], read(revision('d')), now), 1, 'someone else signed in');
-});
-
-test('project totals trust the first read only when it covers exactly the boards this tab knows', async () => {
-  const [A, B, X] = ['a', 'b', 'c'].map(revision) as [string, string, string];
-  const now = (boards: Record<string, string>): ChangeCheck => ({ ...snapshot(), session: 's', projectBoards: { p: 'v2' }, boards });
-  const page = (boards: Record<string, string>) => { const value = { data: {} }; rememberSnapshot(value, JSON.stringify(['s', 'v2', boards]), Date.now()); return value; };
-  const key = ['project-overview', 'p'];
-  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A, b: B }), ['a', 'b']), 0);
-  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A, b: X }), ['a', 'b']), 0, 'a card edit waits for the one-minute gap');
-  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A }), ['a']), 1, 'the list does not know the new board yet');
-  assert.equal(await firstCheck(key, page({ a: A }), now({ a: A, b: B }), ['a', 'b']), 1, 'the totals miss a board');
-  assert.equal(await firstCheck(key, page({ a: A, c: X }), now({ a: A, b: B }), ['a', 'b']), 1, 'same number, different boards');
 });

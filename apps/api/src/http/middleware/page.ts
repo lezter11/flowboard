@@ -16,7 +16,6 @@ type Page = {
   values?: unknown[];
   board?: string;
   project?: string;
-  overview?: string;
   scope?: keyof ChangeCheck;
 };
 declare module 'hono' {
@@ -39,13 +38,7 @@ export function pageAuth(build: (c: Context, probe: boolean) => Page | Promise<P
     async function run(probe: boolean) {
       const page = await build(c, probe);
       const tokens = await tokenSql(pool, probe, page.scope ?? 'session');
-      let token = page.scope ? tokens[page.scope] : 'NULL AS revision';
-      if (page.overview) {
-        const all = await tokenSql(pool, probe, 'boards');
-        token = `(SELECT json_build_array(t.session,t."projectBoards"->>($6::text),t.boards)
-          FROM (SELECT ${tokens.session},${tokens.projectBoards},
-            ${all.boards.replace('$2::text[]','ARRAY(SELECT id FROM readable WHERE project_id=$6 AND NOT archived)')}) t) AS overview_token`;
-      }
+      const token = page.scope ? tokens[page.scope] : 'NULL AS revision';
       const flags = page.scope === 'pins' ? `FROM LATERAL (SELECT ${pinAccessSql} AS can_pin) rights` : '';
       const result = await pool.query(`WITH signed_in AS MATERIALIZED (${viewerSql(cookie!)})
         SELECT viewer.id,viewer.email,viewer.display_name,viewer.avatar_url, payload.*
@@ -54,7 +47,7 @@ export function pageAuth(build: (c: Context, probe: boolean) => Page | Promise<P
           SELECT ${page.scope === 'pins' ? token.replace(pinAccessSql, 'rights.can_pin') : token}, ${page.select}
           ${flags}
           WHERE $2::text[] IS NOT NULL AND $3::text[] IS NOT NULL AND $4::text IS NOT NULL AND $5::boolean IS NOT NULL
-        ) payload`, [hashSessionToken(cookie!), page.board ? [page.board] : [], page.project || page.overview ? [page.project ?? page.overview] : [],
+        ) payload`, [hashSessionToken(cookie!), page.board ? [page.board] : [], page.project ? [page.project] : [],
         JSON.stringify(limitsOf(c)), legacy, ...page.values ?? []]);
       return { row: result.rows[0], page };
     }
@@ -80,10 +73,6 @@ export function pageAuth(build: (c: Context, probe: boolean) => Page | Promise<P
     await limitPerson(c);
     c.set('snapshot', row);
     await next();
-    if (c.res.ok && page.overview && row.overview_token) {
-      const header = JSON.stringify(row.overview_token);
-      if (header.length < 6000 && /^[ -~]+$/.test(header)) c.header(SNAPSHOT_HEADER, header);
-    }
     const revision = page.scope && row[page.scope];
     const token = page.board ? revision?.[page.board] : page.project ? revision?.[page.project] : revision;
     if (c.res.ok && typeof token === 'string') c.header(SNAPSHOT_HEADER, token);

@@ -134,3 +134,34 @@ test('saves racing removals, role changes, archiving and board access never dead
   t.diagnostic(JSON.stringify([...seen].map(([name, codes]) => [name, [...codes].sort()])));
   for (const name of ['edit', 'move', 'comment', 'role', 'grant', 'archive', 'reopen']) assert.ok([...seen.get(name)!].some(code => code < 300), `${name} succeeded at least once`);
 });
+
+test('project and member changes take the project before their retry key, like saves do', async t => {
+  const f = await lifecycleFixture(t);
+  const actor = f.actors.owner!.user.id, member = f.actors.member!.user.id;
+  const first = await f.pool.connect();
+  try {
+    for (const [name, method, path, body] of [
+      ['rename', 'PATCH', '/projects/prj', { name: 'Renamed', expectedVersion: 1 }],
+      ['member', 'PATCH', `/projects/prj/members/${member}`, { role: 'viewer', status: 'active', expectedVersion: 1 }],
+      ['removal', 'DELETE', `/projects/prj/members/${member}`, { expectedVersion: 2 }],
+      ['archive', 'POST', '/projects/prj/archive', { expectedVersion: 2 }],
+      ['reopen', 'POST', '/projects/prj/reopen', { expectedVersion: 3 }],
+    ] as const) {
+      const key = crypto.randomUUID();
+      // A save holds the project and has not reached its retry key yet.
+      await first.query('BEGIN');
+      await first.query("SELECT id FROM projects WHERE id='prj' FOR SHARE");
+      const waiting = f.request(method, path, 'owner', body, key);
+      await waitForBlockedQuery(first, '%projects%FOR %UPDATE%');
+      // Holding the key while waiting here would leave the save and this change waiting for each other.
+      const free = await first.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS free', [JSON.stringify([actor, 'project', 'prj', key])]);
+      assert.equal(free.rows[0].free, true, name);
+      await first.query('COMMIT');
+      const response = await waiting;
+      assert.equal(response.status, 200, `${name} ${await response.clone().text()}`);
+    }
+  } finally {
+    await first.query('ROLLBACK');
+    first.release();
+  }
+});

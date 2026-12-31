@@ -24,12 +24,11 @@ activityRoutes.get('/cards/:cardId/activity', cardContext, async (c) => {
   }
 
   const cardId = c.req.param('cardId');
+  const { limit, cursor } = parseOrThrow(cardActivityQuerySchema, c.req.query());
   if (c.get('snapshot')) {
     cardTarget(c);
-    const query = parseOrThrow(cardActivityQuerySchema, c.req.query());
-    return c.json(await browserActivity(c,actor.id,query),200);
+    return c.json(await browserActivity(c, actor.id, { limit, cursor }), 200);
   }
-  const { limit, cursor } = parseOrThrow(cardActivityQuerySchema, c.req.query());
 
   const pool = getPool();
   const result = await listCardActivity(pool, cardId, actor.id, { limit, cursor });

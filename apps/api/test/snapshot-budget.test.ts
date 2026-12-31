@@ -33,13 +33,14 @@ test('browser budgets, snapshot revisions and removal on an independent connecti
 
   await f.post();
   await read('/cards/card','member',4); // warm optional-column readiness
-  const scopes = ['/session','/boards/brd','/notifications','/me/pinned-boards','/projects/prj/boards','/projects/prj/overview'];
+  const scopes = ['/session','/boards/brd','/notifications','/me/pinned-boards','/projects/prj/boards'];
   const revisions = [];
   for (const path of scopes) revisions.push((await read(path)).token);
   const check='/changes?boards=brd&projects=prj';
   const first=(await read(check)).payload.data;
-  assert.deepEqual(revisions.slice(0,5),[first.session,first.boards.brd,first.notifications,first.pins,first.projectBoards.prj]);
-  assert.deepEqual(JSON.parse(revisions[5]!),[first.session,first.projectBoards.prj,first.boards]);
+  assert.deepEqual(revisions,[first.session,first.boards.brd,first.notifications,first.pins,first.projectBoards.prj]);
+  assert.equal((await read('/projects/prj/overview')).token,null);
+  assert.equal((await read('/notifications?unreadOnly=true')).token,null);
   await read('/me/guides','member',2);
   await read('/projects/prj/people?purpose=assignee&boardId=brd','member',2);
   for (const path of ['/cards/card','/cards/card/comments','/cards/card/activity']) await read(path,'member',3);
@@ -163,6 +164,15 @@ test('a job started by another job is never noted as idle, so its failures turn 
       assert.equal(await jobHealth(f.pool), 'late');
     }
   }
+});
+
+test('an invalid page size is refused before the card is looked at', async t => {
+  const f = await lifecycleFixture(t);
+  for (const path of ['/cards/card/activity?limit=0', '/cards/missing/activity?limit=0']) {
+    const response = await f.request('GET', path, 'outsider');
+    assert.equal(response.status, 422);
+  }
+  assert.equal((await f.request('GET', '/cards/missing/activity', 'member')).status, 404);
 });
 
 test('one broken repeat rule runs every job and says why', async t => {

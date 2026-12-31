@@ -65,8 +65,8 @@ export function PollingProvider({ children }: { children: ReactNode }) {
         }
         if (key[0] !== 'project-overview') return { key, initial: initialSnapshot(value) };
         const boards = queryClient.getQueryData<{ id: string; isArchived: boolean }[]>(['boards', key[1]]);
-        const boardIds = boards?.filter(board => !board.isArchived).map(board => board.id);
-        return { key, boardIds, initial: boardIds ? initialSnapshot(value,boardIds) : undefined };
+        // Project totals include activity no change token covers, so their first check always reads them again.
+        return { key, boardIds: boards?.filter(board => !board.isArchived).map(board => board.id) };
       });
     }
     let maxWait = Infinity;

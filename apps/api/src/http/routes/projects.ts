@@ -74,6 +74,8 @@ async function lockProjectOwner(
     throw HttpError.notFound('Project not found.', 'NOT_FOUND');
   }
   if (row.owner_id === actorId) {
+    // Saves lock the project before their retry key. Take both in that order here too.
+    if (lock) await client.query('SELECT 1 FROM projects WHERE id = $1 FOR UPDATE', [projectId]);
     return;
   }
   if (row.role) {
@@ -385,7 +387,7 @@ projectsRoutes.get('/api/v1/projects/:projectId', authMiddleware, async (c) => {
 });
 
 // 4b. GET /api/v1/projects/:projectId/overview: real counts over readable boards (any member)
-projectsRoutes.get('/api/v1/projects/:projectId/overview', pageAuth(c => ({ overview: c.req.param('projectId')!, select: overviewSql.replaceAll('$1','$6'), values: [c.req.param('projectId')] })), async (c) => {
+projectsRoutes.get('/api/v1/projects/:projectId/overview', pageAuth(c => ({ project: c.req.param('projectId')!, select: overviewSql.replaceAll('$1','$6'), values: [c.req.param('projectId')] })), async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -422,6 +424,8 @@ projectsRoutes.patch('/api/v1/projects/:projectId', authMiddleware, async (c) =>
     await client.query('BEGIN');
 
     await acquireWriteGrantLock(client, projectId, actor.id, 'manager');
+    // The project row is updated below: lock it for that now, before the retry key.
+    await client.query('SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE', [projectId]);
     await acquireWritableProjectContextLock(client, projectId);
 
     const methodPath = `/api/v1/projects/${projectId}`;

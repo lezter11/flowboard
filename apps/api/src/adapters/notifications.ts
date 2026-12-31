@@ -135,7 +135,8 @@ export function notificationPage(options?: ListNotificationsOptions) {
     }
   }
   return {
-    scope: 'notifications' as const,
+    // The change token covers the plain first page only.
+    ...(unreadOnly || cursor ? {} : { scope: 'notifications' as const }),
     values: [unreadOnly, cursor?.createdAt ?? null, cursor?.id ?? null, limit+1],
     select: `ARRAY(SELECT row_to_json(g) FROM (${scopeSql.replaceAll('$1','viewer.id')}) g) AS grants,
       ARRAY(SELECT row_to_json(item) FROM (SELECT n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at,
