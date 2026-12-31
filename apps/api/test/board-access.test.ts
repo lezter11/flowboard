@@ -559,106 +559,54 @@ test('board access comprehensive integration on isolated PostgreSQL', {
       }
     });
 
-    await t.test('Mounted comment list holds its grant until delivery, then revocation denies the next read', async () => {
-      const grantRevision = await getRevision('b_visible');
-      assert.equal((await req('PUT', `/boards/b_visible/grants/${manager.user.id}`, owner.session.id, {
-        expectedAccessRevision: grantRevision,
-      })).status, 200);
-
-      const blocker = await pool.connect();
+    /**
+     * Browser page reads check access and read data in one statement, so they hold no lock.
+     * Removal must not wait for such a read, and a read that starts its snapshot after the
+     * removal commits must be refused, even if the request arrived first.
+     */
+    async function removalWinsOverWaitingRead(input: {
+      table: 'boards' | 'cards' | 'comments'; path: string; session: string; remove: (writer: pg.PoolClient) => Promise<unknown>;
+    }) {
+      assert.equal((await req('GET', input.path, input.session)).status, 200, 'readable before removal');
+      const writer = await pool.connect();
       try {
-        await blocker.query('BEGIN');
-        await blocker.query('LOCK TABLE comments IN ACCESS EXCLUSIVE MODE');
-        const readPromise = req('GET', '/cards/card_v1/comments?limit=1', manager.session.id);
-        let readerPid: number | undefined;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const waiting = await pool.query<{ pid: number }>(
-            `SELECT pid FROM pg_stat_activity
-             WHERE state = 'active' AND query LIKE '%FROM comments%'
-               AND cardinality(pg_blocking_pids(pid)) > 0
-             LIMIT 1`,
-          );
-          readerPid = waiting.rows[0]?.pid;
-          if (readerPid) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
+        await writer.query('BEGIN');
+        await writer.query(`LOCK TABLE ${input.table} IN ACCESS EXCLUSIVE MODE`);
+        const writerPid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+        const read = req('GET', input.path, input.session);
+        let waiting = false;
+        for (let attempt = 0; attempt < 200 && !waiting; attempt++) {
+          waiting = (await pool.query('SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))', [writerPid])).rowCount! > 0;
+          if (!waiting) await new Promise(resolve => setTimeout(resolve, 10));
         }
-        assert.ok(readerPid, 'Mounted comment list should reach its comment query while holding its grant');
-
-        const revision = await getRevision('b_visible');
-        const revokePromise = req('DELETE', `/boards/b_visible/grants/${manager.user.id}`, owner.session.id, {
-          expectedAccessRevision: revision,
-        });
-        let revokeBlocked = false;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const waiting = await pool.query<{ blocked: boolean }>(
-            `SELECT EXISTS (
-               SELECT 1 FROM pg_stat_activity
-               WHERE state = 'active' AND $1::int = ANY(pg_blocking_pids(pid))
-             ) AS blocked`, [readerPid],
-          );
-          revokeBlocked = waiting.rows[0]?.blocked ?? false;
-          if (revokeBlocked) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert.equal(revokeBlocked, true, 'Grant removal must wait for the in-flight mounted comment read');
-        await blocker.query('COMMIT');
-        assert.equal((await readPromise).status, 200);
-        assert.equal((await revokePromise).status, 200);
-        assert.equal((await req('GET', '/cards/card_v1/comments?limit=1', manager.session.id)).status, 404);
+        assert.ok(waiting, 'the read must be waiting inside the database');
+        await writer.query("SET LOCAL lock_timeout = '1s'");
+        await input.remove(writer);
+        await writer.query('COMMIT');
+        const response = await read;
+        assert.equal(response.status, 404, 'removal committed before the read took its snapshot');
+        assert.equal((await response.json()).data, undefined);
+        assert.equal((await req('GET', input.path, input.session)).status, 404);
       } finally {
-        await blocker.query('ROLLBACK').catch(() => {});
-        blocker.release();
+        await writer.query('ROLLBACK').catch(() => {});
+        writer.release();
       }
+    }
+    const removeManagerGrant = (writer: pg.PoolClient) =>
+      writer.query("DELETE FROM board_grants WHERE board_id='b_visible' AND user_id=$1", [manager.user.id]);
+
+    await t.test('A comment list waiting when access is removed is refused', async () => {
+      assert.equal((await req('PUT', `/boards/b_visible/grants/${manager.user.id}`, owner.session.id, {
+        expectedAccessRevision: await getRevision('b_visible'),
+      })).status, 200);
+      await removalWinsOverWaitingRead({ table: 'comments', path: '/cards/card_v1/comments?limit=1', session: manager.session.id, remove: removeManagerGrant });
     });
 
-    await t.test('Mounted board snapshot holds its grant until delivery, then revocation denies the next read', async () => {
-      const grantRevision = await getRevision('b_visible');
+    await t.test('A board read waiting when access is removed is refused', async () => {
       assert.equal((await req('PUT', `/boards/b_visible/grants/${manager.user.id}`, owner.session.id, {
-        expectedAccessRevision: grantRevision,
+        expectedAccessRevision: await getRevision('b_visible'),
       })).status, 200);
-
-      const blocker = await pool.connect();
-      try {
-        await blocker.query('BEGIN');
-        await blocker.query('LOCK TABLE cards IN ACCESS EXCLUSIVE MODE');
-        const readPromise = req('GET', '/boards/b_visible', manager.session.id);
-        let readerPid: number | undefined;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const waiting = await pool.query<{ pid: number }>(
-            `SELECT pid FROM pg_stat_activity
-             WHERE state = 'active' AND query LIKE '%LEFT JOIN cards c%'
-               AND cardinality(pg_blocking_pids(pid)) > 0 LIMIT 1`,
-          );
-          readerPid = waiting.rows[0]?.pid;
-          if (readerPid) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert.ok(readerPid, 'Mounted snapshot should reach the card query while holding its grant');
-        const revision = await getRevision('b_visible');
-        const revokePromise = req('DELETE', `/boards/b_visible/grants/${manager.user.id}`, owner.session.id, {
-          expectedAccessRevision: revision,
-        });
-        let revokeBlocked = false;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          const waiting = await pool.query<{ blocked: boolean }>(
-            `SELECT EXISTS (
-               SELECT 1 FROM pg_stat_activity
-               WHERE state = 'active' AND $1::int = ANY(pg_blocking_pids(pid))
-             ) AS blocked`, [readerPid],
-          );
-          revokeBlocked = waiting.rows[0]?.blocked ?? false;
-          if (revokeBlocked) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert.equal(revokeBlocked, true, 'Grant removal must wait for the in-flight snapshot');
-        await blocker.query('COMMIT');
-        assert.equal((await readPromise).status, 200);
-        assert.equal((await revokePromise).status, 200);
-        assert.equal((await req('GET', '/boards/b_visible', manager.session.id)).status, 404);
-      } finally {
-        await blocker.query('ROLLBACK').catch(() => {});
-        blocker.release();
-      }
+      await removalWinsOverWaitingRead({ table: 'cards', path: '/boards/b_visible', session: manager.session.id, remove: removeManagerGrant });
     });
 
     await t.test('Mounted placement read holds its grant until delivery, then Owner revocation denies the next read', async () => {
@@ -1269,25 +1217,10 @@ test('board access comprehensive integration on isolated PostgreSQL', {
       };
 
       try {
-        // Board-specific picker: the selected member must stay eligible through its result query.
-        const boardPeopleRace = await pauseBeforeQuery(
-          '/projects/p1/people?boardId=b_visible&purpose=mention', member.session.id,
-          sql => sql.includes('WITH project_context AS'),
-        );
-        const grantRevision = await getRevision('b_visible');
-        const revokeGrant = req('DELETE', `/boards/b_visible/grants/${member.user.id}`, owner.session.id, {
-          expectedAccessRevision: grantRevision,
-        }, { 'Idempotency-Key': `idem_${crypto.randomUUID()}` });
-        try {
-          await waitUntilBlockedBy(boardPeopleRace.readerPid, 'Board grant revocation');
-        } finally {
-          boardPeopleRace.release();
-        }
-        const boardPeopleResponse = await boardPeopleRace.pending;
-        assert.equal(boardPeopleResponse.status, 200);
-        assert.ok((await boardPeopleResponse.json()).data.some((person: { id: string }) => person.id === member.user.id));
-        assert.equal((await revokeGrant).status, 200);
-        assert.equal((await req('GET', '/projects/p1/people?boardId=b_visible&purpose=mention', member.session.id)).status, 404);
+        // Board-specific picker: one statement, no lock. A removal that commits first is seen.
+        await removalWinsOverWaitingRead({ table: 'boards', path: '/projects/p1/people?boardId=b_visible&purpose=mention',
+          session: member.session.id, remove: writer => writer.query(
+            "DELETE FROM board_grants WHERE board_id='b_visible' AND user_id=$1", [member.user.id]) });
         await restoreMember();
 
         // The unscoped People roster is a privileged directory, not a board picker.
@@ -1361,53 +1294,10 @@ test('board access comprehensive integration on isolated PostgreSQL', {
       }
     });
 
-    await t.test('Mounted project board list holds Owner authority through delivery during ownership transfer', async () => {
+    await t.test('A board list waiting when ownership moves is refused to the former Owner', async () => {
       const nextOwner = await createDevUserAndSession('next-owner-race@test.invalid', 'Next Owner', pool);
-      const blocker = await pool.connect();
-      try {
-        await blocker.query('BEGIN');
-        await blocker.query('LOCK TABLE boards IN ACCESS EXCLUSIVE MODE');
-        const readPromise = req('GET', '/projects/p1/boards', owner.session.id);
-        let readerPid: number | undefined;
-        for (let attempt = 0; attempt < 200; attempt++) {
-          const waiting = await pool.query<{ pid: number }>(
-            `SELECT pid FROM pg_stat_activity
-             WHERE state = 'active' AND query LIKE '%FROM boards%'
-               AND cardinality(pg_blocking_pids(pid)) > 0 LIMIT 1`,
-          );
-          readerPid = waiting.rows[0]?.pid;
-          if (readerPid) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert.ok(readerPid, 'Mounted board list should reach its board query while holding Owner authority');
-
-        const workspaceVersion = (await pool.query<{ version: number }>(
-          `SELECT version FROM workspaces WHERE id = 'w1'`,
-        )).rows[0]?.version;
-        assert.ok(workspaceVersion !== undefined);
-        const transferPromise = syntheticOwnerChange(nextOwner.user.id, workspaceVersion);
-        let transferPid: number | undefined;
-        for (let attempt = 0; attempt < 200; attempt++) {
-          const waiting = await pool.query<{ pid: number }>(
-            `SELECT pid FROM pg_stat_activity
-             WHERE state = 'active' AND $1::int = ANY(pg_blocking_pids(pid)) LIMIT 1`, [readerPid],
-          );
-          transferPid = waiting.rows[0]?.pid;
-          if (transferPid) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert.ok(transferPid, 'Ownership transfer must wait on the in-flight board list authorization lock');
-        await blocker.query('COMMIT');
-        const readResponse = await readPromise;
-        assert.equal(readResponse.status, 200);
-        assert.ok((await readResponse.text()).includes('b_visible'));
-        assert.equal((await transferPromise).status, 200);
-        assert.equal((await pool.query(`SELECT owner_id FROM workspaces WHERE id = 'w1'`)).rows[0]?.owner_id, nextOwner.user.id);
-        assert.equal((await req('GET', '/projects/p1/boards', owner.session.id)).status, 404);
-      } finally {
-        await blocker.query('ROLLBACK').catch(() => {});
-        blocker.release();
-      }
+      await removalWinsOverWaitingRead({ table: 'boards', path: '/projects/p1/boards', session: owner.session.id,
+        remove: writer => writer.query("UPDATE workspaces SET owner_id=$1, version=version+1 WHERE id='w1'", [nextOwner.user.id]) });
     });
 
     await t.test('BAR7: Project, invitation, and membership authority and replay gates reject former owner after ownership transfer', async () => {

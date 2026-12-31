@@ -56,13 +56,13 @@ test('Worker isolates slow, failed and successful session reads and leaves the N
         await blocked;
       }
       if (id === 'broken') throw new Error('synthetic database error');
-      return { rows: [{ session_id: 's', user_id: id, display_name: id, email: id + '@example.org',
-        avatar_url: null, expires_at: new Date(Date.now() + 60000), session_created_at: new Date() }] };
     }
     assert.equal(getPool(), this);
     await getStorageDriver().delete(id);
     assert.equal(Boolean(imageVerifierStorage.getStore()), id === 'slow');
-    return { rows: [] };
+    return { rows: sql.includes('FROM sessions') ? [{ id, display_name: id, email: id + '@example.org', avatar_url: null,
+      session: 'revision', workspaces: [], projects: [], used: 0, location: null,
+      names: { first_name: null, last_name: null, name_confirmed_at: null, google_linked: false, google_email_conflict: false } }] : [] };
   });
   function fetchSession(id: string, limit: number) {
     const env = {
@@ -90,23 +90,22 @@ test('Worker isolates slow, failed and successful session reads and leaves the N
   }
   await verify(await slow, 'slow', 11);
   assert.deepEqual(closed, ['broken', 'fast', 'slow']);
-  assert.deepEqual(seen, [...Array(3).fill('fast/fast'), ...Array(3).fill('slow/slow')]);
+  assert.deepEqual(seen, ['fast/fast', 'slow/slow']);
   assert.equal(getPool(), fallback);
 });
 
-test('Worker errors preserve the failing response and retry readiness only for schema or grant changes', async t => {
+test('Worker errors keep their status and recheck readiness only for schema or grant changes', async t => {
   const env = { HYPERDRIVE: { connectionString: 'postgres://localhost/test' } } as WorkerBindings;
   let probes = 0;
   let fault: string | undefined;
   t.mock.method(pg.Pool.prototype, 'query', async (sql: string) => {
-    if (sql.includes('FROM sessions')) return { rows: [{ session_id: 's', user_id: 'owner',
-      display_name: 'Owner', email: 'owner@example.org', avatar_url: null,
-      expires_at: new Date(Date.now() + 60000), session_created_at: new Date() }] };
+    if (sql.includes('FROM pinned_boards') && fault) throw Object.assign(new Error('database failure'), { code: fault });
+    if (sql.includes('FROM sessions')) return { rows: [{ id: 'owner', session_id: 's', user_id: 'owner', display_name: 'Owner', email: 'owner@example.org',
+      avatar_url: null, expires_at: new Date(Date.now() + 60000), session_created_at: new Date(), pins: 'revision', items: sql.includes('FROM pinned_boards') ? [] : null }] };
     if (sql.includes('has_table_privilege')) {
       probes++;
       return { rows: [{ ready: !fault }] };
     }
-    if (sql.includes('FROM pinned_boards') && fault) throw Object.assign(new Error('database failure'), { code: fault });
     return { rowCount: 1, rows: [] };
   });
   const pins = () => worker.fetch(new Request('https://example.org/api/v1/me/pinned-boards', {
@@ -116,16 +115,15 @@ test('Worker errors preserve the failing response and retry readiness only for s
     assert.equal((await (await pins()).json()).data.available, true);
     const before = probes;
     fault = code;
-    assert.equal((await pins()).status, code === '40001' ? 503 : 500);
-    assert.equal(probes, before);
-    const retry = await pins();
+    const failed = await pins();
     if (code === '40001') {
-      assert.equal(retry.status, 503);
+      assert.equal(failed.status, 503);
       assert.equal(probes, before);
     } else {
-      assert.equal(retry.status, 200);
-      assert.equal((await retry.json()).data.available, false);
-      assert.equal(probes, before + 1);
+      // A schema or grant change is recovered inside the same request.
+      assert.equal(failed.status, 200);
+      assert.equal((await failed.json()).data.available, false);
+      assert.equal(probes, before + 2, 'once for the change marker, once for the list');
     }
     fault = undefined;
   }

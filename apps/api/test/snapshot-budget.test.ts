@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -11,8 +12,9 @@ import { listPinnedBoards } from '../src/adapters/pinned-boards.ts';
 
 test('browser budgets, snapshot revisions and removal on an independent connection', async t => {
   const f = await lifecycleFixture(t);
-  const writer = await f.pool.connect();
-  t.after(() => writer.release());
+  const writer = new pg.Client(f.pool.options);
+  await writer.connect();
+  try {
   const sql:string[] = [];
   const original = pg.Client.prototype.query;
   t.mock.method(pg.Client.prototype,'query',function(this:pg.Client,...values:unknown[]) {
@@ -72,6 +74,7 @@ test('browser budgets, snapshot revisions and removal on an independent connecti
   await read('/cards/card/comments','member',3,404);
   await read('/cards/card/activity','member',3,404);
   assert.equal((await read('/session')).payload.data.lastLocation,null);
+  } finally { await writer.end(); }
 });
 
 test('idle tick records every heartbeat in the due statement', async t => {
@@ -85,4 +88,57 @@ test('idle tick records every heartbeat in the due statement', async t => {
   assert.deepEqual(await dueJobs(f.pool,false),new Set());
   assert.equal(count,1);
   assert.equal((await f.pool.query('SELECT FROM job_runs WHERE succeeded_at IS NOT NULL')).rowCount,13);
+});
+
+test('each background job is due exactly when it has work, and none is forgotten', async t => {
+  const f = await lifecycleFixture(t);
+  const id = f.actors.member!.user.id;
+  const place = "'ws','prj'";
+  // One row of real work per job, removed or settled again by the second statement.
+  const work: Record<string, [string, string]> = {
+    'trash-purge': ["UPDATE cards SET state='trashed',deleted_at=now()-interval '2 days',deleted_by=$1,restore_until=now()-interval '1 day'",
+      "UPDATE cards SET state='active',deleted_at=NULL,deleted_by=NULL,restore_until=NULL WHERE $1<>''"],
+    'import-retention': [`INSERT INTO card_imports(id,workspace_id,project_id,board_id,default_column_id,uploader_id,state,expires_at,created_at,updated_at)
+      VALUES('imp',${place},'brd','col2',$1,'ready',now()-interval '1 hour',now(),now())`, 'DELETE FROM card_imports WHERE uploader_id=$1'],
+    'orphan-uploads': [`INSERT INTO card_image_uploads(id,workspace_id,project_id,card_id,uploader_id,filename,byte_length,content_type,sha256,state,expires_at,created_at,updated_at)
+      VALUES('upl',${place},'card',$1,'a.png',1,'image/png',repeat('a',64),'awaiting_content',now()-interval '1 hour',now(),now())`, 'DELETE FROM card_image_uploads WHERE uploader_id=$1'],
+    'pending-storage': ["INSERT INTO pending_storage_deletions(storage_key) SELECT 'key' WHERE $1<>''", "DELETE FROM pending_storage_deletions WHERE $1<>''"],
+    outbox: [`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,next_retry_at,created_at)
+      SELECT 'out',${place},'comment.created','{}','pending',now(),now() WHERE $1<>''`, "DELETE FROM outbox WHERE $1<>''"],
+    'repeating-cards': [`UPDATE cards SET due_date=current_date-3,repeat_rule=jsonb_build_object('every','day','zone','UTC','actor',$1::text)`,
+      "UPDATE cards SET due_date=NULL,repeat_rule=NULL WHERE $1<>''"],
+    'outbox-retention': [`INSERT INTO outbox(id,workspace_id,project_id,event_type,payload,status,next_retry_at,created_at)
+      SELECT 'old',${place},'comment.created','{}','delivered',now(),now()-interval '40 days' WHERE $1<>''`, "DELETE FROM outbox WHERE $1<>''"],
+    'hosted-oauth-retention': ["INSERT INTO mcp_oauth_clients(client_id,client_name,redirect_uri,expires_at) SELECT 'c','c','https://example.invalid',now()-interval '1 day' WHERE $1<>''",
+      "DELETE FROM mcp_oauth_clients WHERE $1<>''"],
+    'github-retention': [`INSERT INTO github_pull_requests(id,workspace_id,project_id,repository_id,repository,number,url,title,state,github_updated_at,updated_at)
+      SELECT 'pr',${place},1,'a/b',1,'https://github.com/a/b/pull/1','t','merged',now()-interval '400 days',now()-interval '400 days' WHERE $1<>''`, "DELETE FROM github_pull_requests WHERE $1<>''"],
+    'expired-records': ["INSERT INTO sessions(id,user_id,expires_at) VALUES('old',$1,now()-interval '2 days')", "DELETE FROM sessions WHERE id='old' AND $1<>''"],
+    'rate-windows': ["INSERT INTO rate_limit_windows(bucket,client_key,window_start,request_count) SELECT 'b','k',0,1 WHERE $1<>''", "DELETE FROM rate_limit_windows WHERE $1<>''"],
+    'daily-summary': ["INSERT INTO summary_budget(day) SELECT current_date-40 WHERE $1<>''", "DELETE FROM summary_budget WHERE $1<>''"],
+  };
+  for (const [job, [add, settle]] of Object.entries(work)) {
+    await f.pool.query(add, [id]);
+    const due = await dueJobs(f.pool, true);
+    assert.ok(due?.has(job), `${job} has work and must run`);
+    await f.pool.query(settle, [id]);
+    assert.deepEqual(await dueJobs(f.pool, true), new Set(), `${job} is settled`);
+  }
+  // Reminders wait for the morning in the workspace's own zone, so pick a zone where it is noon now.
+  const zone = `Etc/GMT${(d => d === 0 ? '' : d > 0 ? `+${d}` : String(d))(new Date().getUTCHours() - 12)}`;
+  await f.pool.query("UPDATE workspaces SET timezone=$1", [zone]);
+  await f.pool.query("UPDATE cards SET due_date=(now() AT TIME ZONE $1)::date", [zone]);
+  await f.pool.query("INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',now())", [id]);
+  assert.ok((await dueJobs(f.pool, true))?.has('due-reminders'));
+  await f.pool.query("UPDATE cards SET due_date=NULL");
+  // Mail work must not keep a site without mail settings busy.
+  await f.pool.query("INSERT INTO summary_budget(day) VALUES(current_date-40)");
+  assert.equal((await dueJobs(f.pool, false))?.has('daily-summary'), false);
+  // Every scheduled job is known to the check. An unknown one would never run.
+  const worker = await readFile(new URL('../src/runtime/worker.ts', import.meta.url), 'utf8');
+  const scheduled = [...worker.matchAll(/\{ name: '([a-z-]+)', run:/g)].map(match => match[1]!);
+  assert.deepEqual(scheduled.sort(), [...Object.keys(work), 'due-reminders'].sort());
+  // When the check itself cannot run, null means "run everything", as before.
+  t.mock.method(f.pool, 'query', async () => { throw new Error('no such table'); });
+  assert.equal(await dueJobs(f.pool, true), null);
 });

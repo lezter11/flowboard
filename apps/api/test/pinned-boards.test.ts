@@ -74,10 +74,10 @@ test('pinned boards across migration 0037, permissions, limit, concurrency, revo
   assert.equal(csrfDenied.status, 403);
   assert.deepEqual(await list(), { available: true, boards: [] });
 
-  // Deleted account between auth validation and pinned-boards read/write returns 401.
+  // One statement signs in and reads, so a deleted account has no viewer row: 401, never an empty list.
   const rawQuery = f.pool.query.bind(f.pool);
   const missingUser = t.mock.method(f.pool, 'query', (sql: unknown, ...args: unknown[]) => {
-    if (typeof sql === 'string' && sql.includes('SELECT 1 FROM users WHERE id = $1')) {
+    if (typeof sql === 'string' && sql.includes('signed_in')) {
       return Promise.resolve({ rows: [], rowCount: 0 });
     }
     return Reflect.apply(rawQuery, f.pool, [sql, ...args]);

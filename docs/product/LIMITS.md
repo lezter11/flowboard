@@ -190,7 +190,7 @@ Defined in `apps/api/src/services/rate-limit.ts` and enforced via `apps/api/src/
 | Foreground live polling interval | **`15,000 ms`** active (±20% jitter); slows to **`60,000 ms`** after **`60,000 ms`** without user input; backs off `×2` up to **`120,000 ms`** | Per open visible tab | `apps/web/src/lib/poller.ts` | No |
 | Release banner poll | `30,000 ms` interval, `5,000 ms` timeout | Per open visible tab | `apps/web/src/lib/release-status.ts` | No |
 | Scheduled job overdue threshold (`/health/jobs`) | `1 hour` without a recorded success | Per job | `apps/api/src/services/job-health.ts` | No |
-| Cron schedule | Production: every `5 min` (`*/5 * * * *`); UAT: every `15 min` (`*/15 * * * *`) | Per environment | `apps/api/wrangler.jsonc` | Only via `wrangler.jsonc` |
+| Cron schedule | Production and UAT: every `15 min` (`*/15 * * * *`). An idle run uses one database statement | Per environment | `apps/api/wrangler.jsonc` | Only via `wrangler.jsonc` |
 | Scheduled cleanup transaction statement timeout | `5,000 ms` (OAuth cleanup) | Per tick | `apps/api/src/services/hosted-oauth-cleanup.ts` | No |
 | Storage deletion claim lease | `2 minutes` (backoff `30 s × 2^attempts`, capped at `3,600 s`) | Per storage key | `apps/api/src/services/trash-purge.ts` | No |
 

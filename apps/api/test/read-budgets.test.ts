@@ -18,7 +18,7 @@ function read(env: WorkerBindings, token: string, path: string) {
   }), env);
 }
 
-test('mounted Worker owner reads stay within warm pg budgets including auth, BEGIN and COMMIT', async t => {
+test('mounted Worker owner reads stay within pg budgets including auth', async t => {
   const f = await lifecycleFixture(t);
   const token = f.actors.owner!.session.id;
   const query = pg.Client.prototype.query;
@@ -26,8 +26,8 @@ test('mounted Worker owner reads stay within warm pg budgets including auth, BEG
     return Reflect.apply(query, this, args);
   });
   for (const [path, budget] of [
-    ['session', 4], ['boards/brd', 9], ['cards/card', 8], ['projects/prj/boards', 7],
-    ['notifications', 5], ['me/pinned-boards', 3], ['me/guides', 3],
+    ['session', 1], ['boards/brd', 1], ['cards/card', 3], ['projects/prj/boards', 1],
+    ['notifications', 1], ['me/pinned-boards', 1], ['me/guides', 1],
   ] as const) {
     const env = bindings(f.schema);
     const node = await f.request('GET', '/' + path);
@@ -44,7 +44,7 @@ test('mounted Worker owner reads stay within warm pg budgets including auth, BEG
       if (!warm) cold = count;
       else {
         assert.ok(count > 0 && count <= budget, path + ' used ' + count);
-        if (['boards/brd', 'cards/card', 'me/pinned-boards', 'me/guides'].includes(path)) {
+        if (path === 'cards/card') {
           assert.ok(count < cold, path + ' did not skip a readiness check');
         }
       }
@@ -118,7 +118,8 @@ test('a missing pinned_boards table invalidates a warm Worker answer until resto
   await check(true);
   await f.pool.query('ALTER TABLE pinned_boards RENAME TO hidden_pins');
   try {
-    assert.equal((await pins()).status, 500);
+    // The same request notices the missing table and answers without it.
+    await check(false);
     await check(false);
   } finally {
     await f.pool.query('ALTER TABLE hidden_pins RENAME TO pinned_boards');
