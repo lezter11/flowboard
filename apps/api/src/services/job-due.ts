@@ -52,24 +52,31 @@ const checks = {
 
 const probe = `WITH candidates(name,due) AS (VALUES
   ${Object.values(checks).map((sql,i) => `(($7::text[])[${i+1}], EXISTS (${sql}))`).join(',\n')}
+), planned AS (
+  -- Decided before anything is recorded, so a job that runs because of another job is never noted as idle.
+  SELECT name, due OR EXISTS (SELECT FROM candidates cause WHERE cause.due AND (
+    (c.name='pending-storage' AND cause.name IN ('trash-purge','orphan-uploads'))
+    OR (c.name='due-reminders' AND cause.name='repeating-cards'))) AS due FROM candidates c
 ), idle AS (
   INSERT INTO job_runs(name,succeeded_at)
-  SELECT name,now() FROM candidates WHERE NOT due
+  SELECT name,now() FROM planned WHERE NOT due
   ON CONFLICT(name) DO UPDATE SET succeeded_at=excluded.succeeded_at
 ), retired AS (DELETE FROM job_runs WHERE name <> ALL($7::text[]))
-SELECT name FROM candidates WHERE due`;
+SELECT name FROM planned WHERE due`;
 
 export async function dueJobs(pool: pg.Pool, mail: boolean) {
   const names = Object.keys(checks);
   try {
     const result = await pool.query<{ name: string }>(probe, [DUE_REMINDER_HOUR, OUTBOX_RETENTION_DAYS,
       GITHUB_RETENTION_DAYS, HOSTED_OAUTH_IDENTITY_RETENTION_DAYS, LONGEST_WINDOW_SECONDS, mail, names]);
-    const due = new Set(result.rows.map(row => row.name));
-    if (due.has('trash-purge') || due.has('orphan-uploads')) due.add('pending-storage');
-    if (due.has('repeating-cards')) due.add('due-reminders');
-    return due;
-  } catch {
+    return new Set(result.rows.map(row => row.name));
+  } catch (error) {
     // Missing migration or unavailable probe: preserve independent execution and failure reporting.
+    // An older schema is expected during an upgrade. Anything else costs statements every run, so say so.
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '42703') {
+      console.error(JSON.stringify({ level: 'error', event: 'job_check_failed', errorClass: error instanceof Error ? error.name : typeof error, code }));
+    }
     return null;
   }
 }

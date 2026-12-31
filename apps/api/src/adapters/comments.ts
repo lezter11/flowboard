@@ -378,7 +378,7 @@ export async function postComment(
        RETURNING ${visibleRecipient()}
      ), delivery AS (
        INSERT INTO outbox (id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at)
-       SELECT $13,workspace_id,project_id,'comment.created',$14,'pending',0,created_at,created_at FROM saved
+       SELECT $13,workspace_id,project_id,'comment.created',$14,'pending',0,least(created_at,now()),created_at FROM saved
      )
      SELECT s.*, (SELECT json_agg(recipient) FROM alerts) AS recipients FROM saved s`,
     [commentId, validated.body, nowIso, mentionRows(mentions), card.board_id,

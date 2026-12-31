@@ -32,14 +32,17 @@ export function cardTarget(c: Context) {
 export async function cardRead<T>(c: Context, select: string, params: unknown[]) {
   const card = cardTarget(c);
   const cookie = browserCookie(c)!;
+  // LEFT keeps the viewer when the card is gone: signed out is 401, a hidden or missing card is 404.
   const result = await getPool(c).query(`SELECT payload.* FROM (${viewerSql(cookie)}) viewer
-    CROSS JOIN LATERAL (
+    LEFT JOIN LATERAL (
       ${accessSql}
-      SELECT page.* FROM (${target}) target CROSS JOIN LATERAL (SELECT ${select}) page
+      SELECT page.*, TRUE AS found FROM (${target}) target CROSS JOIN LATERAL (SELECT ${select}) page
       WHERE target.board_id=$3 AND target.project_id=$4 AND target.revision=$5
-    ) payload`, [hashSessionToken(cookie), card.id, card.board_id, card.project_id, card.revision, ...params]);
-  if (!result.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  return result.rows[0] as T;
+    ) payload ON TRUE`, [hashSessionToken(cookie), card.id, card.board_id, card.project_id, card.revision, ...params]);
+  const row = result.rows[0];
+  if (!row) throw HttpError.unauthorized('Invalid or missing authentication session.');
+  if (!row.found) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  return row as T;
 }
 
 import { CARD_KEY_SQL, cardOptionalColumns, toCard, type CardRow } from './cards.ts';

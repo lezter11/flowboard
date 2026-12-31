@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import pg from 'pg';
 import { acquireSaveLock, assertWritableSave } from '../src/adapters/rbac.ts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 import { waitForBlockedQuery } from './support/lock-wait.ts';
@@ -84,4 +85,52 @@ test('save locks observe the winning membership, board grant and archive and que
     first.release();
     second.release();
   }
+});
+
+test('saves racing removals, role changes, archiving and board access never deadlock or fail', async t => {
+  const f = await lifecycleFixture(t);
+  await f.pool.query(`INSERT INTO cards(id,workspace_id,project_id,board_id,column_id,title,priority,position,state,created_at,updated_at)
+    VALUES('card2','ws','prj','brd','col','Second','medium',2000,'active',NOW(),NOW())`);
+  const member = f.actors.member!.user.id;
+  const failures: string[] = [];
+  const query = pg.Client.prototype.query;
+  t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, ...args: unknown[]) {
+    const result = Reflect.apply(query, this, args);
+    result?.catch?.((error: { code?: string }) => { if (error.code === '40P01') failures.push(String(args[0]).slice(0, 200)); });
+    return result;
+  });
+  const row = async (table: 'cards' | 'boards', id: string) =>
+    (await f.pool.query(`SELECT * FROM ${table} WHERE id=$1`, [id])).rows[0];
+  const seen = new Map<string, Set<number>>();
+  async function call(name: string, method: string, path: string, actor: string, body?: object) {
+    const response = await f.request(method, path, actor, body);
+    assert.ok(response.status < 500, `${name} ${response.status} ${await response.clone().text()}`);
+    seen.set(name, (seen.get(name) ?? new Set()).add(response.status));
+  }
+  const save = async (actor: string, id: string, round: number) => {
+    await call('edit', 'PATCH', `/cards/${id}`, actor, { expectedVersion: Number((await row('cards', id)).version), title: `T${round}`, assigneeIds: [member] });
+    await call('move', 'POST', `/cards/${id}/move`, actor, { expectedVersion: Number((await row('cards', id)).version), expectedBoardVersion: await f.version(),
+      toColumnId: round % 2 ? 'col' : 'col2', previousCardId: null, nextCardId: null });
+    await call('comment', 'POST', `/cards/${id}/comments`, actor, { body: `Round ${round}` });
+  };
+  for (let round = 0; round < 12; round++) {
+    await Promise.all([
+      save('member', 'card', round), save('member', 'card2', round), save('manager', 'card', round), save('owner', 'card2', round),
+      (async () => {
+        const version = Number((await f.pool.query("SELECT version FROM project_memberships WHERE user_id=$1", [member])).rows[0].version);
+        await call('role', 'PATCH', `/projects/prj/members/${member}`, 'owner', { role: round % 2 ? 'member' : 'viewer', status: 'active', expectedVersion: version });
+      })(),
+      (async () => {
+        // Saves keep moving the version, so try until this round's change lands.
+        const name = round % 2 ? 'reopen' : 'archive';
+        for (let tries = 0; tries < 20 && (await row('boards', 'brd')).archived === (name === 'reopen'); tries++) {
+          await call(name, 'POST', `/boards/brd/${name}`, 'owner', { expectedVersion: Number((await row('boards', 'brd')).snapshot_version) });
+        }
+      })(),
+      (async () => call('grant', round % 2 ? 'PUT' : 'DELETE', `/boards/brd/grants/${member}`, 'owner', { expectedAccessRevision: String((await row('boards', 'brd')).access_revision) }))(),
+    ]);
+  }
+  assert.deepEqual(failures, []);
+  t.diagnostic(JSON.stringify([...seen].map(([name, codes]) => [name, [...codes].sort()])));
+  for (const name of ['edit', 'move', 'comment', 'role', 'grant', 'archive', 'reopen']) assert.ok([...seen.get(name)!].some(code => code < 300), `${name} succeeded at least once`);
 });

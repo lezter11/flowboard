@@ -5,6 +5,7 @@ import pg from 'pg';
 import { SNAPSHOT_HEADER } from '@flowboard/contracts';
 import { lifecycleFixture } from './support/lifecycle-fixture.ts';
 import { dueJobs } from '../src/services/job-due.ts';
+import { jobHealth, recordJobRuns } from '../src/services/job-health.ts';
 import { getOwnedWorkspaces, getAccessibleProjects, getProjectPeople } from '../src/adapters/rbac.ts';
 import { readSessionState } from '../src/adapters/session.ts';
 import { listProjectBoards } from '../src/adapters/boards.ts';
@@ -141,4 +142,65 @@ test('each background job is due exactly when it has work, and none is forgotten
   // When the check itself cannot run, null means "run everything", as before.
   t.mock.method(f.pool, 'query', async () => { throw new Error('no such table'); });
   assert.equal(await dueJobs(f.pool, true), null);
+});
+
+test('a job started by another job is never noted as idle, so its failures turn the health check late', async t => {
+  const f = await lifecycleFixture(t);
+  const succeeded = async (name: string) => (await f.pool.query('SELECT succeeded_at FROM job_runs WHERE name=$1', [name])).rows[0]?.succeeded_at?.getTime();
+  for (const [cause, follower, work] of [
+    ['repeating-cards', 'due-reminders', `UPDATE cards SET due_date=current_date-3,repeat_rule='{"every":"day","zone":"UTC"}'`],
+    ['trash-purge', 'pending-storage', `UPDATE cards SET due_date=NULL,repeat_rule=NULL,state='trashed',deleted_at=now()-interval '2 days',restore_until=now()-interval '1 day'`],
+  ] as const) {
+    await dueJobs(f.pool, true);
+    await f.pool.query(work);
+    await f.pool.query("UPDATE job_runs SET succeeded_at=now()-interval '61 minutes' WHERE name=$1", [follower]);
+    const before = await succeeded(follower);
+    for (let run = 0; run < 3; run++) {
+      const due = await dueJobs(f.pool, true);
+      assert.deepEqual(due, new Set([cause, follower]));
+      await recordJobRuns(f.pool, [{ name: cause, ok: true }, { name: follower, ok: false }], true);
+      assert.equal(await succeeded(follower), before, `${follower} has not succeeded`);
+      assert.equal(await jobHealth(f.pool), 'late');
+    }
+  }
+});
+
+test('one broken repeat rule runs every job and says why', async t => {
+  const f = await lifecycleFixture(t);
+  const logs: string[] = [];
+  t.mock.method(console, 'error', (line: string) => { logs.push(line); });
+  await f.pool.query(`UPDATE cards SET due_date=current_date,repeat_rule='{"every":"day","zone":"Nowhere/Land"}'`);
+  assert.equal(await dueJobs(f.pool, true), null);
+  assert.deepEqual(logs.map(line => [JSON.parse(line).event, JSON.parse(line).code]), [['job_check_failed', '22023']]);
+});
+
+test('signing out, losing the board or losing the card between the two card reads gives 401, 404 and 404', async t => {
+  const f = await lifecycleFixture(t);
+  await f.post();
+  const member = f.actors.member!;
+  const query = f.pool.query.bind(f.pool);
+  let between: [string, unknown[]] | undefined;
+  t.mock.method(f.pool, 'query', async (...args: unknown[]) => {
+    // The second statement is the one bound to the board found by the first.
+    if (between && String(args[0]).includes('target.revision=$5')) {
+      const [sql, values] = between;
+      between = undefined;
+      await query(sql, values);
+    }
+    return Reflect.apply(query, f.pool, args);
+  });
+  for (const path of ['/cards/card', '/cards/card/comments', '/cards/card/activity']) {
+    for (const [change, undo, status] of [
+      ["UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id=$1", "UPDATE sessions SET expires_at=now()+interval '1 day' WHERE user_id=$1", 401],
+      ["DELETE FROM board_grants WHERE user_id=$1", `INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES('brd','prj','ws',$1,$1)`, 404],
+      ["UPDATE cards SET state='trashed',deleted_at=now(),deleted_by=$1,restore_until=now()+interval '1 day'", "UPDATE cards SET state='active',deleted_at=NULL,deleted_by=NULL,restore_until=NULL WHERE $1<>''", 404],
+    ] as const) {
+      between = [change, [member.user.id]];
+      const response = await f.request('GET', path, 'member');
+      assert.equal(between, undefined, `${path} reached its second statement`);
+      assert.equal(response.status, status, `${path} after ${change}`);
+      await query(undo, [member.user.id]);
+      assert.equal((await f.request('GET', path, 'member')).status, 200);
+    }
+  }
 });

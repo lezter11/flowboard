@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createChangePoll, changeScope, type LiveKey } from '../src/lib/change-poll.ts';
+import { createChangePoll, changeScope, initialSnapshot, rememberSnapshot, type LiveKey } from '../src/lib/change-poll.ts';
 import { createPoller } from '../src/lib/poller.ts';
 import { api, ApiError } from '../src/lib/api.ts';
 import type { ChangeCheck } from '@flowboard/contracts';
@@ -337,4 +337,42 @@ test('with the check switched off, heavy board counts refresh every two minutes 
 
 test('an ID the server would refuse does not switch the check off for the other keys', () => {
   assert.deepEqual(changeScope([{ key: ['board', 'bad!'] }, board]), [{ boards: ['b'], projects: [] }]);
+});
+
+const revision = (letter: string) => letter.repeat(32);
+/** One first check of a page that was read with this header. Says whether the page was read again. */
+async function firstCheck(key: LiveKey['key'], page: object, data: ChangeCheck, boardIds?: string[]) {
+  let reads = 0;
+  const poll = createChangePoll({ check: async () => data, held: () => false, refresh: async () => { reads++; return true; } });
+  await poll([{ key, boardIds, initial: initialSnapshot(page, boardIds) }]);
+  return reads;
+}
+
+test('the first check trusts only the exact page on screen', async () => {
+  const now = { ...snapshot(), session: revision('a'), boards: { b: revision('b') } };
+  const read = (token: string | null) => { const page = { data: { id: 'b' } }; rememberSnapshot(page, token, Date.now()); return page; };
+  assert.equal(await firstCheck(['board', 'b'], read(revision('b')), now), 0, 'unchanged since the read');
+  assert.equal(await firstCheck(['board', 'b'], read(revision('b')).data, now), 0, 'the same page without its envelope');
+  assert.equal(await firstCheck(['board', 'b'], read(revision('c')), now), 1, 'a teammate changed the board after the read');
+  assert.equal(await firstCheck(['board', 'b'], read(null), now), 1, 'an older API sends no header');
+  assert.equal(await firstCheck(['board', 'b'], read('unexpected value'), now), 1, 'a header this website cannot read');
+  // An older answer that arrives last is the page on screen, so its own older revision counts.
+  const newer = read(revision('b')), older = read(revision('c'));
+  assert.equal(await firstCheck(['board', 'b'], newer, now), 0);
+  assert.equal(await firstCheck(['board', 'b'], older, now), 1);
+  assert.equal(await firstCheck(['board', 'b'], structuredClone(newer), now), 1, 'an optimistic copy is not the page the server sent');
+  // Another person's session has another revision, even for equal content.
+  assert.equal(await firstCheck(['session'], read(revision('d')), now), 1, 'someone else signed in');
+});
+
+test('project totals trust the first read only when it covers exactly the boards this tab knows', async () => {
+  const [A, B, X] = ['a', 'b', 'c'].map(revision) as [string, string, string];
+  const now = (boards: Record<string, string>): ChangeCheck => ({ ...snapshot(), session: 's', projectBoards: { p: 'v2' }, boards });
+  const page = (boards: Record<string, string>) => { const value = { data: {} }; rememberSnapshot(value, JSON.stringify(['s', 'v2', boards]), Date.now()); return value; };
+  const key = ['project-overview', 'p'];
+  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A, b: B }), ['a', 'b']), 0);
+  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A, b: X }), ['a', 'b']), 0, 'a card edit waits for the one-minute gap');
+  assert.equal(await firstCheck(key, page({ a: A, b: B }), now({ a: A }), ['a']), 1, 'the list does not know the new board yet');
+  assert.equal(await firstCheck(key, page({ a: A }), now({ a: A, b: B }), ['a', 'b']), 1, 'the totals miss a board');
+  assert.equal(await firstCheck(key, page({ a: A, c: X }), now({ a: A, b: B }), ['a', 'b']), 1, 'same number, different boards');
 });

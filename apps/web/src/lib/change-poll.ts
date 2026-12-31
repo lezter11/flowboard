@@ -72,7 +72,8 @@ export function initialSnapshot(value: unknown, boardIds?: string[]) {
   if (!boardIds) return /^[a-f0-9]{32}$/.test(saved.token) ? saved : undefined;
   try {
     const [session, project, boards] = JSON.parse(saved.token);
-    if (!session || !project || boardIds.some(id => !Object.hasOwn(boards, id))) return;
+    // The page must cover exactly the boards this tab knows, or a change on the extra one would go unseen.
+    if (!session || !project || Object.keys(boards).length !== boardIds.length || boardIds.some(id => !Object.hasOwn(boards, id))) return;
     return { at: saved.at, token: JSON.stringify([session,project,boardIds.map(id => [id,boards[id]])]) };
   } catch { return; }
 }

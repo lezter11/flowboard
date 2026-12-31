@@ -83,6 +83,13 @@ test('lifecycle retention: recovery distinguishes two comment events on the same
   });
   assert.equal(await count(), 2);
 });
+test('lifecycle retention: a comment event is due at once even when the app clock runs ahead of the database', async t => {
+  const f = await fixture(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5000 });
+  await f.post('Ahead of the database');
+  t.mock.timers.reset();
+  assert.equal((await processOutboxLease(f.pool, { batchSize: 50 })).delivered, 1);
+});
 async function waitForBlock(pool: pg.Pool, pid: number): Promise<number> {
   const deadline = Date.now() + 3000;
   while (Date.now() < deadline) {
