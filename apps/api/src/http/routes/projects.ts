@@ -1,3 +1,6 @@
+import { peoplePage, directoryResult } from '../../adapters/rbac.ts';
+import { overviewSql, overviewResult } from '../../adapters/project-overview.ts';
+import { pageAuth } from '../middleware/page.ts';
 import { changed, projectChanged, projectSessions } from '../../services/live.ts';
 import { lockMachineCredential } from './machine-write.ts';
 import { checkSampleRoom, removeSample } from '../../adapters/sample-projects.ts';
@@ -382,12 +385,13 @@ projectsRoutes.get('/api/v1/projects/:projectId', authMiddleware, async (c) => {
 });
 
 // 4b. GET /api/v1/projects/:projectId/overview: real counts over readable boards (any member)
-projectsRoutes.get('/api/v1/projects/:projectId/overview', authMiddleware, async (c) => {
+projectsRoutes.get('/api/v1/projects/:projectId/overview', pageAuth(c => ({ overview: c.req.param('projectId')!, select: overviewSql.replaceAll('$1','$6'), values: [c.req.param('projectId')] })), async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
   }
-  const overview = await getProjectOverview(getPool(), c.req.param('projectId'), actor.id);
+  const page = c.get("snapshot");
+  const overview = page ? overviewResult(page.overview as Parameters<typeof overviewResult>[0], c.req.param("projectId")) : await getProjectOverview(getPool(), c.req.param('projectId'), actor.id);
   return c.json({ data: overview }, 200);
 });
 
@@ -494,7 +498,16 @@ projectsRoutes.get('/api/v1/projects/:projectId/members', authMiddleware, async 
 });
 
 // 7. GET /api/v1/projects/:projectId/people: Project people picker
-projectsRoutes.get('/api/v1/projects/:projectId/people', authMiddleware, async (c) => {
+const picker = pageAuth(c => {
+  const q = parseOrThrow(projectPeopleQuerySchema, c.req.query());
+  if (q.purpose === 'assignee' && !q.boardId) throw new HttpError(422, 'BOARD_REQUIRED', 'Choose a card or board first.');
+  return peoplePage(c.req.param('projectId')!, q.boardId, q.purpose === 'mention' ? q.cardId : undefined);
+});
+projectsRoutes.get('/api/v1/projects/:projectId/people', (c,next) => {
+  // The full directory is serialized with a concurrent manager demotion.
+  const purpose = c.req.query('purpose');
+  return (purpose === 'assignee' || purpose === 'mention' ? picker : authMiddleware)(c,next);
+}, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -510,6 +523,12 @@ projectsRoutes.get('/api/v1/projects/:projectId/people', authMiddleware, async (
   // would show people the save rule refuses. The UI reloads on this code (stale tabs).
   if (parsedQuery.purpose === 'assignee' && !parsedQuery.boardId) {
     throw new HttpError(422, 'BOARD_REQUIRED', 'Choose a card or board first.');
+  }
+  const page = c.get('snapshot');
+  if (page) {
+    const result = directoryResult(page.directory as Parameters<typeof directoryResult>[0], parsedQuery.purpose,
+      parsedQuery.query, parsedQuery.cursor, parsedQuery.limit, parsedQuery.purpose === 'mention' ? parsedQuery.cardId : undefined);
+    return c.json(result, 200);
   }
   const client = await pool.connect();
   try {

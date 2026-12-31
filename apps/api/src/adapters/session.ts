@@ -368,7 +368,7 @@ type NameRow = {
   google_email_conflict: boolean;
 };
 
-const nameColumns = 'first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict';
+export const nameColumns = 'first_name, last_name, name_confirmed_at, google_subject IS NOT NULL AS google_linked, google_email_conflict';
 
 export async function readSessionState(userId: string, clientOrPool?: pg.Pool | pg.ClientBase) {
   const pool = clientOrPool ?? getPool();
@@ -386,7 +386,7 @@ export async function readSessionState(userId: string, clientOrPool?: pg.Pool | 
   return { names: nameState(row), lastLocation, ownedUsed: row?.owned_used ?? 0 };
 }
 
-function nameState(row: NameRow | undefined): NameState {
+export function nameState(row: NameRow | undefined): NameState {
   const confirmed = row?.name_confirmed_at != null;
   return {
     needsName: !confirmed,

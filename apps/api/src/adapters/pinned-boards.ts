@@ -59,6 +59,15 @@ export const activeAccessiblePin = (actor = '$1') => `
  * Re-checks access on every read in a single MVCC statement snapshot. Revoked,
  * archived, or deleted boards are omitted completely (including their names).
  */
+export const pinListSql = `SELECT pb.board_id, pb.project_id, b.name AS board_name, p.name AS project_name, pb.pinned_at
+     FROM pinned_boards pb
+     JOIN boards b ON b.id = pb.board_id AND b.project_id = pb.project_id AND b.workspace_id = pb.workspace_id
+     JOIN projects p ON p.id = pb.project_id AND p.workspace_id = pb.workspace_id
+     JOIN workspaces w ON w.id = pb.workspace_id
+     WHERE ${activeAccessiblePin()}
+     ORDER BY pb.pinned_at ASC, pb.board_id ASC
+     LIMIT $2`;
+
 export async function listPinnedBoards(pool: pg.Pool, userId: string): Promise<PinnedBoardsData> {
   await assertUserExists(pool, userId, false);
   if (!(await pinnedBoardsReady(pool))) {
@@ -71,19 +80,16 @@ export async function listPinnedBoards(pool: pg.Pool, userId: string): Promise<P
     project_name: string;
     pinned_at: Date;
   }>(
-    `SELECT pb.board_id, pb.project_id, b.name AS board_name, p.name AS project_name, pb.pinned_at
-     FROM pinned_boards pb
-     JOIN boards b ON b.id = pb.board_id AND b.project_id = pb.project_id AND b.workspace_id = pb.workspace_id
-     JOIN projects p ON p.id = pb.project_id AND p.workspace_id = pb.workspace_id
-     JOIN workspaces w ON w.id = pb.workspace_id
-     WHERE ${activeAccessiblePin()}
-     ORDER BY pb.pinned_at ASC, pb.board_id ASC
-     LIMIT $2`,
+    pinListSql,
     [userId, MAX_PINNED_BOARDS],
   );
+  return pinRows(result.rows);
+}
+
+export function pinRows(rows: {board_id:string;project_id:string;board_name:string;project_name:string;pinned_at:Date}[]) {
   return {
     available: true,
-    boards: result.rows.map((row) => ({
+    boards: rows.map((row) => ({
       boardId: row.board_id,
       projectId: row.project_id,
       boardName: row.board_name,

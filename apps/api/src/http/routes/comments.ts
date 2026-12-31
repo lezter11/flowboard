@@ -1,3 +1,5 @@
+import { cardContext, cardRead, cardTarget } from '../../adapters/card-reader.ts';
+import { commentPage, commentResult } from '../../adapters/comments.ts';
 import { lockMachineWrite } from './machine-write.ts';
 import { Hono } from 'hono';
 import {
@@ -38,7 +40,7 @@ async function withCardNotFound<T>(fn: () => Promise<T>): Promise<T> {
 export const commentsRoutes = new Hono();
 
 // 1. GET /cards/:cardId/comments: List comments for card readers
-commentsRoutes.get('/cards/:cardId/comments', authMiddleware, async (c) => {
+commentsRoutes.get('/cards/:cardId/comments', cardContext, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -47,6 +49,13 @@ commentsRoutes.get('/cards/:cardId/comments', authMiddleware, async (c) => {
   const cardId = c.req.param('cardId');
   const queryParams = c.req.query();
 
+  if (c.get('snapshot')) {
+    cardTarget(c);
+    const query = parseOrThrow(commentsQuerySchema, queryParams);
+    const page = commentPage(cardId, actor.id, query);
+    const data = await cardRead<Parameters<typeof commentResult>[0]>(c,page.select,page.values);
+    return c.json(commentResult(data,cardId,actor.id,query),200);
+  }
   const pool = getPool();
   const client = await pool.connect();
   try {

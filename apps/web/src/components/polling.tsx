@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { createLive, liveAvailable, onLiveAvailability, watchedBoards } from '@/lib/live';
-import { createChangePoll } from '@/lib/change-poll';
+import { createChangePoll, initialSnapshot } from '@/lib/change-poll';
 import { api, ApiError } from '@/lib/api';
 import { createPoller, describeAge, isTrouble, type PollerState, type TickResult } from '@/lib/poller';
 import { useSession } from '@/lib/session';
@@ -55,13 +55,18 @@ export function PollingProvider({ children }: { children: ReactNode }) {
       const active = Array.from(keys.current.values()).filter(({ key }) =>
         queryClient.getQueryCache().find({ queryKey: key, exact: true })?.isActive());
       return active.map(({ key }) => {
+        const query = queryClient.getQueryCache().find({queryKey:key, exact:true});
+        const fresh = query?.state.status === 'success' && !query.state.isInvalidated && query.state.fetchStatus === 'idle';
+        const value = fresh ? query.state.data : undefined;
         if (key[0] === 'notifications') {
           const feed = queryClient.getQueryData<{ pages: { data: unknown[] }[] }>(key);
-          return { key, pages: feed?.pages };
+          const pages = feed?.pages;
+          return { key, pages, initial: fresh && pages?.length === 1 ? initialSnapshot(pages[0]) : undefined };
         }
-        if (key[0] !== 'project-overview') return { key };
+        if (key[0] !== 'project-overview') return { key, initial: initialSnapshot(value) };
         const boards = queryClient.getQueryData<{ id: string; isArchived: boolean }[]>(['boards', key[1]]);
-        return { key, boardIds: boards?.filter(board => !board.isArchived).map(board => board.id) };
+        const boardIds = boards?.filter(board => !board.isArchived).map(board => board.id);
+        return { key, boardIds, initial: boardIds ? initialSnapshot(value,boardIds) : undefined };
       });
     }
     let maxWait = Infinity;

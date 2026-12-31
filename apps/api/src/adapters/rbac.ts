@@ -1,5 +1,5 @@
 import { boardAssigneeIds } from '../services/board-assignees.ts';
-import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
+import { computeNameSuffixes, suffixSql, projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import type pg from 'pg';
 import { readableDefaultBoardJoin } from './default-board.ts';
 import { getPool } from './postgres.ts';
@@ -86,6 +86,11 @@ export async function resolveProjectRole(
   return role ?? null;
 }
 
+export const workspaceSql = `SELECT id, name, timezone, version, created_at, updated_at
+     FROM workspaces
+     WHERE owner_id = $1
+     ORDER BY name ASC`;
+
 export async function getOwnedWorkspaces(
   userId: string,
   clientOrPool?: pg.Pool | pg.ClientBase,
@@ -99,14 +104,22 @@ export async function getOwnedWorkspaces(
     created_at: Date;
     updated_at: Date;
   }>(
-    `SELECT id, name, timezone, version, created_at, updated_at
-     FROM workspaces
-     WHERE owner_id = $1
-     ORDER BY name ASC`,
+    workspaceSql,
     [userId],
   );
 
-  return res.rows.map((row) => ({
+  return workspaceRows(res.rows);
+}
+
+export function workspaceRows(rows: {
+    id: string;
+    name: string;
+    timezone: string;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+  }[]) {
+  return rows.map((row) => ({
     id: row.id,
     name: row.name,
     timezone: row.timezone,
@@ -116,25 +129,7 @@ export async function getOwnedWorkspaces(
   }));
 }
 
-export async function getAccessibleProjects(
-  userId: string,
-  clientOrPool?: pg.Pool | pg.ClientBase,
-): Promise<SessionProjectSummary[]> {
-  const pool = clientOrPool ?? getPool();
-  const res = await pool.query<{
-    id: string;
-    workspace_id: string;
-    name: string;
-    description: string | null;
-    is_sample: boolean | null;
-    archived: boolean;
-    version: number;
-    created_at: Date;
-    updated_at: Date;
-    role: Role;
-    default_board_id: string | null;
-  }>(
-    `SELECT 
+export const projectSql = `SELECT 
        p.id,
        p.workspace_id,
        p.name,
@@ -155,11 +150,47 @@ export async function getAccessibleProjects(
        ON pm.project_id = p.id AND pm.user_id = $1 AND pm.status = 'active'
      ${readableDefaultBoardJoin('$1')}
      WHERE w.owner_id = $1 OR (pm.user_id = $1 AND pm.status = 'active')
-     ORDER BY p.name ASC`,
+     ORDER BY p.name ASC`;
+
+export async function getAccessibleProjects(
+  userId: string,
+  clientOrPool?: pg.Pool | pg.ClientBase,
+): Promise<SessionProjectSummary[]> {
+  const pool = clientOrPool ?? getPool();
+  const res = await pool.query<{
+    id: string;
+    workspace_id: string;
+    name: string;
+    description: string | null;
+    is_sample: boolean | null;
+    archived: boolean;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+    role: Role;
+    default_board_id: string | null;
+  }>(
+    projectSql,
     [userId],
   );
 
-  return res.rows.map((row) => ({
+  return projectRows(res.rows);
+}
+
+export function projectRows(rows: {
+    id: string;
+    workspace_id: string;
+    name: string;
+    description: string | null;
+    is_sample: boolean | null;
+    archived: boolean;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+    role: Role;
+    default_board_id: string | null;
+  }[]) {
+  return rows.map((row) => ({
     id: row.id,
     workspaceId: row.workspace_id,
     isOwned: row.role === 'owner',
@@ -525,14 +556,19 @@ export async function getProjectPeople(
     }
   }
 
-  const res = await pool.query<{
+  const res = await pool.query<DirectoryRow>(directorySql, [projectId]);
+  return formatPeople(res.rows, await projectNameSuffixes(pool, projectId), purpose, query, cursor, limit, boardEligibleIds, boardAssignees);
+}
+
+type DirectoryRow = {
     id: string;
     display_name: string;
     avatar_url: string | null;
     scoped_role: Role;
     status: 'active' | 'removed';
-  }>(
-    `WITH project_context AS (
+  };
+
+const directorySql = `WITH project_context AS (
        SELECT p.id AS project_id, p.workspace_id, w.owner_id AS workspace_owner_id
        FROM projects p
        JOIN workspaces w ON p.workspace_id = w.id
@@ -576,11 +612,52 @@ export async function getProjectPeople(
      )
      SELECT id, display_name, avatar_url, scoped_role, status
      FROM deduped
-     ORDER BY display_name ASC, id ASC`,
-    [projectId],
-  );
+     ORDER BY display_name ASC, id ASC`;
 
-  let people: PersonDisplay[] = res.rows.map((row) => {
+export function peoplePage(projectId: string, boardId?: string, cardId?: string) {
+  return {
+    values: [projectId,boardId ?? null,cardId ?? null],
+    select: `(SELECT row_to_json(directory) FROM (
+      SELECT a.id, a.owner_id, CASE WHEN a.owner_id=viewer.id THEN 'owner' ELSE a.role END AS role,
+        CASE WHEN $8::text IS NULL THEN $7::text ELSE (
+          SELECT board_id FROM cards WHERE id=$8 AND project_id=a.id AND state='active'
+        ) END AS target
+      FROM accessible a WHERE a.id=$6
+    ) ctx CROSS JOIN LATERAL (
+      SELECT ctx.role, ctx.target,
+        (SELECT archived FROM readable WHERE id=ctx.target AND project_id=ctx.id) AS archived,
+        ARRAY(SELECT user_id FROM board_grants WHERE board_id=ctx.target AND project_id=ctx.id
+          UNION SELECT ctx.owner_id) AS eligible,
+        ARRAY(SELECT row_to_json(item) FROM (${directorySql.replaceAll('$1','ctx.id')}) item) AS candidates,
+        ARRAY(SELECT row_to_json(item) FROM (${suffixSql.replaceAll('$1','ctx.id')}) item) AS names
+    ) directory) AS directory`
+  };
+}
+
+export function directoryResult(data: {
+  role: Role; target: string | null; archived: boolean | null; eligible: string[];
+  candidates: DirectoryRow[]; names: Parameters<typeof computeNameSuffixes>[0];
+} | null, purpose: ProjectPeoplePurpose = 'display', query?: string, cursor?: string, limit = 50, cardId?: string) {
+  if (!data) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+  if (purpose === 'display' && data.role !== 'owner' && data.role !== 'manager') {
+    throw HttpError.forbidden('Only the Owner or a Project Manager can view the full People directory.', 'FORBIDDEN');
+  }
+  if (purpose === 'mention' && !data.target) {
+    if (cardId) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    return { data: [], nextCursor: null };
+  }
+  if (data.target && data.archived !== false) {
+    if (cardId && data.archived === null) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  }
+  return formatPeople(data.candidates, computeNameSuffixes(data.names), purpose, query, cursor, limit,
+    data.target ? new Set(data.eligible) : null, null);
+}
+
+function formatPeople(rows: DirectoryRow[], suffixes: Map<string,number>, purpose: ProjectPeoplePurpose,
+  query: string | undefined, cursor: string | undefined, limit: number,
+  boardEligibleIds: Set<string> | null, boardAssignees: Set<string> | null) {
+  let people: PersonDisplay[] = rows.map((row) => {
     const isActive = row.status === 'active';
     const role = row.scoped_role;
     const isWritableRole = role === 'owner' || role === 'manager' || role === 'member';
@@ -598,7 +675,7 @@ export async function getProjectPeople(
   });
 
   // Same-name numbers come from every active member of the project, not from this page (B-23).
-  const suffixes = await projectNameSuffixes(pool, projectId);
+
   people = people.map((p) => withNameSuffix(p, suffixes));
 
   // Filter based on purpose
@@ -710,24 +787,29 @@ export async function getHistoricalPersonDisplays(
   const found = new Map<string, PersonDisplay>();
   if (userIds.length === 0) return found;
   const pool = clientOrPool ?? getPool();
-  const { rows } = await pool.query<{
+  const { rows } = await pool.query<HistoricalRow>(historicalSql, [projectId, userIds]);
+  if (!rows.length) return found;
+  return historicalPeople(rows, await projectNameSuffixes(pool, projectId));
+}
+
+type HistoricalRow = {
     id: string;
     display_name: string;
     avatar_url: string | null;
     is_owner: boolean;
     role: ProjectRole | null;
     status: 'active' | 'removed' | null;
-  }>(
-    `SELECT u.id, u.display_name, u.avatar_url, w.owner_id = u.id AS is_owner, pm.role, pm.status
+  };
+
+export const historicalSql = `SELECT u.id, u.display_name, u.avatar_url, w.owner_id = u.id AS is_owner, pm.role, pm.status
      FROM projects p
      JOIN workspaces w ON w.id = p.workspace_id
      JOIN users u ON u.id = ANY($2::text[])
      LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = u.id
-     WHERE p.id = $1 AND (w.owner_id = u.id OR pm.user_id IS NOT NULL)`,
-    [projectId, userIds],
-  );
-  if (rows.length === 0) return found;
-  const suffixes = await projectNameSuffixes(pool, projectId);
+     WHERE p.id = $1 AND (w.owner_id = u.id OR pm.user_id IS NOT NULL)`;
+
+export function historicalPeople(rows: HistoricalRow[], suffixes: Map<string,number>) {
+  const found = new Map<string, PersonDisplay>();
   for (const row of rows) {
     const isActive = row.is_owner || row.status === 'active';
     const role = row.is_owner ? 'owner' as const : row.role!;

@@ -1,3 +1,7 @@
+import { workspaceSql, workspaceRows, projectSql, projectRows } from '../../adapters/rbac.ts';
+import { nameState, nameColumns } from '../../adapters/session.ts';
+import { ownedActiveProjectsSql } from '../../adapters/quotas.ts';
+import { pageAuth } from '../middleware/page.ts';
 import { requireJson } from '../require-json.ts';
 import { preference, summaryAvailable, unsubscribeHash } from '../../adapters/daily-summary.ts';
 import { Hono, type Context } from 'hono';
@@ -80,16 +84,27 @@ sessionRoutes.on(['GET','POST'], '/unsubscribe', async (c) => {
 });
 
 // 1. GET /api/v1/session
-sessionRoutes.get('/', authMiddleware, async (c) => {
+sessionRoutes.get('/', pageAuth(() => ({
+  scope: 'session',
+  select: `ARRAY(SELECT row_to_json(ws) FROM (${workspaceSql.replaceAll('$1','viewer.id')}) ws) AS workspaces,
+    ARRAY(SELECT row_to_json(pr) FROM (${projectSql.replaceAll('$1','viewer.id')}) pr) AS projects,
+    (SELECT row_to_json(names) FROM (SELECT ${nameColumns} FROM users WHERE id=viewer.id) names) AS names,
+    (${ownedActiveProjectsSql.replaceAll('$1','viewer.id')}) AS used,
+    (SELECT json_build_object('projectId',a.id,'boardId',viewer.last_board_id)
+      FROM accessible a WHERE a.id=viewer.last_project_id AND NOT a.archived AND
+      (viewer.last_board_id IS NULL OR EXISTS (SELECT FROM readable WHERE id=viewer.last_board_id
+        AND project_id=a.id AND NOT archived))) AS location`
+})), async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Authentication required.');
   }
 
-  const ownedWorkspaces = await getOwnedWorkspaces(actor.id);
-  const accessibleProjects = await getAccessibleProjects(actor.id);
+  const page = c.get("snapshot");
+  const ownedWorkspaces = page ? workspaceRows(page.workspaces as Parameters<typeof workspaceRows>[0]) : await getOwnedWorkspaces(actor.id);
+  const accessibleProjects = page ? projectRows(page.projects as Parameters<typeof projectRows>[0]) : await getAccessibleProjects(actor.id);
   // Re-checked on every read: a revoked, archived or deleted target comes back as null.
-  const { names, lastLocation, ownedUsed } = await readSessionState(actor.id);
+  const { names, lastLocation, ownedUsed } = page ? { names: nameState(page.names as Parameters<typeof nameState>[0]), lastLocation: page.location, ownedUsed: page.used } : await readSessionState(actor.id);
   const limits = limitsOf(c);
 
   if (liveOn(c.env as LiveBindings | undefined)) c.header(LIVE_HEADER, 'on');

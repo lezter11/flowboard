@@ -26,7 +26,7 @@ import { getWorkspaceToday } from './boards.ts';
  * project rows. Unscoped legacy rows are never shown. Token and invitee email are never logged, so
  * they cannot appear here.
  *
- * All reads run in one REPEATABLE READ, READ ONLY transaction, so the numbers describe one moment.
+ * All reads run in one statement, so the numbers describe one moment.
  */
 
 const READABLE_BOARDS = `
@@ -50,46 +50,25 @@ export async function getProjectOverview(
   projectId: string,
   actorId: string,
 ): Promise<ProjectOverview> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  const result = await pool.query(`SELECT ${overviewSql} FROM (SELECT $2::text id) viewer`, [projectId, actorId]);
+  return overviewResult(result.rows[0].overview, projectId);
+}
 
-    // 1. Project access: the workspace owner or an active member. Anyone else gets 404.
-    const ctx = await client.query<{ owner_id: string; timezone: string; role: string | null }>(
-      `SELECT w.owner_id, w.timezone, pm.role
-       FROM projects p
-       JOIN workspaces w ON w.id = p.workspace_id
-       LEFT JOIN project_memberships pm
-         ON pm.project_id = p.id AND pm.user_id = $2 AND pm.status = 'active'
-       WHERE p.id = $1`,
-      [projectId, actorId],
-    );
-    const row = ctx.rows[0];
-    if (!row || (row.owner_id !== actorId && !row.role)) {
-      throw HttpError.notFound('Project not found.', 'NOT_FOUND');
-    }
-    const today = getWorkspaceToday(row.timezone);
-
-    // 2. How many boards the caller can read. This is the caller's own view, not a leak.
-    const boardCount = await client.query<{ n: string }>(
-      `WITH ${READABLE_BOARDS} SELECT COUNT(*)::text AS n FROM readable`,
-      [projectId, actorId],
-    );
-
-    // 3. Card counts per column category, plus overdue, due soon and unassigned, in one pass.
-    const cardRows = await client.query<{
-      category: 'todo' | 'active' | 'done';
-      active: string;
-      overdue: string;
-      due_soon: string;
-      unassigned_open: string;
-    }>(
-      `WITH ${READABLE_BOARDS}
+export const overviewSql = `(SELECT row_to_json(stats) FROM (
+  SELECT p.id,w.timezone,(statement_timestamp() AT TIME ZONE w.timezone)::date AS today,
+    (w.owner_id=viewer.id OR pm.role='manager') AS admin
+  FROM projects p JOIN workspaces w ON w.id=p.workspace_id
+  LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=viewer.id AND pm.status='active'
+  WHERE p.id=$1 AND (w.owner_id=viewer.id OR pm.user_id IS NOT NULL)
+) ctx CROSS JOIN LATERAL (
+  WITH ${READABLE_BOARDS.replaceAll('$2','viewer.id')}
+  SELECT ctx.timezone,
+      ARRAY(SELECT row_to_json(item) FROM (
        SELECT col.category,
               COUNT(*)::text AS active,
-              COUNT(*) FILTER (WHERE c.due_date < $3::date AND col.category <> 'done')::text AS overdue,
+              COUNT(*) FILTER (WHERE c.due_date < ctx.today AND col.category <> 'done')::text AS overdue,
               COUNT(*) FILTER (
-                WHERE c.due_date >= $3::date AND c.due_date <= ($3::date + 7) AND col.category <> 'done'
+                WHERE c.due_date >= ctx.today AND c.due_date <= (ctx.today + 7) AND col.category <> 'done'
               )::text AS due_soon,
               COUNT(*) FILTER (
                 WHERE col.category <> 'done'
@@ -98,17 +77,67 @@ export async function getProjectOverview(
        FROM cards c
        JOIN readable r ON r.id = c.board_id
        JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
-       WHERE c.project_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
-       GROUP BY col.category`,
-      [projectId, actorId, today],
-    );
+       WHERE c.project_id = ctx.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
+       GROUP BY col.category) item) AS "cardRows",
+      ARRAY(SELECT row_to_json(item) FROM (
+       SELECT u.id AS user_id, u.display_name, u.avatar_url, COUNT(*)::text AS open_count
+       FROM card_assignees ca
+       JOIN cards c ON c.id = ca.card_id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL AND c.project_id = ctx.id
+       JOIN readable r ON r.id = c.board_id
+       JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL AND col.category <> 'done'
+       JOIN users u ON u.id = ca.user_id
+       GROUP BY u.id, u.display_name, u.avatar_url
+       ORDER BY COUNT(*) DESC, u.id ASC
+       LIMIT 50) item) AS "assigneeRows",
+      ARRAY(SELECT row_to_json(item) FROM (
+       SELECT a.id, a.action, a.card_id, a.created_at, a.actor_id, u.display_name AS actor_name
+       FROM activity_log a
+       JOIN users u ON u.id = a.actor_id
+       WHERE a.project_id = ctx.id
+         AND (
+           (a.visibility_scope = 'board' AND a.board_id IN (SELECT id FROM readable))
+           OR (a.visibility_scope = 'project' AND ctx.admin)
+         )
+       ORDER BY a.created_at DESC, a.id DESC
+       LIMIT 10) item) AS "activityRows",
+      (SELECT count(*) FROM readable) AS n
+) stats) AS overview`;
 
+type Totals = {
+  timezone: string;
+  n: number;
+  cardRows: {
+      category: 'todo' | 'active' | 'done';
+      active: string;
+      overdue: string;
+      due_soon: string;
+      unassigned_open: string;
+    }[];
+  assigneeRows: {
+      user_id: string;
+      display_name: string;
+      avatar_url: string | null;
+      open_count: string;
+    }[];
+  activityRows: {
+      id: string;
+      action: string;
+      card_id: string | null;
+      created_at: Date;
+      actor_id: string;
+      actor_name: string;
+    }[];
+};
+
+export function overviewResult(data: Totals | null, projectId: string): ProjectOverview {
+    if (!data) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+    const today = getWorkspaceToday(data.timezone);
     const byCategory = { todo: 0, active: 0, done: 0 };
     let active = 0;
     let overdue = 0;
     let dueSoon = 0;
     let unassignedOpen = 0;
-    for (const r of cardRows.rows) {
+    for (const r of data.cardRows) {
       byCategory[r.category] = Number(r.active);
       active += Number(r.active);
       overdue += Number(r.overdue);
@@ -116,58 +145,10 @@ export async function getProjectOverview(
       unassignedOpen += Number(r.unassigned_open);
     }
 
-    // 4. Open cards per assignee, on readable boards only. Bounded to 50 people.
-    const assigneeRows = await client.query<{
-      user_id: string;
-      display_name: string;
-      avatar_url: string | null;
-      open_count: string;
-    }>(
-      `WITH ${READABLE_BOARDS}
-       SELECT u.id AS user_id, u.display_name, u.avatar_url, COUNT(*)::text AS open_count
-       FROM card_assignees ca
-       JOIN cards c ON c.id = ca.card_id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL AND c.project_id = $1
-       JOIN readable r ON r.id = c.board_id
-       JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL AND col.category <> 'done'
-       JOIN users u ON u.id = ca.user_id
-       GROUP BY u.id, u.display_name, u.avatar_url
-       ORDER BY COUNT(*) DESC, u.id ASC
-       LIMIT 50`,
-      [projectId, actorId],
-    );
-
-    // 5. The last 10 activity rows: board rows on readable boards, plus project-scope rows (member,
-    // invitation, brief and links events) for the owner and managers only. Members and viewers never
-    // get project rows. One query; the project-row branch is a flag computed from the access check.
-    const canSeeProjectRows = row.owner_id === actorId || row.role === 'manager';
-    const activityRows = await client.query<{
-      id: string;
-      action: string;
-      card_id: string | null;
-      created_at: Date;
-      actor_id: string;
-      actor_name: string;
-    }>(
-      `WITH ${READABLE_BOARDS}
-       SELECT a.id, a.action, a.card_id, a.created_at, a.actor_id, u.display_name AS actor_name
-       FROM activity_log a
-       JOIN users u ON u.id = a.actor_id
-       WHERE a.project_id = $1
-         AND (
-           (a.visibility_scope = 'board' AND a.board_id IN (SELECT id FROM readable))
-           OR (a.visibility_scope = 'project' AND $3::boolean)
-         )
-       ORDER BY a.created_at DESC, a.id DESC
-       LIMIT 10`,
-      [projectId, actorId, canSeeProjectRows],
-    );
-
-    await client.query('COMMIT');
-
     return {
       projectId,
       asOfDate: today,
-      readableBoardCount: Number(boardCount.rows[0]?.n ?? 0),
+      readableBoardCount: Number(data.n),
       cards: {
         active,
         byCategory,
@@ -175,13 +156,13 @@ export async function getProjectOverview(
         dueSoon,
         unassignedOpen,
       },
-      assignees: assigneeRows.rows.map((r) => ({
+      assignees: data.assigneeRows.map((r) => ({
         userId: r.user_id,
         displayName: r.display_name,
         avatarUrl: r.avatar_url,
         openCount: Number(r.open_count),
       })),
-      recentActivity: activityRows.rows.map((r) => ({
+      recentActivity: data.activityRows.map((r) => ({
         id: r.id,
         action: r.action,
         cardId: r.card_id,
@@ -189,10 +170,4 @@ export async function getProjectOverview(
         actor: { id: r.actor_id, displayName: r.actor_name },
       })),
     };
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
 }

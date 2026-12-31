@@ -1,3 +1,5 @@
+import { boardPage, boardFromPage, boardList } from '../../adapters/boards.ts';
+import { pageAuth } from '../middleware/page.ts';
 import { boardReaders, changed } from '../../services/live.ts';
 import { lockMachineCredential } from './machine-write.ts';
 import { Hono } from 'hono';
@@ -145,7 +147,13 @@ boardsRoutes.post('/api/v1/projects/:projectId/boards', authMiddleware, async (c
 });
 
 // 2. GET /api/v1/projects/:projectId/boards: List active boards in project
-boardsRoutes.get('/api/v1/projects/:projectId/boards', authMiddleware, requireTokenScope('boards:read'), async (c) => {
+boardsRoutes.get('/api/v1/projects/:projectId/boards', pageAuth(c => ({
+  scope: 'projectBoards', project: c.req.param('projectId')!,
+  values: [c.req.param('projectId'), parseOrThrow(projectBoardsListQuerySchema,c.req.query()).includeArchived],
+  select: `(SELECT CASE WHEN owner_id=viewer.id THEN 'owner' ELSE role END FROM accessible WHERE id=$6) AS role,
+    ARRAY(SELECT row_to_json(b) FROM readable b WHERE project_id=$6 AND ($7::boolean OR NOT archived)
+          ORDER BY created_at,id) AS items`
+})), requireTokenScope('boards:read'), async (c) => {
   const actor = getActorOrThrow(c);
   const projectId = c.req.param('projectId');
   const query = parseOrThrow(projectBoardsListQuerySchema,c.req.query());
@@ -154,6 +162,15 @@ boardsRoutes.get('/api/v1/projects/:projectId/boards', authMiddleware, requireTo
   const tokenProjectId = c.get('tokenProjectId');
   if (tokenProjectId && tokenProjectId !== projectId) {
     throw HttpError.forbidden('Token is restricted to a different project.');
+  }
+
+  const page = c.get('snapshot');
+  if (page) {
+    if (!page.role) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+    if (query.includeArchived && page.role !== 'owner' && page.role !== 'manager') {
+      throw HttpError.forbidden('Only the owner or a project manager may discover archived boards.');
+    }
+    return c.json(boardList(page.items as Parameters<typeof boardList>[0]), 200);
   }
 
   const pool = getPool();
@@ -217,7 +234,7 @@ boardsRoutes.get('/api/v1/boards/:boardId/metadata', authMiddleware, requireToke
 });
 
 // 3. GET /api/v1/boards/:boardId: Get consistent bounded board snapshot
-boardsRoutes.get('/api/v1/boards/:boardId', authMiddleware, async (c) => {
+boardsRoutes.get('/api/v1/boards/:boardId', pageAuth((c, probe) => boardPage(getPool(c), c.req.param('boardId')!, parseOrThrow(boardSnapshotQuerySchema, c.req.query()), probe)), async (c) => {
   const actor = getActorOrThrow(c);
   const boardId = c.req.param('boardId');
   const pool = getPool();
@@ -225,7 +242,8 @@ boardsRoutes.get('/api/v1/boards/:boardId', authMiddleware, async (c) => {
   const queryParams = c.req.query();
   const parsedQuery = parseOrThrow(boardSnapshotQuerySchema, queryParams);
 
-  const snapshot = await getBoardSnapshot(pool, boardId, actor.id, parsedQuery);
+  const page = c.get("snapshot");
+  const snapshot = page ? boardFromPage(page.board as Parameters<typeof boardFromPage>[0], actor.id, parsedQuery) : await getBoardSnapshot(pool, boardId, actor.id, parsedQuery);
   return c.json({ data: snapshot }, 200);
 });
 

@@ -19,3 +19,6 @@ export const LIVE_HEADER = 'X-Flowboard-Live';
 /** Sent on every change a tab makes, so that tab is not told about its own save. */
 export const LIVE_TAB_HEADER = 'X-Flowboard-Tab';
 export const liveTabSchema = z.string().regex(/^[A-Za-z0-9-]{16,64}$/);
+
+/** Revision of the exact snapshot returned by a browser read. */
+export const SNAPSHOT_HEADER = 'X-Flowboard-Snapshot';

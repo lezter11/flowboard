@@ -63,7 +63,7 @@ export interface CardRow {
   card_key?: string;
 }
 
-async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
+export async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
   let columns = { repeat: true, approval: true };
   await schemaReady('card-columns', async () => {
     const res = await db.query<{ repeat: boolean; approval: boolean }>(
@@ -81,7 +81,7 @@ async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repea
 
 // Human key: the stored project prefix plus the card's global sequence number. The expression
 // is a correlated subquery so it works in SELECT and in INSERT ... RETURNING.
-const CARD_KEY_SQL = `(SELECT p.key_prefix FROM projects p WHERE p.id = cards.project_id) || '-' || cards.card_number::text AS card_key`;
+export const CARD_KEY_SQL = `(SELECT p.key_prefix FROM projects p WHERE p.id = cards.project_id) || '-' || cards.card_number::text AS card_key`;
 
 async function requireCardBoardAccess(
   db: pg.ClientBase | pg.Pool, boardId: string, projectId: string, actorId: string,
@@ -538,6 +538,16 @@ export async function getCard(
  * fact (created before activity recording). activeInProject is true for the workspace owner or an
  * active project member. The caller has already passed the board-access check.
  */
+export const creatorSql = `SELECT u.id, u.display_name, u.avatar_url,
+       (EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $2 AND w.owner_id = u.id)
+        OR EXISTS (SELECT 1 FROM project_memberships pm
+                   WHERE pm.project_id = $3 AND pm.user_id = u.id AND pm.status = 'active')) AS active
+     FROM activity_log al
+     JOIN users u ON u.id = al.actor_id
+     WHERE al.card_id = $1 AND al.action = 'card_created'
+     ORDER BY al.created_at ASC, al.id ASC
+     LIMIT 1`;
+
 async function getCardCreator(
   db: pg.ClientBase | pg.Pool,
   cardId: string,
@@ -551,15 +561,7 @@ async function getCardCreator(
   nameSuffix?: number;
 } | null> {
   const res = await db.query<{ id: string; display_name: string; avatar_url: string | null; active: boolean }>(
-    `SELECT u.id, u.display_name, u.avatar_url,
-       (EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $2 AND w.owner_id = u.id)
-        OR EXISTS (SELECT 1 FROM project_memberships pm
-                   WHERE pm.project_id = $3 AND pm.user_id = u.id AND pm.status = 'active')) AS active
-     FROM activity_log al
-     JOIN users u ON u.id = al.actor_id
-     WHERE al.card_id = $1 AND al.action = 'card_created'
-     ORDER BY al.created_at ASC, al.id ASC
-     LIMIT 1`,
+    creatorSql,
     [cardId, workspaceId, projectId],
   );
   const row = res.rows[0];

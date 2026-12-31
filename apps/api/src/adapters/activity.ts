@@ -1,3 +1,5 @@
+import type { Context } from 'hono';
+import { cardTarget, cardRead } from './card-reader.ts';
 import { boardChanged, boardReaders } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { isCursorTimestamp, isCursorText } from '../services/cursor-timestamp.ts';
@@ -115,7 +117,6 @@ export async function listCardActivity(
   options?: ListCardActivityOptions,
 ): Promise<ListActivityResponse> {
   return inActivityTransaction(poolOrClient ?? getPool(), async (pool) => {
-
   // 1. Fetch card details to identify project and state
   const cardRes = await pool.query<{
     id: string;
@@ -190,7 +191,45 @@ export async function listCardActivity(
     [cardId, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1, card.project_id, card.workspace_id, card.board_id, isOwner],
   );
 
-  const rawRows = activityRes.rows;
+  return activityResult(activityRes.rows,card,actorId,scopeDigest,limit,await loadActivityPeople(pool,activityRes.rows.slice(0,limit)));
+  });
+}
+
+export async function browserActivity(c: Context, actorId: string, options: ListCardActivityOptions) {
+  const card = cardTarget(c);
+  const cardId = card.id;
+  const scopeDigest = digest({ cardId, actorId, boardId: card.board_id, revision: card.revision });
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+  const cursor = options.cursor ? decodeActivityCursor(options.cursor,'card',cardId,actorId,scopeDigest) : undefined;
+  const result = await cardRead<{ events: EventRow[]; title:string; card_key:string }>(c,
+    `target.title,target.card_key,ARRAY(SELECT row_to_json(event) FROM (SELECT id, workspace_id, project_id, card_id, actor_id, action, safe_changes, created_at,
+       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
+     FROM activity_log
+     WHERE card_id = target.id AND project_id=target.project_id AND workspace_id=target.workspace_id
+       AND ((visibility_scope='board' AND board_id=target.board_id) OR (target.owner::boolean AND visibility_scope='unknown'))
+       AND ($6::timestamptz IS NULL OR (created_at, id) > ($6::timestamptz, $7::text))
+     ORDER BY created_at ASC, id ASC
+     LIMIT $8) event) AS events`,
+    [cursor?.createdAt ?? null,cursor?.id ?? null,limit+1]);
+  const identities = await loadActivityPeople(getPool(c),result.events.slice(0,limit),c);
+  return activityResult(result.events,{...card,title:result.title,card_key:result.card_key},actorId,scopeDigest,limit,identities);
+}
+
+type EventRow = {
+    id: string;
+    workspace_id: string;
+    project_id: string;
+    card_id: string | null;
+    actor_id: string;
+    action: string;
+    safe_changes: Record<string, unknown> | null;
+    created_at: Date;
+    cursor_time: string;
+  };
+
+function activityResult(rawRows: EventRow[],card: {id:string; board_id:string; title:string; card_key:string},
+  actorId: string,scopeDigest:string,limit:number,identities:Awaited<ReturnType<typeof loadActivityPeople>>) {
+  const cardId=card.id;
   const hasMore = rawRows.length > limit;
   const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
   const lastRow = pageRows[pageRows.length - 1];
@@ -207,7 +246,7 @@ export async function listCardActivity(
         })
       : null;
 
-  const identities = await loadActivityPeople(pool, pageRows);
+
 
   const data: ActivityItem[] = pageRows.map((row) => ({
     id: row.id,
@@ -226,7 +265,7 @@ export async function listCardActivity(
   }));
 
   return { data, nextCursor };
-  });
+
 }
 
 export interface ListProjectActivityOptions {

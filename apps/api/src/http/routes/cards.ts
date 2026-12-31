@@ -1,3 +1,4 @@
+import { cardContext, cardDetails } from '../../adapters/card-reader.ts';
 import { Hono } from 'hono';
 import { approvalRoutes } from './approval.ts';
 import {
@@ -155,13 +156,17 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
 });
 
 // 2. GET /api/v1/cards/:cardId: Full card entity + referenced PersonDisplay records (CRD-03)
-cardsRoutes.get('/api/v1/cards/:cardId', authMiddleware, async (c) => {
+cardsRoutes.get('/api/v1/cards/:cardId', cardContext, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
   }
 
   const cardId = c.req.param('cardId');
+  if (c.get('snapshot')) {
+    const { card, people } = await cardDetails(c);
+    return c.json({ data: { ...card, people }, people }, 200);
+  }
   const client = await getPool().connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');

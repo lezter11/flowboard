@@ -1,3 +1,5 @@
+import { cardContext, cardTarget } from '../../adapters/card-reader.ts';
+import { browserActivity } from '../../adapters/activity.ts';
 import { Hono } from 'hono';
 import { activityFeedQuerySchema, projectActivityQuerySchema, cardActivityQuerySchema, parseOrThrow } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
@@ -15,13 +17,18 @@ export const activityRoutes = new Hono();
 activityRoutes.get('/activity/health', (c) => c.json({ data: { status: 'ok' } }));
 
 // 1. GET /cards/:cardId/activity: Chronological event timeline for card (AUD-01, AUD-02)
-activityRoutes.get('/cards/:cardId/activity', authMiddleware, async (c) => {
+activityRoutes.get('/cards/:cardId/activity', cardContext, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
   }
 
   const cardId = c.req.param('cardId');
+  if (c.get('snapshot')) {
+    cardTarget(c);
+    const query = parseOrThrow(cardActivityQuerySchema, c.req.query());
+    return c.json(await browserActivity(c,actor.id,query),200);
+  }
   const { limit, cursor } = parseOrThrow(cardActivityQuerySchema, c.req.query());
 
   const pool = getPool();

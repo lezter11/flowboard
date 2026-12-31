@@ -1,3 +1,4 @@
+import { dueJobs } from '../services/job-due.ts';
 import { collectChanges, type LiveBindings } from '../services/live.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { invalidateSchemaOnError, withSchemaCache } from '../adapters/schema-ready.ts';
@@ -156,6 +157,7 @@ export default {
     const pool = createPool(connectionString, 1);
     const storage = imageStorage(env);
     try {
+      const due = await dueJobs(pool, mailerFromEnv(env) !== null);
       await withSchemaCache(env, () => runIsolated([
         { name: 'trash-purge', run: () => runWithStorageDriver(storage, () => purgeExpiredTrash(pool)) },
         { name: 'import-retention', run: () => cleanupExpiredImports(pool) },
@@ -174,7 +176,7 @@ export default {
         { name: 'github-retention', run: () => cleanupGithubRecords(pool) },
         { name: 'rate-windows', run: () => purgeEndedWindows(pool) },
         { name: 'expired-records', run: () => purgeExpiredRecords(pool) },
-      ].map(job => ({ ...job, run: () => collectChanges<unknown>(env, undefined, job.run, ctx) })), (results) => recordJobRuns(pool, results)));
+      ].filter(job => !due || due.has(job.name)).map(job => ({ ...job, run: () => collectChanges<unknown>(env, undefined, job.run, ctx) })), (results) => recordJobRuns(pool, results, due !== null)));
     } finally {
       await pool.end();
     }

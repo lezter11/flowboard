@@ -1,3 +1,7 @@
+import { accessSql } from './changes.ts';
+import { historicalSql, historicalPeople } from './rbac.ts';
+import { namesForTarget } from './card-reader.ts';
+import { computeNameSuffixes } from '../services/person-suffix.ts';
 import { visibleRecipient } from './notifications.ts';
 import { changed } from '../services/live.ts';
 import crypto from 'node:crypto';
@@ -83,54 +87,47 @@ export async function listCardComments(
   options?: ListCardCommentsOptions,
 ): Promise<ListCardCommentsResult> {
   const pool = clientOrPool ?? getPool();
+  const context = await pool.query(
+    `SELECT c.project_id FROM (SELECT $2::text id) viewer CROSS JOIN LATERAL (
+      ${accessSql} SELECT c.project_id FROM cards c JOIN readable b ON b.id=c.board_id AND b.project_id=c.project_id
+      WHERE c.id=$1 AND c.state NOT IN ('trashed','purged')
+    ) c`,[cardId,actorId]);
+  if (!context.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  const page = commentPage(cardId,actorId,options);
+  const result = await pool.query(`SELECT payload.* FROM (SELECT $1::text id) viewer CROSS JOIN LATERAL (
+    ${accessSql} SELECT ${page.select} FROM cards target JOIN readable b ON b.id=target.board_id AND b.project_id=target.project_id
+    WHERE target.id=$2 AND $3::text IS NULL AND $4::text IS NULL AND $5::text IS NULL AND target.state NOT IN ('trashed','purged')
+  ) payload`,[actorId,cardId,null,null,null,...page.values]);
+  if (!result.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  return commentResult(result.rows[0],cardId,actorId,options);
+}
 
-  // 1. Fetch card details to identify project and state
-  const cardRes = await pool.query<{
-    id: string;
-    project_id: string;
-    workspace_id: string;
-    board_id: string;
-    state: string;
-  }>(
-    `SELECT id, project_id, workspace_id, board_id, state
-     FROM cards
-     WHERE id = $1`,
-    [cardId],
-  );
-
-  if (cardRes.rows.length === 0 || !cardRes.rows[0]) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  const card = cardRes.rows[0];
-
-  // Trashed or purged cards are hidden from normal card readers (DEL-08, COM-06)
-  if (card.state === 'trashed' || card.state === 'purged') {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  // 2. Verify actor has project access (outsiders get 404)
-  const role = await resolveProjectRole(card.project_id, actorId, pool);
-  if (!role) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  if (role !== 'owner') {
-    const grantRes = await pool.query<{ board_id: string }>(
-      `SELECT board_id FROM board_grants
-       WHERE board_id = $1 AND project_id = $2 AND workspace_id = $3 AND user_id = $4`,
-      [card.board_id, card.project_id, card.workspace_id, actorId],
-    );
-    if (!grantRes.rows[0]) {
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
-  }
-
+export function commentPage(cardId: string, actorId: string, options?: ListCardCommentsOptions) {
   const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
   const cursor = options?.cursor ? decodeCommentCursor(options.cursor, cardId, actorId) : undefined;
+  return {
+    values: [cursor?.createdAt ?? null, cursor?.id ?? null, limit+1],
+    select: `(WITH page AS (SELECT id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at,
+       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
+     FROM comments
+     WHERE card_id = target.id
+       AND ($6::timestamptz IS NULL OR (created_at, id) > ($6::timestamptz, $7::text))
+     ORDER BY created_at ASC, id ASC
+     LIMIT $8)
+    SELECT json_build_object(
+      'items',ARRAY(SELECT row_to_json(item) FROM page item ORDER BY created_at,id),
+      'mentions',ARRAY(SELECT row_to_json(span) FROM (SELECT comment_id, user_id, start_offset, end_offset
+     FROM comment_mentions
+     WHERE comment_id = ANY(ARRAY(SELECT id FROM page))
+     ORDER BY start_offset ASC) span),
+      'authors',ARRAY(SELECT row_to_json(person) FROM (${historicalSql.replaceAll('$1','target.project_id')
+        .replace('$2','ARRAY(SELECT author_id FROM page)')}) person),
+      'names',${namesForTarget})) AS feed`
+  };
+}
 
-  // 3. Query comments for the card ordered chronologically (created_at ASC, id ASC)
-  const commentsRes = await pool.query<{
+export function commentResult(result: {feed: {
+  items: {
     id: string;
     workspace_id: string;
     project_id: string;
@@ -142,18 +139,18 @@ export async function listCardComments(
     created_at: Date;
     updated_at: Date;
     cursor_time: string;
-  }>(
-    `SELECT id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at,
-       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
-     FROM comments
-     WHERE card_id = $1
-       AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::text))
-     ORDER BY created_at ASC, id ASC
-     LIMIT $4`,
-    [cardId, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
-  );
-
-  const rawRows = commentsRes.rows;
+  }[];
+  mentions: {
+    comment_id: string;
+    user_id: string;
+    start_offset: number;
+    end_offset: number;
+  }[];
+  authors: Parameters<typeof historicalPeople>[0];
+  names: Parameters<typeof computeNameSuffixes>[0];
+}},cardId:string,actorId:string,options?:ListCardCommentsOptions):ListCardCommentsResult {
+  const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
+  const rawRows = result.feed.items;
   const hasMore = rawRows.length > limit;
   const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
   const lastRow = pageRows[pageRows.length - 1];
@@ -165,24 +162,8 @@ export async function listCardComments(
     return { data: [], nextCursor: null };
   }
 
-  const commentIds = pageRows.map((r) => r.id);
-
-  // 4. Fetch all mention spans for the retrieved comments
-  const mentionsRes = await pool.query<{
-    comment_id: string;
-    user_id: string;
-    start_offset: number;
-    end_offset: number;
-  }>(
-    `SELECT comment_id, user_id, start_offset, end_offset
-     FROM comment_mentions
-     WHERE comment_id = ANY($1)
-     ORDER BY start_offset ASC`,
-    [commentIds],
-  );
-
   const mentionsByCommentId = new Map<string, MentionSpan[]>();
-  for (const m of mentionsRes.rows) {
+  for (const m of result.feed.mentions) {
     const list = mentionsByCommentId.get(m.comment_id) ?? [];
     list.push({
       userId: m.user_id,
@@ -193,7 +174,7 @@ export async function listCardComments(
   }
 
   // 5. Batch-load author PersonDisplay identities
-  const authorsMap = await getHistoricalPersonDisplays(pool, card.project_id, [...new Set(pageRows.map((r) => r.author_id))]);
+  const authorsMap = historicalPeople(result.feed.authors, computeNameSuffixes(result.feed.names));
 
   // 6. Map to Comment contracts with tombstone handling
   const comments: Comment[] = pageRows.map((row) => {

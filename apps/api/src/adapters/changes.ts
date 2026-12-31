@@ -10,7 +10,7 @@ import { invalidateSchemaOnError } from './schema-ready.ts';
 import { calendarError } from './boards.ts';
 
 // Both transports must agree on membership, ownership and individual grants.
-const accessSql = `WITH my_projects AS (
+export const accessSql = `WITH my_projects AS (
       SELECT p.id FROM workspaces w JOIN projects p ON p.workspace_id=w.id WHERE w.owner_id=viewer.id
       UNION
       SELECT project_id FROM project_memberships WHERE user_id=viewer.id AND status='active'
@@ -53,27 +53,36 @@ const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.p
 // The normal board read allows archived boards. Pins and remembered places
 // hide them. The project list token includes archived boards, for the list that shows them.
 async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
-  const board = await boardChangeSql(pool, probe);
-  const available = !probe || await pinnedBoardsReady(pool);
-  const pinState = available ? `CASE WHEN ${pinAccessSql} THEN ROW(true,${pins})::text END` : 'NULL';
+  const tokens = await tokenSql(pool, probe);
   return `SELECT tokens.*
-  FROM (
-    SELECT u.id,u.email,u.display_name,u.avatar_url,u.first_name,u.last_name,u.name_confirmed_at,
-           u.google_subject IS NOT NULL AS linked,u.google_email_conflict,u.last_project_id,u.last_board_id
-    ${sessionFrom(cookie)}
-  ) viewer
+  FROM (${viewerSql(cookie)}) viewer
   CROSS JOIN LATERAL (
     ${accessSql}
-    SELECT
-    -- Archived projects and sample flags also determine how many projects the owner has used.
+    SELECT ${Object.values(tokens).join(',\n')}
+  ) tokens`;
+}
+
+export function viewerSql(cookie: string) {
+  return `SELECT u.id,u.email,u.display_name,u.avatar_url,u.first_name,u.last_name,u.name_confirmed_at,
+           u.google_subject IS NOT NULL AS linked,u.google_email_conflict,u.last_project_id,u.last_board_id
+    ${sessionFrom(cookie)}
+  `;
+}
+
+export async function tokenSql(pool: pg.Pool, probe: boolean, scope?: keyof ChangeCheck) {
+  const board = scope && scope !== 'boards' ? 'NULL' : await boardChangeSql(pool, probe);
+  const available = (scope && scope !== 'pins') || !probe || await pinnedBoardsReady(pool);
+  const pinState = available ? `CASE WHEN ${pinAccessSql} THEN ROW(true,${pins})::text END` : 'NULL';
+  return {
+    session: `-- Archived projects and sample flags also determine how many projects the owner has used.
     md5(ROW(viewer, $4::text, $5::boolean,
       (SELECT array_agg(ROW(id,name,timezone,version,created_at,updated_at) ORDER BY id)
        FROM workspaces WHERE owner_id=viewer.id),
       (SELECT array_agg(summary ORDER BY id) FROM accessible),
       (SELECT id FROM readable WHERE id=viewer.last_board_id AND project_id=viewer.last_project_id
          AND NOT archived AND NOT project_archived)
-    )::text) AS session,
-    -- Notification cursors also change when the viewer's board access changes.
+    )::text) AS session`,
+    notifications: `-- Notification cursors also change when the viewer's board access changes.
     md5(ROW(viewer.id,
       (SELECT array_agg(ROW(project_id,id,access_revision) ORDER BY id) FROM readable),
       (SELECT array_agg(id ORDER BY id) FROM accessible WHERE owner_id=viewer.id),
@@ -81,20 +90,20 @@ async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
         SELECT n.* FROM notifications n WHERE ${visibleNotification('viewer.id')}
         ORDER BY n.created_at DESC,n.id DESC LIMIT 101
       ) inbox)
-    )::text) AS notifications,
-    md5(ROW(viewer.id,${pinState})::text) AS pins,
-    (SELECT jsonb_object_agg(request.id, (
-       SELECT ${board} FROM boards b
+    )::text) AS notifications`,
+    pins: `md5(ROW(viewer.id,${pinState})::text) AS pins`,
+    boards: `(SELECT jsonb_object_agg(request.id, (
+       SELECT ${board} FROM readable b
        JOIN projects p ON p.id=b.project_id AND p.workspace_id=b.workspace_id
        JOIN workspaces w ON w.id=b.workspace_id
-       WHERE b.id=request.id AND EXISTS (SELECT FROM readable r WHERE r.id=b.id)
-    )) FROM unnest($2::text[]) request(id)) AS boards,
-    (SELECT jsonb_object_agg(request.id, (
+       WHERE b.id=request.id
+    )) FROM unnest($2::text[]) request(id)) AS boards`,
+    projectBoards: `(SELECT jsonb_object_agg(request.id, (
        SELECT md5(ROW(viewer.id,a.id,a.role,a.summary,
          (SELECT array_agg(r ORDER BY r.id) FROM readable r WHERE r.project_id=a.id)
        )::text) FROM accessible a WHERE a.id=request.id
-    )) FROM unnest($3::text[]) request(id)) AS "projectBoards"
-  ) tokens`;
+    )) FROM unnest($3::text[]) request(id)) AS "projectBoards"`,
+  };
 }
 
 export async function readChanges(pool: pg.Pool, cookie: string, boards: string[], projects: string[], limits: Limits) {
