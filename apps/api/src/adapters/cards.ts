@@ -1,6 +1,7 @@
-import { boardChanged, boardReaders } from '../services/live.ts';
+import { visibleRecipient } from './notifications.ts';
+import { changed, boardChanged, boardReaders } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
-import { lockSelectedAssignees, validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
+import { validateLockedAssignees, type LockedAssignees } from '../services/assignee-locks.ts';
 import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
 import { notifyAssigned, reopenDueAlerts, settleDueAlerts, settleUnassigned } from '../services/card-notifications.ts';
@@ -22,7 +23,7 @@ import {
   ValidationError,
 } from '@flowboard/contracts';
 import { HttpError, validationError } from '../http/errors.ts';
-import { resolveProjectRole, acquireWriteGrantLock, acquireWritableProjectContextLock, getHistoricalPersonDisplay } from './rbac.ts';
+import { acquireSaveLock, assertSaveLock, type SaveLock, resolveProjectRole, acquireWriteGrantLock, acquireWritableProjectContextLock, getHistoricalPersonDisplay } from './rbac.ts';
 import { getPool } from './postgres.ts';
 import { lockBoardAccess } from './board-grants-foundation.ts';
 import { getWorkspaceToday } from './boards.ts';
@@ -63,7 +64,7 @@ export interface CardRow {
   card_key?: string;
 }
 
-async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
+export async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repeat: boolean; approval: boolean }> {
   let columns = { repeat: true, approval: true };
   await schemaReady('card-columns', async () => {
     const res = await db.query<{ repeat: boolean; approval: boolean }>(
@@ -81,7 +82,7 @@ async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<{ repea
 
 // Human key: the stored project prefix plus the card's global sequence number. The expression
 // is a correlated subquery so it works in SELECT and in INSERT ... RETURNING.
-const CARD_KEY_SQL = `(SELECT p.key_prefix FROM projects p WHERE p.id = cards.project_id) || '-' || cards.card_number::text AS card_key`;
+export const CARD_KEY_SQL = `(SELECT p.key_prefix FROM projects p WHERE p.id = cards.project_id) || '-' || cards.card_number::text AS card_key`;
 
 async function requireCardBoardAccess(
   db: pg.ClientBase | pg.Pool, boardId: string, projectId: string, actorId: string,
@@ -251,37 +252,13 @@ export async function createCard(
   actorId: string,
   source?: ActivitySource,
   lockedAssignees?: LockedAssignees,
+  held?: SaveLock,
 ): Promise<Card> {
-  const accessBoard = await client.query<{ project_id: string }>(
-    'SELECT project_id FROM boards WHERE id = $1', [boardId],
-  );
-  if (!accessBoard.rows[0]) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-  await acquireWriteGrantLock(client, accessBoard.rows[0].project_id, actorId, 'member', boardId);
-  const assigneeSelection = lockedAssignees ?? await lockSelectedAssignees(client, accessBoard.rows[0].project_id, boardId, input.assigneeIds ?? []);
-  await acquireWritableProjectContextLock(client, accessBoard.rows[0].project_id, boardId);
-  // 1. Lock and fetch board
-  const boardRes = await client.query<{
-    id: string;
-    workspace_id: string;
-    project_id: string;
-    structure_version: number;
-    snapshot_version: number;
-    archived: boolean;
-  }>(
-    `SELECT id, workspace_id, project_id, structure_version, snapshot_version, archived
-     FROM boards
-     WHERE id = $1
-     FOR UPDATE`,
-    [boardId],
-  );
-
-  if (boardRes.rows.length === 0) {
-    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-  }
-
-  const board = boardRes.rows[0]!;
-
-  // 2. Role permission check: Owner, manager, or member required via write grant lock
+  const grant = held ?? await acquireSaveLock(client, undefined, actorId, 'member', boardId, input.assigneeIds);
+  assertSaveLock(grant, client, grant.projectId, actorId, 'member', boardId);
+  const assigneeSelection = lockedAssignees ?? grant.assignees;
+  const board = { id: boardId, project_id: grant.projectId, workspace_id: grant.workspace_id,
+    structure_version: grant.structure_version };
 
   // 3. Board structure version OCC check
   if (board.structure_version !== input.expectedBoardVersion) {
@@ -292,8 +269,9 @@ export async function createCard(
   }
 
   // 4. Validate target column belongs to this board
-  const columnRes = await client.query<{ id: string; workspace_id: string; project_id: string }>(
-    `SELECT id, workspace_id, project_id
+  const columnRes = await client.query<{ position: string | null }>(
+    `SELECT (SELECT position::text FROM cards WHERE column_id=$1 AND state='active'
+             ORDER BY cards.position ${input.placement === 'first' ? 'ASC' : 'DESC'} LIMIT 1) AS position
      FROM columns
      WHERE id = $1 AND board_id = $2 AND deleted_at IS NULL`,
     [input.columnId, boardId],
@@ -326,7 +304,7 @@ export async function createCard(
   const assigneeIds = input.assigneeIds ?? [];
   validateLockedAssignees(assigneeSelection, client, board.project_id, boardId, assigneeIds);
 
-  return insertLockedCard(client, board, input, actorId, source);
+  return insertLockedCard(client, board, input, actorId, source, columnRes.rows[0]!.position);
 }
 
 // Both entry points hold the board lock. A form never accepts a column or assignees.
@@ -343,20 +321,21 @@ export async function createRequestedCard(client: pg.ClientBase, boardId: string
 
 async function insertLockedCard(client: pg.ClientBase,
   board: { id: string; workspace_id: string; project_id: string },
-  input: Omit<CreateCardAdapterInput, 'expectedBoardVersion'>, actorId: string, source?: ActivitySource) {
+  input: Omit<CreateCardAdapterInput, 'expectedBoardVersion'>, actorId: string, source?: ActivitySource,
+  edgeRank?: string | null) {
   const boardId = board.id;
   const trimmedTitle = input.title.trim();
   const assigneeIds = input.assigneeIds ?? [];
 
   // Allocate a rank while holding the board lock, just as card movement does.
   const placeFirst = input.placement === 'first';
-  const edge = await client.query<{ position: string }>(
-    `SELECT position::TEXT FROM cards
-     WHERE column_id = $1 AND state = 'active'
-     ORDER BY cards.position ${placeFirst ? 'ASC' : 'DESC'} LIMIT 1`,
-    [input.columnId],
-  );
-  const edgePosition = edge.rows[0] ? BigInt(edge.rows[0].position) : null;
+  if (edgeRank === undefined) {
+    const edge = await client.query<{ position: string }>(
+      `SELECT position::text FROM cards WHERE column_id=$1 AND state='active'
+       ORDER BY cards.position DESC LIMIT 1`, [input.columnId]);
+    edgeRank = edge.rows[0]?.position ?? null;
+  }
+  const edgePosition = edgeRank === null ? null : BigInt(edgeRank);
   let position = 1000;
   if (edgePosition !== null && placeFirst) {
     if (edgePosition <= 1n || edgePosition > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -376,7 +355,7 @@ async function insertLockedCard(client: pg.ClientBase,
   const dueDate = input.dueDate ?? null;
 
   const insertCardRes = await client.query<CardRow>(
-    `INSERT INTO cards (
+    `WITH created AS (INSERT INTO cards (
        id, workspace_id, project_id, board_id, column_id,
        title, description, priority, due_date, position,
        version, state, created_at, updated_at
@@ -390,7 +369,14 @@ async function insertLockedCard(client: pg.ClientBase,
        title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at,
-       ${CARD_KEY_SQL}`,
+       ${CARD_KEY_SQL}
+     ), assigned AS (
+       INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at)
+       SELECT id,uid,workspace_id,project_id,NOW() FROM created CROSS JOIN unnest($11::text[]) AS ids(uid)
+     ), revised AS (
+       UPDATE boards SET structure_version=structure_version+1,snapshot_version=snapshot_version+1,updated_at=NOW()
+       WHERE id=$4
+     ) SELECT * FROM created`,
     [
       cardId,
       board.workspace_id,
@@ -402,30 +388,13 @@ async function insertLockedCard(client: pg.ClientBase,
       priority,
       dueDate,
       position,
+      assigneeIds,
     ],
   );
 
   const cardRow = insertCardRes.rows[0]!;
 
-  // 10. Insert assignees into card_assignees
-  for (const uid of assigneeIds) {
-    await client.query(
-      `INSERT INTO card_assignees (card_id, user_id, workspace_id, project_id, created_at)
-       VALUES ($1, $2, $3, $4, NOW())`,
-      [cardId, uid, board.workspace_id, board.project_id],
-    );
-  }
   await notifyAssigned(client, { ...cardRow, title: trimmedTitle }, actorId, assigneeIds);
-
-  // 11. Atomically increment board structure_version and snapshot_version
-  await client.query(
-    `UPDATE boards
-     SET structure_version = structure_version + 1,
-         snapshot_version = snapshot_version + 1,
-         updated_at = NOW()
-     WHERE id = $1`,
-    [boardId],
-  );
 
   // 12. Record activity log fact (AUD-01, AUD-02)
   await recordActivity(client, {
@@ -538,6 +507,16 @@ export async function getCard(
  * fact (created before activity recording). activeInProject is true for the workspace owner or an
  * active project member. The caller has already passed the board-access check.
  */
+export const creatorSql = `SELECT u.id, u.display_name, u.avatar_url,
+       (EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $2 AND w.owner_id = u.id)
+        OR EXISTS (SELECT 1 FROM project_memberships pm
+                   WHERE pm.project_id = $3 AND pm.user_id = u.id AND pm.status = 'active')) AS active
+     FROM activity_log al
+     JOIN users u ON u.id = al.actor_id
+     WHERE al.card_id = $1 AND al.action = 'card_created'
+     ORDER BY al.created_at ASC, al.id ASC
+     LIMIT 1`;
+
 async function getCardCreator(
   db: pg.ClientBase | pg.Pool,
   cardId: string,
@@ -551,15 +530,7 @@ async function getCardCreator(
   nameSuffix?: number;
 } | null> {
   const res = await db.query<{ id: string; display_name: string; avatar_url: string | null; active: boolean }>(
-    `SELECT u.id, u.display_name, u.avatar_url,
-       (EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $2 AND w.owner_id = u.id)
-        OR EXISTS (SELECT 1 FROM project_memberships pm
-                   WHERE pm.project_id = $3 AND pm.user_id = u.id AND pm.status = 'active')) AS active
-     FROM activity_log al
-     JOIN users u ON u.id = al.actor_id
-     WHERE al.card_id = $1 AND al.action = 'card_created'
-     ORDER BY al.created_at ASC, al.id ASC
-     LIMIT 1`,
+    creatorSql,
     [cardId, workspaceId, projectId],
   );
   const row = res.rows[0];
@@ -579,22 +550,22 @@ export async function updateCard(
   actorId: string,
   lockedAssignees?: LockedAssignees,
   source?: ActivitySource,
+  held?: SaveLock,
 ): Promise<Card> {
-  const accessCard = await client.query<{ project_id: string; board_id: string }>(
-    'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
-  );
-  if (!accessCard.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  await acquireWriteGrantLock(client, accessCard.rows[0].project_id, actorId, input.duplicateOfCardId === undefined ? 'member' : 'manager', accessCard.rows[0].board_id);
-  const assigneeSelection = input.assigneeIds === undefined ? undefined : lockedAssignees ??
-    await lockSelectedAssignees(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id, input.assigneeIds);
-  await acquireWritableProjectContextLock(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id);
-  // 1. Lock and fetch active card
-  const optCols = await cardOptionalColumns(client);
-  const repeatSelect = optCols.repeat ? 'TRUE AS repeat_available, repeat_rule' : 'FALSE AS repeat_available, NULL::jsonb AS repeat_rule';
-  const cardRes = await client.query<CardRow>(
-    `SELECT 
+  const minimum = input.duplicateOfCardId === undefined ? 'member' : 'manager';
+  const grant = held ?? await acquireSaveLock(client, undefined, actorId, minimum, cardId, input.assigneeIds, undefined, 'card');
+  const assigneeSelection = lockedAssignees ?? grant.assignees;
+  // Use a fresh snapshot after the board lock. Older schemas omit repeat_rule.
+  const repeatSelect = 'TRUE AS repeat_available, repeat_rule';
+  const probeRepeat = `EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='cards'::regclass
+    AND attname='repeat_rule' AND NOT attisdropped) AS repeat_available,
+    to_jsonb(cards)->'repeat_rule' AS repeat_rule`;
+  const lockCard = (known: boolean) => client.query<CardRow & { assignees: string[] }>(
+    `SELECT
        id, workspace_id, project_id, board_id, column_id,
-       title, ${repeatSelect}, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, ${known ? repeatSelect : probeRepeat},
+       ARRAY(SELECT user_id FROM card_assignees WHERE card_id=$1 ORDER BY created_at ASC) AS assignees,
+       description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
        created_at, updated_at
      FROM cards
@@ -603,12 +574,20 @@ export async function updateCard(
     [cardId],
   );
 
+  let probed: Awaited<ReturnType<typeof lockCard>> | undefined;
+  await schemaReady('save-repeat', async () => {
+    probed = await lockCard(false);
+    return probed.rows[0]?.repeat_available === true;
+  });
+  const cardRes = probed ?? await lockCard(true);
+
   if (cardRes.rows.length === 0) {
     throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
   const card = cardRes.rows[0]!;
-  if (card.state !== 'active') {
+  assertSaveLock(grant, client, card.project_id, actorId, minimum, card.board_id);
+  if (grant.cardId !== cardId || card.state !== 'active') {
     throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
@@ -667,22 +646,7 @@ export async function updateCard(
     validateLockedAssignees(assigneeSelection!, client, card.project_id, card.board_id, input.assigneeIds);
     nextAssigneeIds = input.assigneeIds;
 
-    let oldAssigneeIds: string[] = [];
-    const currentAssignees = await client.query<{ user_id: string }>(
-      'SELECT user_id FROM card_assignees WHERE card_id = $1 ORDER BY created_at ASC',
-      [cardId],
-    );
-    oldAssigneeIds = currentAssignees.rows.map((r) => r.user_id);
-
-    // Delete existing assignees and re-insert
-    await client.query('DELETE FROM card_assignees WHERE card_id = $1', [cardId]);
-    for (const uid of nextAssigneeIds) {
-      await client.query(
-        `INSERT INTO card_assignees (card_id, user_id, workspace_id, project_id, created_at)
-         VALUES ($1, $2, $3, $4, NOW())`,
-        [cardId, uid, card.workspace_id, card.project_id],
-      );
-    }
+    const oldAssigneeIds = card.assignees;
 
     const sortedOld = [...oldAssigneeIds].sort();
     const sortedNew = [...nextAssigneeIds].sort();
@@ -690,15 +654,10 @@ export async function updateCard(
       const added = nextAssigneeIds.filter((id) => !oldAssigneeIds.includes(id));
       const removed = oldAssigneeIds.filter((id) => !nextAssigneeIds.includes(id));
       changes.assignees = { added, removed };
-      await settleUnassigned(client, cardId, removed);
       await notifyAssigned(client, { ...card, title: nextTitle }, actorId, added);
     }
   } else {
-    const currentAssignees = await client.query<{ user_id: string }>(
-      'SELECT user_id FROM card_assignees WHERE card_id = $1 ORDER BY created_at ASC',
-      [cardId],
-    );
-    nextAssigneeIds = currentAssignees.rows.map((r) => r.user_id);
+    nextAssigneeIds = card.assignees;
   }
 
   if (input.title !== undefined && nextTitle !== card.title) {
@@ -747,35 +706,46 @@ export async function updateCard(
   // Older databases lack repeat_rule, so only mention it when editing an available schedule.
   const schedule = rule === undefined ? [] : [rule];
   // 6. Update card row
-  const updateRes = await client.query<CardRow>(
-    `UPDATE cards
+  const updateRes = await client.query<CardRow & { recipients: string[]; readers: string[]; comments: number; images: number }>(
+    `WITH revised AS (
+       UPDATE boards SET snapshot_version=snapshot_version+1, updated_at=NOW()
+       WHERE id=$7 RETURNING ${boardReaders('boardWrite', card.board_id)}
+     ), settled AS (
+       UPDATE notifications n SET read=TRUE
+       WHERE card_id=$6 AND user_id=ANY($11::text[]) AND type IN ('assigned','due') AND read=FALSE
+       RETURNING ${visibleRecipient()}
+     ), removed AS (
+       DELETE FROM card_assignees WHERE card_id=$6 AND $10::text[] IS NOT NULL RETURNING user_id
+     ), assigned AS (
+       INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at)
+       SELECT $6,uid,$8,$9,NOW() FROM unnest($10::text[]) AS ids(uid)
+       CROSS JOIN (SELECT count(*) FROM removed) AS completed
+     )
+     UPDATE cards
      SET title = $1,
          description = $2,
          priority = $3,
          due_date = $4,
          document_links = COALESCE($5::JSONB, document_links),
-         ${schedule.length ? 'repeat_rule = $7,' : ''}
+         ${schedule.length ? 'repeat_rule = $12,' : ''}
          version = version + 1,
          updated_at = NOW()
      WHERE id = $6
      RETURNING 
        id, workspace_id, project_id, board_id, column_id,
-       title, ${repeatSelect}, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
+       title, ${card.repeat_available ? repeatSelect : 'FALSE AS repeat_available, NULL::jsonb AS repeat_rule'}, description, document_links, duplicate_of_card_id, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
-       created_at, updated_at`,
-    [nextTitle, nextDescription, nextPriority, nextDueDate, nextLinks === undefined ? null : JSON.stringify(nextLinks), cardId, ...schedule],
+       created_at, updated_at, (SELECT readers FROM revised) AS readers,
+       ARRAY(SELECT unnest(recipient) FROM settled) AS recipients,
+       (SELECT count(*)::int FROM comments WHERE card_id=$6 AND deleted_at IS NULL) AS comments,
+       (SELECT count(*)::int FROM card_images WHERE card_id=$6) AS images`,
+    [nextTitle, nextDescription, nextPriority, nextDueDate, nextLinks === undefined ? null : JSON.stringify(nextLinks), cardId,
+      card.board_id, card.workspace_id, card.project_id, input.assigneeIds ?? null, changes.assignees?.removed ?? [], ...schedule],
   );
 
-  // 7. Increment board snapshot_version
-  const revised = await client.query<{ readers: string[] }>(
-    `UPDATE boards
-     SET snapshot_version = snapshot_version + 1,
-         updated_at = NOW()
-     WHERE id = $1 RETURNING ${boardReaders('boardWrite', card.board_id)}`,
-    [card.board_id],
-  );
-
-  boardChanged(card.board_id, revised.rows[0]!.readers);
+  const updated = updateRes.rows[0]!;
+  changed('notifySessions', ...updated.recipients);
+  boardChanged(card.board_id, updated.readers);
   // 8. Record activity log fact (AUD-01, AUD-02)
   if (Object.keys(changes).length > 0) {
     await recordActivity(client, {
@@ -790,13 +760,7 @@ export async function updateCard(
     });
   }
 
-  const { commentCounts, imageCounts } = await fetchCardCounts(client, [cardId]);
-  return toCard(
-    updateRes.rows[0]!,
-    nextAssigneeIds,
-    commentCounts.get(cardId) ?? 0,
-    imageCounts.get(cardId) ?? 0,
-  );
+  return toCard(updated, nextAssigneeIds, updated.comments, updated.images);
 }
 
 /**
@@ -963,17 +927,12 @@ async function changeCardDuplicate(
 /**
  * Recompact positions in a column with spacing of 1000.
  */
-async function recompactColumnPositions(
-  client: pg.ClientBase,
-  columnId: string,
-  excludedCardId?: string,
-): Promise<void> {
-  // The board write lock serializes ordinary ranks. Rare compaction stays in SQL;
-  // never load/issue one UPDATE per destination card in the Worker.
+async function recompactColumnPositions(client: pg.ClientBase, columnId: string) {
   await client.query(`WITH ranked AS (
-    SELECT id,(row_number() OVER (ORDER BY position,id)*1000)::bigint AS new_position
-    FROM cards WHERE column_id=$1 AND state='active' AND ($2::text IS NULL OR id<>$2)
-  ) UPDATE cards c SET position=r.new_position FROM ranked r WHERE c.id=r.id`,[columnId,excludedCardId??null]);
+    SELECT id,row_number() OVER (ORDER BY position,id)*1000 AS new_position
+    FROM cards WHERE column_id=$1 AND state='active'
+  )
+    UPDATE cards c SET position=r.new_position FROM ranked r WHERE c.id=r.id`, [columnId]);
 }
 
 /**
@@ -986,57 +945,69 @@ export async function moveCard(
   actorId: string,
   metadata?: { undoOfActivityId: string } | { pullRequestNumber: number },
   source?: ActivitySource,
+  held?: SaveLock,
 ): Promise<Card> {
-  const accessCard = await client.query<{ project_id: string; board_id: string }>(
-    'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
-  );
-  if (!accessCard.rows[0]) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  await acquireWriteGrantLock(client, accessCard.rows[0].project_id, actorId, 'member', accessCard.rows[0].board_id);
-  await acquireWritableProjectContextLock(client, accessCard.rows[0].project_id, accessCard.rows[0].board_id);
-  // 1. Lock and fetch active card
-  const cardRes = await client.query<CardRow>(
-    `SELECT 
-       id, workspace_id, project_id, board_id, column_id,
-       title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
-       version, state, duplicate_of_card_id, deleted_at, deleted_by, restore_until,
-       created_at, updated_at
-     FROM cards
-     WHERE id = $1
-     FOR UPDATE`,
-    [cardId],
-  );
-
-  if (cardRes.rows.length === 0) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  let scope: { project_id: string; board_id: string };
+  if (!held) {
+    // Pull request moves also enter this adapter directly.
+    const { rows: [lookup] } = await client.query<{ project_id: string; board_id: string }>(
+      'SELECT project_id, board_id FROM cards WHERE id = $1', [cardId],
+    );
+    if (!lookup) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    scope = lookup;
+    await acquireWriteGrantLock(client, scope.project_id, actorId, 'member', scope.board_id);
+    await acquireWritableProjectContextLock(client, scope.project_id, scope.board_id);
+  } else {
+    scope = { project_id: held.projectId, board_id: held.boardId };
   }
 
-  const card = cardRes.rows[0]!;
-  if (card.state !== 'active' || card.duplicate_of_card_id) {
-    throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-  }
-
-  // 2. Lock and fetch board
-  const boardRes = await client.query<{
-    id: string;
-    structure_version: number;
-    snapshot_version: number;
+  // Read in a new snapshot after waiting for the board lock. Inline destination
+  // so each edge or supplied neighbor can use its index, even on large boards.
+  const { rows: [card] } = await client.query<{
+    workspace_id: string; project_id: string; board_id: string; column_id: string;
+    version: number; position: string; structure_version: number;
+    from_title: string | null; to_title: string | null;
+    category: string | null; from_category: string | null;
+    from_previous: string | null; from_next: string | null;
+    first_id: string | null; last_id: string | null; first_position: string; last_position: string;
+    previous_position: string | null; next_position: string | null; adjacent: boolean;
   }>(
-    `SELECT id, structure_version, snapshot_version
-     FROM boards
-     WHERE id = $1
-     FOR UPDATE`,
-    [card.board_id],
+    `WITH destination AS NOT MATERIALIZED (
+       SELECT id, position FROM cards
+       WHERE column_id=$2 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$1
+     )
+     SELECT c.workspace_id, c.project_id, c.board_id, c.column_id, c.version, c.position,
+       b.structure_version, src.name AS from_title, dst.name AS to_title,
+       src.category AS from_category, dst.category,
+       (SELECT id FROM cards WHERE column_id=c.column_id AND state='active' AND duplicate_of_card_id IS NULL
+         AND (position,id)<(c.position,c.id) ORDER BY position DESC,id DESC LIMIT 1) AS from_previous,
+       (SELECT id FROM cards WHERE column_id=c.column_id AND state='active' AND duplicate_of_card_id IS NULL
+         AND (position,id)>(c.position,c.id) ORDER BY position,id LIMIT 1) AS from_next,
+       first_card.id AS first_id, first_card.position AS first_position,
+       last_card.id AS last_id, last_card.position AS last_position,
+       prev.position AS previous_position, nxt.position AS next_position,
+       (prev.position,prev.id)<(nxt.position,nxt.id) AND NOT EXISTS (
+         SELECT 1 FROM destination WHERE (position,id)>(prev.position,prev.id)
+           AND (position,id)<(nxt.position,nxt.id)
+       ) AS adjacent
+     FROM cards c JOIN boards b ON b.id=c.board_id
+     LEFT JOIN columns src ON src.id=c.column_id
+     LEFT JOIN columns dst ON dst.id=$2 AND dst.board_id=c.board_id AND dst.deleted_at IS NULL
+     LEFT JOIN destination prev ON prev.id=$3
+     LEFT JOIN destination nxt ON nxt.id=$4
+     LEFT JOIN (SELECT * FROM destination WHERE $3::text IS NULL ORDER BY position,id LIMIT 1) first_card ON TRUE
+     LEFT JOIN (SELECT * FROM destination WHERE $4::text IS NULL ORDER BY position DESC,id DESC LIMIT 1) last_card ON TRUE
+     WHERE c.id=$1 AND c.state='active' AND c.duplicate_of_card_id IS NULL
+       AND c.project_id=$5 AND c.board_id=$6
+     FOR UPDATE OF c`,
+    [cardId, input.toColumnId, input.previousCardId, input.nextCardId, scope.project_id, scope.board_id],
   );
-
-  if (boardRes.rows.length === 0) {
-    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  if (!card) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+  if (held) {
+    assertSaveLock(held, client, card.project_id, actorId, 'member', card.board_id);
+    if (held.cardId !== cardId) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
-  const board = boardRes.rows[0]!;
-
-  // 3. Authorization check via write grant lock
-
-  // 4. OCC check 1: Card version
   if (card.version !== input.expectedVersion) {
     throw HttpError.conflict('STALE_VERSION', 'Stale card version.', {
       currentVersion: card.version,
@@ -1044,130 +1015,96 @@ export async function moveCard(
     });
   }
 
-  // 5. OCC check 2: Board structure version
-  if (board.structure_version !== input.expectedBoardVersion) {
+  if (card.structure_version !== input.expectedBoardVersion) {
     throw HttpError.conflict('STALE_BOARD_VERSION', 'Stale board structure version.', {
-      currentBoardVersion: board.structure_version,
+      currentBoardVersion: card.structure_version,
       expectedBoardVersion: input.expectedBoardVersion,
     });
   }
 
-  // 6. Verify destination column belongs to the same board
-  const colRes = await client.query<{ id: string; board_id: string; category: string; from_category: string | null }>(
-    `SELECT id, board_id, category, (SELECT category FROM columns WHERE id = $3) AS from_category
-     FROM columns WHERE id = $1 AND board_id = $2 AND deleted_at IS NULL`,
-    [input.toColumnId, card.board_id, card.column_id],
-  );
-
-  if (colRes.rows.length === 0) {
+  if (card.category === null) {
     throw validationError('Destination column not found on this board.', {
       issues: [{ path: 'toColumnId', message: 'Destination column not found on this board' }],
     });
   }
 
-  // Preserve original identities before same-column rank compaction changes numbers.
-  const sourceNeighbors=await client.query<{side:string;id:string}>(`(
-    SELECT 'previous' AS side,id FROM cards WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL
-      AND (position,id)<($2::bigint,$3::text) ORDER BY position DESC,id DESC LIMIT 1
-  ) UNION ALL (
-    SELECT 'next' AS side,id FROM cards WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL
-      AND (position,id)>($2::bigint,$3::text) ORDER BY position,id LIMIT 1
-  )`,[card.column_id,String(card.position),cardId]);
-  const fromPreviousCardId=sourceNeighbors.rows.find(row=>row.side==='previous')?.id??null;
-  const fromNextCardId=sourceNeighbors.rows.find(row=>row.side==='next')?.id??null;
-
-  // Normal moves read only endpoints/the supplied pair. The held board lock
-  // prevents another application write from changing adjacency before commit.
-  type Rank={id:string;position:string};
-  const readEdge=async(last:boolean)=>(await client.query<Rank>(`SELECT id,position::text FROM cards
-    WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2 ORDER BY cards.position ${last?'DESC':'ASC'},cards.id ${last?'DESC':'ASC'} LIMIT 1`,[input.toColumnId,cardId])).rows[0];
-  const readPair=async()=>(await client.query<Rank>(`SELECT id,position::text FROM cards
-    WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2 AND id=ANY($3::text[]) LIMIT 2`,
-    [input.toColumnId,cardId,[input.previousCardId,input.nextCardId].filter(Boolean)])).rows;
-  let calculatedPosition:number;
-  const invalid=(message:string,path='previousCardId')=>validationError(message,{issues:[{path,message}]});
-  // Machine clients have column metadata but no board snapshot. Resolve the
-  // default append under the board lock, after both version checks.
-  if (source && source.type !== 'session' && input.previousCardId === null && input.nextCardId === null) {
-    input = { ...input, previousCardId: (await readEdge(true))?.id ?? null };
+  const invalid = (message: string, path = 'previousCardId') => validationError(message, { issues: [{ path, message }] });
+  // Machine clients without a board snapshot append to the locked column.
+  let { previousCardId, nextCardId } = input;
+  if (source && source.type !== 'session' && previousCardId === null && nextCardId === null) {
+    previousCardId = card.last_id;
   }
-  if(input.previousCardId===null && input.nextCardId===null){
-    if(await readEdge(false))throw invalid('Neighbors cannot both be null in a non-empty column.');
-    calculatedPosition=1000;
-  }else if(input.previousCardId===null){
-    let next=await readEdge(false);
-    if(!next || next.id!==input.nextCardId)throw invalid('nextCardId must be the first card in destination column.','nextCardId');
-    if(BigInt(next.position)<=1n || BigInt(next.position)>BigInt(Number.MAX_SAFE_INTEGER)){
-      await recompactColumnPositions(client,input.toColumnId,cardId);next=(await readEdge(false))!;
-    }
-    calculatedPosition=Number(BigInt(next.position)/2n);
-  }else if(input.nextCardId===null){
-    let previous=await readEdge(true);
-    if(!previous || previous.id!==input.previousCardId)throw invalid('previousCardId must be the last card in destination column.');
-    if(BigInt(previous.position)+1000n>BigInt(Number.MAX_SAFE_INTEGER)){
-      await recompactColumnPositions(client,input.toColumnId,cardId);previous=(await readEdge(true))!;
-    }
-    calculatedPosition=Number(BigInt(previous.position)+1000n);
-  }else{
-    let pair=await readPair();
-    let previous=pair.find(row=>row.id===input.previousCardId),next=pair.find(row=>row.id===input.nextCardId);
-    if(!previous)throw invalid('Previous card not found in destination column.');
-    if(!next)throw invalid('Next card not found in destination column.','nextCardId');
-    const intervening=await client.query<{present:boolean;ordered:boolean}>(`SELECT (($3::bigint,$4::text)<($5::bigint,$6::text)) AS ordered,EXISTS(SELECT 1 FROM cards
-      WHERE column_id=$1 AND state='active' AND duplicate_of_card_id IS NULL AND id<>$2
-        AND (position,id)>($3::bigint,$4::text) AND (position,id)<($5::bigint,$6::text)) AS present`,
-      [input.toColumnId,cardId,previous.position,previous.id,next.position,next.id]);
-    if(!intervening.rows[0]?.ordered || intervening.rows[0]?.present)throw invalid('Supplied neighbors must be consecutive cards with no intervening cards.','nextCardId');
-    if(BigInt(next.position)-BigInt(previous.position)<=1n || BigInt(next.position)>BigInt(Number.MAX_SAFE_INTEGER)){
-      await recompactColumnPositions(client,input.toColumnId,cardId);pair=await readPair();
-      previous=pair.find(row=>row.id===input.previousCardId)!;next=pair.find(row=>row.id===input.nextCardId)!;
-    }
-    calculatedPosition=Number((BigInt(previous.position)+BigInt(next.position))/2n);
+  let previous = card.previous_position;
+  let next = card.next_position;
+  if (previousCardId === null && nextCardId === null) {
+    if (card.first_id) throw invalid('Neighbors cannot both be null in a non-empty column.');
+  } else if (previousCardId === null) {
+    if (card.first_id !== nextCardId) throw invalid('nextCardId must be the first card in destination column.', 'nextCardId');
+    next = card.first_position;
+  } else if (nextCardId === null) {
+    if (card.last_id !== previousCardId) throw invalid('previousCardId must be the last card in destination column.');
+    previous = card.last_position;
+  } else {
+    if (previous === null) throw invalid('Previous card not found in destination column.');
+    if (next === null) throw invalid('Next card not found in destination column.', 'nextCardId');
+    if (!card.adjacent) throw invalid('Supplied neighbors must be consecutive cards with no intervening cards.', 'nextCardId');
   }
 
-  // 8. Update card column_id, position, and increment version
-  const updateRes = await client.query<CardRow>(
-    `UPDATE cards
+  // A gap of one leaves no integer midpoint. Re-read precisely the validated
+  // neighbors after compaction, keeping the original positions for undo.
+  const needsCompaction = next === null
+    ? previous !== null && BigInt(previous) + 1000n > BigInt(Number.MAX_SAFE_INTEGER)
+    : BigInt(next) > BigInt(Number.MAX_SAFE_INTEGER) || BigInt(next) - BigInt(previous ?? 0) <= 1n;
+  // Keep the ordinary midpoint in TypeScript. On the rare compaction
+  // path the ranked rows and the moving card are disjoint. Only RETURNING
+  // exposes the new ranks to the move in this same PostgreSQL snapshot.
+  const calculatedPosition = needsCompaction ? null : next === null
+    ? Number(BigInt(previous ?? 0) + 1000n)
+    : Number((BigInt(previous ?? 0) + BigInt(next)) / 2n);
+
+  const updateRes = await client.query<CardRow & { assignees: string[]; comments: number; images: number }>(
+    `WITH ranked AS (
+       SELECT id, row_number() OVER (ORDER BY position,id)*1000 AS new_position
+       FROM cards WHERE $5::boolean AND column_id=$1 AND state='active' AND id<>$3
+     ), compacted AS (
+       UPDATE cards c SET position=r.new_position FROM ranked r WHERE c.id=r.id
+       RETURNING c.id,c.position
+     ), revised AS (
+       UPDATE boards SET structure_version = structure_version + 1,
+         snapshot_version = snapshot_version + 1, updated_at = NOW()
+       WHERE id = $4
+     )
+     UPDATE cards
      SET column_id = $1,
-         position = $2,
+         position = CASE WHEN NOT $5 THEN $2::bigint
+           WHEN $7::text IS NULL THEN COALESCE((SELECT position FROM compacted WHERE id=$6),0)+1000
+           ELSE (COALESCE((SELECT position FROM compacted WHERE id=$6),0)
+             + (SELECT position FROM compacted WHERE id=$7))/2 END,
          version = version + 1,
          updated_at = NOW()
      WHERE id = $3
-     RETURNING 
+     RETURNING
        id, workspace_id, project_id, board_id, column_id,
        title, description, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, position,
        version, state, deleted_at, deleted_by, restore_until,
-       created_at, updated_at`,
-    [input.toColumnId, calculatedPosition, cardId],
+       created_at, updated_at,
+       ARRAY(SELECT user_id FROM card_assignees WHERE card_id=$3 ORDER BY created_at) AS assignees,
+       (SELECT count(*)::int FROM comments WHERE card_id=$3 AND deleted_at IS NULL) AS comments,
+       (SELECT count(*)::int FROM card_images WHERE card_id=$3) AS images`,
+    [input.toColumnId, calculatedPosition, cardId, card.board_id, needsCompaction, previousCardId, nextCardId],
   );
-  if (colRes.rows[0]!.category === 'done') await settleDueAlerts(client, cardId);
-  else if (colRes.rows[0]!.from_category === 'done') await reopenDueAlerts(client, cardId);
+  if (card.category === 'done') await settleDueAlerts(client, cardId);
+  else if (card.from_category === 'done') await reopenDueAlerts(client, cardId);
 
-  // 9. Atomically increment board structure_version and snapshot_version
-  await client.query(
-    `UPDATE boards
-     SET structure_version = structure_version + 1,
-         snapshot_version = snapshot_version + 1,
-         updated_at = NOW()
-     WHERE id = $1`,
-    [card.board_id],
-  );
-
-  // 10. Record activity log fact (AUD-01, AUD-02)
-  const columnTitleRes = await client.query<{ id: string; name: string }>(
-    `SELECT id, name FROM columns WHERE id IN ($1, $2)`,
-    [card.column_id, input.toColumnId],
-  );
-  const colMap = new Map(columnTitleRes.rows.map((r) => [r.id, r.name]));
   const moveChanges = {
     fromColumnId: card.column_id,
     toColumnId: input.toColumnId,
-    fromColumnTitle: colMap.get(card.column_id) ?? null,
-    toColumnTitle: colMap.get(input.toColumnId) ?? null,
+    fromColumnTitle: card.from_title,
+    toColumnTitle: card.to_title,
     fromPosition: Number(card.position),
-    toPosition: Number(calculatedPosition),
-    fromPreviousCardId,
-    fromNextCardId,
+    toPosition: Number(updateRes.rows[0]!.position),
+    fromPreviousCardId: card.from_previous,
+    fromNextCardId: card.from_next,
     ...metadata,
     ...(source?.type === 'github' ? { moveVersion: card.version + 1 } : {}),
   };
@@ -1182,13 +1119,8 @@ export async function moveCard(
     safeChanges: moveChanges,
   });
 
-  const { commentCounts, imageCounts, assigneesMap } = await fetchCardCounts(client, [cardId]);
-  return toCard(
-    updateRes.rows[0]!,
-    assigneesMap.get(cardId) ?? [],
-    commentCounts.get(cardId) ?? 0,
-    imageCounts.get(cardId) ?? 0,
-  );
+  const moved = updateRes.rows[0]!;
+  return toCard(moved, moved.assignees, moved.comments, moved.images);
 }
 
 // CRD-08, CRD-09: Delegate to canonical board placement and card listing

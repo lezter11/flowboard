@@ -1,7 +1,7 @@
 import { MAX_CHANGE_CHECK_IDS, type ChangeCheck } from '@flowboard/contracts';
 import type { QueryKey } from '@tanstack/react-query';
 
-export type LiveKey = { key: QueryKey; boardIds?: string[]; pages?: { data: unknown[] }[] };
+export type LiveKey = { initial?: Applied | undefined; key: QueryKey; boardIds?: string[]; pages?: { data: unknown[] }[] };
 type Scope = { boards: string[]; projects: string[] };
 const overviewMs = 5 * 60_000;
 /** Project totals move with every card, so a busy board refreshes them once a minute at most. */
@@ -54,6 +54,22 @@ function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: Change
   }
 }
 
+// Tie a revision to the actual response object. A request in flight, an optimistic
+// replacement or a cached page from an older server cannot supply a baseline.
+const snapshots = new WeakMap<object, { token: string; at: number }>();
+
+export function rememberSnapshot(response: {data?: unknown}, token: string | null, at: number) {
+  if (!token || !response || typeof response !== 'object') return;
+  const value = { token, at };
+  snapshots.set(response, value);
+  if (response.data && typeof response.data === 'object') snapshots.set(response.data, value);
+}
+
+export function initialSnapshot(value: unknown) {
+  const saved = value && typeof value === 'object' ? snapshots.get(value) : undefined;
+  return saved && /^[a-f0-9]{32}$/.test(saved.token) ? saved : undefined;
+}
+
 type Applied = { token: string | null | undefined; at: number };
 
 /** Card edits may wait. Losing a board, a role or the project may not. */
@@ -98,7 +114,7 @@ export function createChangePoll(options: {
     const next = new Map<string, Applied>();
     const results = await Promise.allSettled(live.map(async entry => {
       const id = JSON.stringify(entry.key);
-      const previous = applied.get(id);
+      const previous = applied.get(id) ?? entry.initial;
       const token = changes && revision(entry, changes);
       const limit = entry.key[0] === 'project-overview' ? overviewMs : 2 * overviewMs;
       const started = now();

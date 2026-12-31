@@ -1,7 +1,8 @@
+import { rememberSnapshot } from './change-poll.ts';
 import { readLiveHeader, tabId, writeHeaders } from './live.ts';
 import { allBoardGrants, allPeople } from './group-actions.ts';
 import {
-  LIVE_TAB_HEADER,
+  LIVE_TAB_HEADER, SNAPSHOT_HEADER,
   type ChangeCheck,
   type GetSessionResponse,
   type GoogleLinkStartResponse,
@@ -136,6 +137,7 @@ async function download<T>(path: string, read: (response: Response) => Promise<T
 
 export async function request<T>(path: string, { limitMs, ...options }: RequestInit & { limitMs?: number } = {}): Promise<T> {
   const url = path;
+  const started = Date.now();
   const headers = writeHeaders(options);
   
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
@@ -170,6 +172,7 @@ export async function request<T>(path: string, { limitMs, ...options }: RequestI
   }
 
   readLiveHeader(path, response.headers);
+  rememberSnapshot(data, response.headers.get(SNAPSHOT_HEADER), started);
   return data as T;
 }
 

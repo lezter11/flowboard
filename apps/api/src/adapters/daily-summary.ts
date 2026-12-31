@@ -69,7 +69,7 @@ WHERE d.user_id=$1 AND d.last_day=i.local_day
 GROUP BY i.email,i.unsubscribe_key`;
 
 const utcDay = "(now() AT TIME ZONE 'UTC')::date";
-const due = `enabled AND extract(hour FROM now() AT TIME ZONE timezone) BETWEEN 9 AND 11
+export const summaryDue = `enabled AND extract(hour FROM now() AT TIME ZONE timezone) BETWEEN 9 AND 11
   AND (last_day IS NULL OR last_day < (now() AT TIME ZONE timezone)::date)`;
 export function summaryCap(value?: string) {
   if (value === undefined) return 250;
@@ -90,11 +90,11 @@ export async function sendSummaries(pool: pg.Pool, mailer: Mailer | null, cap = 
   // time zones even when the first region alone could use up the entire cap.
   const candidates = await pool.query(`WITH recipients AS MATERIALIZED (
     SELECT d.user_id,d.last_day,d.timezone,d.enabled FROM daily_summary d JOIN users u ON u.id=d.user_id
-    WHERE d.enabled AND EXISTS (SELECT FROM daily_summary WHERE ${due})
+    WHERE d.enabled AND EXISTS (SELECT FROM daily_summary WHERE ${summaryDue})
       AND EXISTS (${liveItems})
     ORDER BY d.last_day NULLS FIRST,d.user_id
     LIMIT greatest(0, $1::integer - (SELECT attempts FROM summary_budget WHERE day=${utcDay}))
-  ) SELECT user_id FROM recipients WHERE ${due}
+  ) SELECT user_id FROM recipients WHERE ${summaryDue}
     ORDER BY last_day NULLS FIRST,user_id LIMIT 15`,[cap]);
   let deliveryFailed = false;
   for (const {user_id} of candidates.rows) {
@@ -107,7 +107,7 @@ export async function sendSummaries(pool: pg.Pool, mailer: Mailer | null, cap = 
     try {
       await client.query('BEGIN');
       const claim = await client.query(`UPDATE daily_summary SET last_day=(now() AT TIME ZONE timezone)::date
-        WHERE user_id=$1 AND ${due} RETURNING user_id`,[user_id]);
+        WHERE user_id=$1 AND ${summaryDue} RETURNING user_id`,[user_id]);
       if (!claim.rowCount) {
         await client.query('ROLLBACK');
         continue;

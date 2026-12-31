@@ -115,7 +115,7 @@ export function sha256(input: string): string {
 /**
  * Look up an active idempotency receipt without taking the per-key advisory lock.
  * Callers must already hold authorization locks before disclosing a replay, and
- * must still run checkOrReplayReceipt before performing a new mutation.
+ * must hold the receipt advisory lock before performing a new mutation.
  */
 export async function lookupReceipt(
   client: pg.ClientBase,
@@ -125,27 +125,26 @@ export async function lookupReceipt(
   methodPath: string,
   body: unknown,
 ): Promise<ReplayReceiptResult | null> {
-  const currentPathHash = sha256(methodPath);
-  const currentBodyHash = sha256(canonicalJson(body ?? {}));
+  const res = await client.query<ReceiptRow>(receiptLookupSql, [actorId, scopeId, idempotencyKey]);
+  return parseReceipt(res.rows[0], methodPath, body);
+}
 
-  const res = await client.query<{
+export const receiptLookupSql = `SELECT id, method_path_hash, body_hash, status_code, response_body
+     FROM idempotency_receipts
+     WHERE actor_id = $1 AND scope_id = $2 AND idempotency_key = $3 AND expires_at > NOW()`;
+
+export interface ReceiptRow {
     id: string;
     method_path_hash: string;
     body_hash: string;
     status_code: number;
     response_body: unknown;
-  }>(
-    `SELECT id, method_path_hash, body_hash, status_code, response_body
-     FROM idempotency_receipts
-     WHERE actor_id = $1 AND scope_id = $2 AND idempotency_key = $3 AND expires_at > NOW()`,
-    [actorId, scopeId, idempotencyKey],
-  );
+}
 
-  if (res.rows.length === 0 || !res.rows[0]) {
-    return null;
-  }
-
-  const receipt = res.rows[0];
+export function parseReceipt(receipt: ReceiptRow | undefined, methodPath: string, body: unknown): ReplayReceiptResult | null {
+  if (!receipt) return null;
+  const currentPathHash = sha256(methodPath);
+  const currentBodyHash = sha256(canonicalJson(body ?? {}));
   if (receipt.method_path_hash === currentPathHash && receipt.body_hash === currentBodyHash) {
     const responseBody =
       typeof receipt.response_body === 'string'

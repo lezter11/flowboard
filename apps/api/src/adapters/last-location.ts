@@ -1,3 +1,4 @@
+import { accessSql } from './changes.ts';
 import { activeSessions, changed } from '../services/live.ts';
 // Per-user "where I left off" pointer: users.last_project_id and users.last_board_id.
 //
@@ -87,20 +88,26 @@ export async function writeLastLocation(
   boardId: string | null,
   db: pg.Pool = getPool(),
 ): Promise<LastLocation> {
-  if (!(await canReadLocation(db, userId, projectId, boardId))) {
-    if (!(await canReadLocation(db, userId, projectId, null))) {
-      throw HttpError.notFound('Project not found.', 'NOT_FOUND');
-    }
-    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-  }
-
-  const saved = await db.query<{ members: string[] }>(
-    `UPDATE users SET last_project_id = $2, last_board_id = $3
-     WHERE id = $1
-       AND (last_project_id IS DISTINCT FROM $2 OR last_board_id IS DISTINCT FROM $3)
-     RETURNING ${activeSessions('users.id', 'members')}`,
-    [userId, projectId, boardId],
-  );
-  if (saved.rows[0]) changed('notifySessions', ...saved.rows[0].members);
+  const saved = await db.query<{ project_ok: boolean; board_ok: boolean; members: string[] | null }>(
+    `WITH viewer AS (SELECT id FROM users WHERE id=$1 AND to_jsonb(users)->>'suspended_at' IS NULL),
+     permission AS (
+       SELECT cardinality(scope.projects)>0 AS project_ok,
+              ($3::text IS NULL OR cardinality(scope.boards)>0) AS board_ok
+       FROM viewer CROSS JOIN LATERAL (
+         ${accessSql}
+         SELECT ARRAY(SELECT id FROM accessible WHERE id=$2 AND NOT archived) AS projects,
+                ARRAY(SELECT id FROM readable WHERE id=$3 AND project_id=$2 AND NOT archived) AS boards
+       ) scope
+     ), saved AS (
+       UPDATE users SET last_project_id=$2,last_board_id=$3 FROM permission
+       WHERE users.id=$1 AND project_ok AND board_ok
+         AND (last_project_id IS DISTINCT FROM $2 OR last_board_id IS DISTINCT FROM $3)
+       RETURNING ${activeSessions('users.id','members')}
+     )
+     SELECT permission.*,saved.members FROM permission LEFT JOIN saved ON true`, [userId,projectId,boardId]);
+  const row = saved.rows[0];
+  if (!row?.project_ok) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+  if (!row.board_ok) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  if (row.members) changed('notifySessions', ...row.members);
   return { projectId, boardId };
 }

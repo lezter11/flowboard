@@ -1,3 +1,4 @@
+import { cardContext, cardDetails } from '../../adapters/card-reader.ts';
 import { Hono } from 'hono';
 import { approvalRoutes } from './approval.ts';
 import {
@@ -12,12 +13,11 @@ import {
   idempotencyKeySchema,
   parseOrThrow,
 } from '@flowboard/contracts';
-import { acquireWriteGrantLock, acquireWritableProjectContextLock } from '../../adapters/rbac.ts';
-import { lockSelectedAssignees } from '../../services/assignee-locks.ts';
+import { acquireSaveLock, assertWritableSave } from '../../adapters/rbac.ts';
 import { getPool } from '../../adapters/postgres.ts';
 import { lockProjectBoardReadScope, lockTaskReader } from '../../adapters/board-grants-foundation.ts';
-import { checkOrReplayProjectWriteReceipt, checkOrReplayReceipt, lookupReceipt, saveReceipt } from '../../adapters/idempotency.ts';
-import { lockMachineCredential, lockMachineWrite } from './machine-write.ts';
+import { lookupReceipt, saveReceipt, receiptLookupSql, parseReceipt, type ReceiptRow } from '../../adapters/idempotency.ts';
+import { cacheSaveSchema, lockCardSave, lockMachineCredential, lockMachineWrite } from './machine-write.ts';
 import {
   createCard,
   getCard,
@@ -56,7 +56,7 @@ function requireIdempotencyKey(keyHeader: string | undefined): string {
 }
 
 // 1. POST /api/v1/boards/:boardId/cards: Quick card creation (CRD-01, CRD-11)
-cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenScope('cards:create'), async (c) => {
+cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, cacheSaveSchema, requireTokenScope('cards:create'), async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -73,19 +73,14 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
 
   const pool = getPool();
 
-  // Find board to resolve projectId for receipt scope
-  const boardRes = await pool.query<{ id: string; project_id: string; archived: boolean }>(
-    'SELECT id, project_id, archived FROM boards WHERE id = $1',
-    [boardId],
-  );
-  if (boardRes.rows.length === 0) {
-    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-  }
-  const projectId = boardRes.rows[0]!.project_id;
-
   const tokenProjectId = c.get('tokenProjectId');
-  if (tokenProjectId && tokenProjectId !== projectId) {
-    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  let machineProject: string | undefined;
+  if (c.get('authType') === 'token') {
+    const { rows: [board] } = await pool.query('SELECT project_id FROM boards WHERE id=$1', [boardId]);
+    if (!board || (tokenProjectId && tokenProjectId !== board.project_id)) {
+      throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+    }
+    machineProject = board.project_id;
   }
 
   const client = await pool.connect();
@@ -93,7 +88,7 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
     await client.query('BEGIN');
 
     const tokenId = c.get('tokenId');
-    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:create', { hideProjectMismatch: true });
+    const { receiptKey, source } = await lockMachineWrite(c, client, machineProject, idempotencyKey, 'cards:create', { hideProjectMismatch: true });
     // A machine operation survives client/process retries. Its receipt is bound
     // to the credential, and excludes only the transient optimistic revision.
     // The caller's raw key is never persisted for token-authenticated writes.
@@ -102,24 +97,17 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
       ? { ...semanticInput, assigneeIds: [...semanticInput.assigneeIds].sort() }
       : rawBody;
 
+    let held;
     try {
-      await acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId);
+      held = await acquireSaveLock(client, machineProject, actor.id, 'member', boardId, input.assigneeIds, receiptKey);
     } catch (error) {
       if (tokenId && error instanceof HttpError && error.status === 404) throw HttpError.notFound('Board not found.');
       throw error;
     }
-    const lockedAssignees = await lockSelectedAssignees(client, projectId, boardId, input.assigneeIds);
+    assertWritableSave(held);
+    const { projectId } = held;
     const methodPath = `/api/v1/boards/${boardId}/cards`;
-    const replay = await checkOrReplayProjectWriteReceipt(
-      client,
-      actor.id,
-      projectId,
-      'member',
-      receiptKey,
-      methodPath,
-      receiptBody,
-      boardId,
-    );
+    const replay = await lookupReceipt(client, actor.id, projectId, receiptKey, methodPath, receiptBody);
 
     if (replay) {
       await client.query('ROLLBACK');
@@ -129,7 +117,7 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
       );
     }
 
-    const card = await createCard(client, boardId, input, actor.id, source, lockedAssignees);
+    const card = await createCard(client, boardId, input, actor.id, source, held.assignees, held);
     const responseBody = { data: card };
 
     await saveReceipt(
@@ -155,13 +143,17 @@ cardsRoutes.post('/api/v1/boards/:boardId/cards', authMiddleware, requireTokenSc
 });
 
 // 2. GET /api/v1/cards/:cardId: Full card entity + referenced PersonDisplay records (CRD-03)
-cardsRoutes.get('/api/v1/cards/:cardId', authMiddleware, async (c) => {
+cardsRoutes.get('/api/v1/cards/:cardId', cardContext, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
   }
 
   const cardId = c.req.param('cardId');
+  if (c.get('snapshot')) {
+    const { card, people } = await cardDetails(c);
+    return c.json({ data: { ...card, people }, people }, 200);
+  }
   const client = await getPool().connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
@@ -187,7 +179,7 @@ cardsRoutes.get('/api/v1/cards/:cardId', authMiddleware, async (c) => {
 });
 
 // 3. PATCH /api/v1/cards/:cardId: Update card fields, including Drive document links (CRD-04, CRD-05, CRD-06, CRD-10, CRD-11)
-cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
+cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, cacheSaveSchema, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -213,55 +205,13 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
   try {
     await client.query('BEGIN');
 
-    // 1. Read card state (plain SELECT, not a lock; the adapter rechecks state under its locks) (F-05)
-    const cardLookup = await client.query<{ id: string; project_id: string; board_id: string; state: string }>(
-      'SELECT id, project_id, board_id, state FROM cards WHERE id = $1',
-      [cardId],
-    );
-
-    if (cardLookup.rows.length === 0 || cardLookup.rows[0]!.state !== 'active') {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
-    const { project_id: projectId, board_id: boardId } = cardLookup.rows[0]!;
     const methodPath = `/api/v1/cards/${cardId}`;
-
-    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:change', { hideProjectMismatch: true });
-    await withCardNotFound(() => acquireWriteGrantLock(client, projectId, actor.id, minimumRole, boardId));
-
+    const targets = assignment ? (assignment.assigned ? [assignment.userId] : []) : sessionEdit!.assigneeIds;
+    const { receiptKey, source, projectId, boardId, held } = await withCardNotFound(() =>
+      lockCardSave(c, client, actor.id, cardId, idempotencyKey, minimumRole, targets));
+    const replay = await lookupReceipt(client, actor.id, projectId, receiptKey, methodPath, receiptBody);
     if (assignment) {
-      // Check for a saved retry before locking or validating the target assignee,
-      // without taking the advisory lock ahead of the board lock.
-      let earlyReplay;
-      try {
-        earlyReplay = await lookupReceipt(client, actor.id, projectId, receiptKey, methodPath, receiptBody);
-      } catch (error) {
-        if (error instanceof HttpError && error.code === 'IDEMPOTENCY_CONFLICT') {
-          await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
-        }
-        throw error;
-      }
-      if (earlyReplay) {
-        await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
-        await client.query('ROLLBACK');
-        return c.json(
-          { ...(earlyReplay.responseBody as object), replayed: true },
-          earlyReplay.statusCode as any,
-        );
-      }
-      const lockedTarget = assignment.assigned
-        ? await withCardNotFound(() => lockSelectedAssignees(client, projectId, boardId, [assignment.userId]))
-        : undefined;
-      await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
-      const replay = await checkOrReplayReceipt(
-        client,
-        actor.id,
-        'project',
-        projectId,
-        receiptKey,
-        methodPath,
-        receiptBody,
-      );
+      const lockedTarget = assignment.assigned ? held.assignees : undefined;
       if (replay) {
         await client.query('ROLLBACK');
         return c.json(
@@ -300,20 +250,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
       return c.json(responseBody, 200);
     }
 
-    const requestedAssignees = sessionEdit!.assigneeIds;
-    const lockedAssignees = requestedAssignees === undefined ? undefined :
-      await withCardNotFound(() => lockSelectedAssignees(client, projectId, boardId, requestedAssignees));
-    await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
-    const replay = await checkOrReplayReceipt(
-      client,
-      actor.id,
-      'project',
-      projectId,
-      receiptKey,
-      methodPath,
-      receiptBody,
-    );
-
+    const lockedAssignees = sessionEdit!.assigneeIds === undefined ? undefined : held.assignees;
     if (replay) {
       if (duplicateChange) {
         // Receipts contain only the card ID. Rebuild from current access and lifecycle state.
@@ -328,7 +265,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
       );
     }
 
-    const updated = await updateCard(client, cardId, sessionEdit!, actor.id, lockedAssignees, source);
+    const updated = await updateCard(client, cardId, sessionEdit!, actor.id, lockedAssignees, source, held);
     const responseBody = { data: updated };
 
     const saved = await saveReceipt(
@@ -366,7 +303,7 @@ cardsRoutes.patch('/api/v1/cards/:cardId', authMiddleware, async (c) => {
 });
 
 // 4. POST /api/v1/cards/:cardId/move: Move card within or across columns (CRD-07, CRD-10, CRD-11)
-cardsRoutes.post('/api/v1/cards/:cardId/move', authMiddleware, async (c) => {
+cardsRoutes.post('/api/v1/cards/:cardId/move', authMiddleware, cacheSaveSchema, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -383,30 +320,10 @@ cardsRoutes.post('/api/v1/cards/:cardId/move', authMiddleware, async (c) => {
   try {
     await client.query('BEGIN');
 
-    // 1. Read card state (plain SELECT, not a lock; the adapter rechecks state under its locks) (F-05)
-    const cardLookup = await client.query<{ id: string; project_id: string; board_id: string; state: string }>(
-      'SELECT id, project_id, board_id, state FROM cards WHERE id = $1',
-      [cardId],
-    );
-
-    if (cardLookup.rows.length === 0 || cardLookup.rows[0]!.state !== 'active') {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
-    const { project_id: projectId, board_id: boardId } = cardLookup.rows[0]!;
-
-    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:change', { hideProjectMismatch: true });
+    const { receiptKey, source, projectId, held } = await withCardNotFound(() =>
+      lockCardSave(c, client, actor.id, cardId, idempotencyKey));
     const methodPath = `/api/v1/cards/${cardId}/move`;
-    const replay = await withCardNotFound(() => checkOrReplayProjectWriteReceipt(
-      client,
-      actor.id,
-      projectId,
-      'member',
-      receiptKey,
-      methodPath,
-      input,
-      boardId,
-    ));
+    const replay = await lookupReceipt(client, actor.id, projectId, receiptKey, methodPath, input);
 
     if (replay) {
       await client.query('ROLLBACK');
@@ -416,7 +333,7 @@ cardsRoutes.post('/api/v1/cards/:cardId/move', authMiddleware, async (c) => {
       );
     }
 
-    const moved = await moveCard(client, cardId, input, actor.id, undefined, source);
+    const moved = await moveCard(client, cardId, input, actor.id, undefined, source, held);
     // A change-only credential is not entitled to the card description or people.
     const responseBody = { data: c.get('authType') === 'token' ? { id: moved.id, version: moved.version } : moved };
 
@@ -449,7 +366,7 @@ cardsRoutes.post('/api/v1/cards/:cardId/move', authMiddleware, async (c) => {
 });
 
 // 4b. POST /api/v1/cards/:cardId/move-undo: Revert last move (CRD-12)
-cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, async (c) => {
+cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, cacheSaveSchema, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -469,30 +386,31 @@ cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, async (c) =>
   try {
     await client.query('BEGIN');
 
-    // 1. Lock card row
-    const cardLookup = await client.query<{ id: string; project_id: string; board_id: string; state: string; version: number }>(
-      'SELECT id, project_id, board_id, state, version FROM cards WHERE id = $1',
-      [cardId],
-    );
-
-    if (cardLookup.rows.length === 0 || cardLookup.rows[0]!.state !== 'active') {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
-    const card = cardLookup.rows[0]!;
-
+    const { held } = await withCardNotFound(() => lockCardSave(c, client, actor.id, cardId, idempotencyKey));
+    const { projectId, boardId } = held;
     const methodPath = `/api/v1/cards/${cardId}/move-undo`;
-    const replay = await withCardNotFound(() => checkOrReplayProjectWriteReceipt(
-      client,
-      actor.id,
-      card.project_id,
-      'member',
-      idempotencyKey,
-      methodPath,
-      rawBody,
-      card.board_id,
-    ));
-
+    // Re-read the version and the move fact together after any board lock wait.
+    const { rows: [undo] } = await client.query<{
+      receipt: ReceiptRow | null;
+      version: number;
+      id: string;
+      available: boolean;
+      safe_changes: {
+        fromColumnId: string;
+        fromPreviousCardId: string | null;
+        fromNextCardId: string | null;
+        undoOfActivityId?: string;
+      } | null;
+    }>(`WITH receipt AS (${receiptLookupSql})
+        SELECT (SELECT row_to_json(r) FROM receipt r) AS receipt, c.version, fact.id, fact.safe_changes,
+          EXISTS(SELECT FROM columns WHERE id=fact.safe_changes->>'fromColumnId'
+            AND board_id=c.board_id AND deleted_at IS NULL) AS available
+        FROM cards c LEFT JOIN LATERAL (
+          SELECT id,safe_changes FROM activity_log
+          WHERE card_id=c.id AND action='card_moved'
+          ORDER BY created_at DESC,id DESC LIMIT 1
+        ) fact ON true WHERE c.id=$4`, [actor.id, projectId, idempotencyKey, cardId]);
+    const replay = parseReceipt(undo?.receipt ?? undefined, methodPath, rawBody);
     if (replay) {
       await client.query('ROLLBACK');
       return c.json(
@@ -502,39 +420,24 @@ cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, async (c) =>
     }
 
     // OCC Check: If intervening work occurred, fail with 409 STALE_VERSION
-    if (card.version !== input.expectedVersion) {
+    if (undo?.version !== input.expectedVersion) {
       await client.query('ROLLBACK');
       throw HttpError.conflict('STALE_VERSION', 'Cannot undo move: card has been modified by intervening work.');
     }
 
-    // 2. Find last card_moved activity fact
-    const actRes = await client.query<{ id:string; safe_changes: any }>(
-      `SELECT id,safe_changes
-       FROM activity_log
-       WHERE card_id = $1 AND action = 'card_moved'
-       ORDER BY created_at DESC, id DESC
-       LIMIT 1`,
-      [cardId],
-    );
-
-    if (actRes.rows.length === 0 || !actRes.rows[0]?.safe_changes?.fromColumnId) {
+    if (!undo.safe_changes?.fromColumnId) {
       await client.query('ROLLBACK');
       throw HttpError.conflict('NO_PREVIOUS_MOVE', 'Cannot undo: no prior move recorded for this card.');
     }
 
-    const { fromColumnId } = actRes.rows[0].safe_changes;
-    const fact=actRes.rows[0];
-    if(fact.safe_changes.undoOfActivityId || !Object.hasOwn(fact.safe_changes,'fromPreviousCardId') ||
-      !Object.hasOwn(fact.safe_changes,'fromNextCardId')){
+    const { fromColumnId } = undo.safe_changes;
+    if(undo.safe_changes.undoOfActivityId || !Object.hasOwn(undo.safe_changes,'fromPreviousCardId') ||
+      !Object.hasOwn(undo.safe_changes,'fromNextCardId')){
       throw HttpError.conflict('NO_PREVIOUS_MOVE','This move was already undone or lacks a safe original position.');
     }
 
     // Verify destination column still exists and is on the same board
-    const colRes = await client.query<{ id: string }>(
-      `SELECT id FROM columns WHERE id = $1 AND board_id = $2 AND deleted_at IS NULL`,
-      [fromColumnId, card.board_id],
-    );
-    if (colRes.rows.length === 0) {
+    if (!undo.available) {
       await client.query('ROLLBACK');
       throw HttpError.conflict('DESTINATION_COLUMN_MISSING', 'Previous column no longer exists.');
     }
@@ -546,13 +449,13 @@ cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, async (c) =>
       cardId,
       {
         toColumnId: fromColumnId,
-        previousCardId: fact.safe_changes.fromPreviousCardId,
-        nextCardId: fact.safe_changes.fromNextCardId,
+        previousCardId: undo.safe_changes.fromPreviousCardId,
+        nextCardId: undo.safe_changes.fromNextCardId,
         expectedVersion: input.expectedVersion,
         expectedBoardVersion: input.expectedBoardVersion,
       },
       actor.id,
-      {undoOfActivityId:fact.id},
+      {undoOfActivityId:undo.id}, undefined, held,
     ); } catch(error) {
       if(error instanceof HttpError && error.status===422)throw HttpError.conflict('STALE_BOARD_VERSION','The original card position changed. Refresh and move the card manually.');
       throw error;
@@ -563,7 +466,7 @@ cardsRoutes.post('/api/v1/cards/:cardId/move-undo', authMiddleware, async (c) =>
       client,
       actor.id,
       'project',
-      card.project_id,
+      projectId,
       idempotencyKey,
       methodPath,
       rawBody,

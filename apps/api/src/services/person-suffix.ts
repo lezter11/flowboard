@@ -29,9 +29,7 @@ export function nameKey(name: string): string {
 }
 
 /** Maps each member id that needs a number (2 or more) to that number. Unique names are absent. */
-export async function projectNameSuffixes(db: pg.Pool | pg.ClientBase, projectId: string): Promise<Map<string, number>> {
-  const res = await db.query<{ user_id: string; display_name: string; is_owner: boolean; joined_at: Date }>(
-    `SELECT u.id AS user_id, u.display_name, TRUE AS is_owner, w.created_at AS joined_at, u.id AS tiebreak
+export const suffixSql = `SELECT u.id AS user_id, u.display_name, TRUE AS is_owner, w.created_at AS joined_at, u.id AS tiebreak
      FROM projects p
      JOIN workspaces w ON w.id = p.workspace_id
      JOIN users u ON u.id = w.owner_id
@@ -42,7 +40,11 @@ export async function projectNameSuffixes(db: pg.Pool | pg.ClientBase, projectId
      JOIN projects p ON p.id = pm.project_id
      JOIN workspaces w ON w.id = p.workspace_id
      JOIN users u ON u.id = pm.user_id
-     WHERE pm.project_id = $1 AND pm.status = 'active' AND pm.user_id <> w.owner_id`,
+     WHERE pm.project_id = $1 AND pm.status = 'active' AND pm.user_id <> w.owner_id`;
+
+export async function projectNameSuffixes(db: pg.Pool | pg.ClientBase, projectId: string): Promise<Map<string, number>> {
+  const res = await db.query<{ user_id: string; display_name: string; is_owner: boolean; joined_at: Date }>(
+    suffixSql,
     [projectId],
   );
   return computeNameSuffixes(res.rows);

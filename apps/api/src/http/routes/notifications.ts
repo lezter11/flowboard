@@ -1,3 +1,5 @@
+import { notificationPage, notificationResult } from '../../adapters/notifications.ts';
+import { pageAuth } from '../middleware/page.ts';
 import { Hono } from 'hono';
 import { notificationQuerySchema, parseOrThrow } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
@@ -15,7 +17,7 @@ export const notificationsRoutes = new Hono();
 notificationsRoutes.get('/notifications/health', (c) => c.json({ data: { status: 'ok' } }));
 
 // 1. GET /notifications: Inbox list with pagination and unread filter (NTF-01, NTF-02)
-notificationsRoutes.get('/notifications', authMiddleware, async (c) => {
+notificationsRoutes.get('/notifications', pageAuth(c => notificationPage(parseOrThrow(notificationQuerySchema,c.req.query()))), async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -24,7 +26,8 @@ notificationsRoutes.get('/notifications', authMiddleware, async (c) => {
   const {limit, cursor, unreadOnly} = parseOrThrow(notificationQuerySchema, c.req.query());
 
   const pool = getPool();
-  const result = await listNotifications(pool, actor.id, { limit, cursor, unreadOnly });
+  const page = c.get("snapshot");
+  const result = page ? notificationResult(page as Parameters<typeof notificationResult>[0], actor.id, {limit, cursor, unreadOnly}) : await listNotifications(pool, actor.id, { limit, cursor, unreadOnly });
 
   return c.json({
     data: result.data,

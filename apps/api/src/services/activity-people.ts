@@ -1,3 +1,5 @@
+import type { Context } from 'hono';
+import { cardRead } from '../adapters/card-reader.ts';
 import type pg from 'pg';
 import type { PersonDisplay, Role } from '@flowboard/contracts';
 import { computeNameSuffixes, withNameSuffix } from './person-suffix.ts';
@@ -22,7 +24,7 @@ export function activityAssigneeReferences(changes:Record<string,unknown>|null):
 /** Called only after the feed's current access check and bounded page selection.
  * Two database reads cover all actors/references, not one group per identity.
  */
-export async function loadActivityPeople(db:pg.Pool|pg.ClientBase,rows:readonly HistoryRow[]){
+export async function loadActivityPeople(db:pg.Pool|pg.ClientBase,rows:readonly HistoryRow[],context?:Context){
   if(rows.length>100)throw new Error('Activity identity lookup requires a bounded page.');
   const requested=new Map<string,{project_id:string;user_id:string;is_actor:boolean}>();
   for(const row of rows){
@@ -35,10 +37,11 @@ export async function loadActivityPeople(db:pg.Pool|pg.ClientBase,rows:readonly 
   }
   const people=new Map<string,{person:PersonDisplay;referenceAllowed:boolean}>();
   if(requested.size){
-    const identities=await db.query<{
+    type Identities = {
       project_id:string;user_id:string;display_name:string;avatar_url:string|null;
       scoped_role:Role;active_in_project:boolean;reference_allowed:boolean;
-    }>(`/* activity_people_batch */
+    };
+    const identitiesSql = `/* activity_people_batch */
       WITH requested AS (SELECT * FROM jsonb_to_recordset($1::jsonb)
         AS r(project_id text,user_id text,is_actor boolean))
       SELECT r.project_id,u.id AS user_id,u.display_name,u.avatar_url,
@@ -48,17 +51,30 @@ export async function loadActivityPeople(db:pg.Pool|pg.ClientBase,rows:readonly 
       FROM requested r JOIN projects p ON p.id=r.project_id
       JOIN workspaces w ON w.id=p.workspace_id JOIN users u ON u.id=r.user_id
       LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=u.id
-      WHERE r.is_actor OR w.owner_id=u.id OR pm.user_id IS NOT NULL`,[JSON.stringify([...requested.values()])]);
-    const projects=[...new Set(rows.map(row=>row.project_id))];
-    const names=await db.query<{project_id:string;user_id:string;display_name:string;is_owner:boolean;joined_at:Date}>(
-      `/* activity_name_suffixes_batch */
+      WHERE r.is_actor OR w.owner_id=u.id OR pm.user_id IS NOT NULL`;
+    type Names = {project_id:string;user_id:string;display_name:string;is_owner:boolean;joined_at:Date};
+    const namesSql = `/* activity_name_suffixes_batch */
        SELECT p.id AS project_id,u.id AS user_id,u.display_name,TRUE AS is_owner,w.created_at AS joined_at
        FROM projects p JOIN workspaces w ON w.id=p.workspace_id JOIN users u ON u.id=w.owner_id WHERE p.id=ANY($1::text[])
        UNION ALL
        SELECT pm.project_id,u.id,u.display_name,FALSE,pm.created_at
        FROM project_memberships pm JOIN projects p ON p.id=pm.project_id
        JOIN workspaces w ON w.id=p.workspace_id JOIN users u ON u.id=pm.user_id
-       WHERE pm.project_id=ANY($1::text[]) AND pm.status='active' AND pm.user_id<>w.owner_id`,[projects]);
+       WHERE pm.project_id=ANY($1::text[]) AND pm.status='active' AND pm.user_id<>w.owner_id`;
+    const projects=[...new Set(rows.map(row=>row.project_id))];
+    const ids=JSON.stringify([...requested.values()]);
+    let identities: {rows:Identities[]};
+    let names: {rows:Names[]};
+    if (context) {
+      const batch = await cardRead<{people:Identities[]; names:Names[]}>(context,
+        `ARRAY(SELECT row_to_json(person) FROM (${identitiesSql.replace('$1','$6')}) person) AS people,
+         ARRAY(SELECT row_to_json(person) FROM (${namesSql.replaceAll('$1','$7')}) person) AS names`, [ids,projects]);
+      identities = {rows:batch.people};
+      names = {rows:batch.names};
+    } else {
+      identities=await db.query<Identities>(identitiesSql,[ids]);
+      names=await db.query<Names>(namesSql,[projects]);
+    }
     const candidates=new Map<string,typeof names.rows>();
     for(const row of names.rows){const list=candidates.get(row.project_id)??[];list.push(row);candidates.set(row.project_id,list);}
     const suffixes=new Map([...candidates].map(([projectId,candidate])=>[projectId,computeNameSuffixes(candidate)]));

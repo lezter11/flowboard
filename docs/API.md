@@ -93,6 +93,8 @@ Grant check and mutation serialize under a common lock order: owner/workspace or
 
 The only update is the text `changed`. Check /changes immediately. Send `ping` for `pong`. Other application messages close the connection. Close 4002 means more than 20 tabs: keep regular checks and wait ten minutes. On close 4001, check the session and access before subscribing again. The hub closes the oldest connection above 20 per person and refuses connections at 5,000. Private socket attachments are limited to 8,192 bytes (Cloudflare allows 16,384).
 
+Browser page reads (session, board, first unfiltered notifications page, pinned boards and project boards) may carry `X-Flowboard-Snapshot`. It is an opaque token for exactly the data in that answer and equals the matching /changes token while nothing has changed. Do not build or parse it outside the web app.
+
 While live updates are on, GET /session and GET /changes carry `X-Flowboard-Live: on`. Connect only then, and disconnect when it is missing. The disabled route returns 404. With live updates on, missing upgrades return 426, wrong or absent origins and machine credentials return 403, and invalid or expired sessions return 401. Invalid queries return 422. Oversize access lists return 413. More than 60 connections a minute for one sign-in return 429. Connecting that takes over 10 seconds returns 504. A full hub returns 503. Keep checking every 60 seconds while connected. Return to regular polling on refusal or disconnect. No write depends on delivery. Implicit changes such as midnight still need the periodic check.
 
 ## Browser change checks

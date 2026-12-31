@@ -21,9 +21,7 @@ export interface LockedAssignees {
 export async function lockSelectedAssignees(
   client: pg.ClientBase, projectId: string, boardId: string, userIds: string[],
 ): Promise<LockedAssignees> {
-  if (userIds.length > 20 || new Set(userIds).size !== userIds.length) {
-    throw validationError('Provide at most 20 unique assignees.', { issues: [{ path: 'assigneeIds', message: 'At most 20 unique assignees are allowed' }] });
-  }
+  validateAssigneeIds(userIds);
   if (!userIds.length) return { client,projectId,boardId,userIds: [],reasons: [] };
   const owner = await client.query<{ owner_id: string }>(
     `SELECT w.owner_id FROM projects p JOIN workspaces w ON w.id=p.workspace_id
@@ -40,11 +38,24 @@ export async function lockSelectedAssignees(
     `SELECT user_id FROM board_grants WHERE project_id=$1 AND board_id=$2 AND user_id=ANY($3::text[])
      ORDER BY user_id FOR SHARE`, [projectId, boardId, ids],
   );
-  const byUser = new Map(memberships.rows.map(row => [row.user_id,row]));
-  const granted = new Set(grants.rows.map(row => row.user_id));
+  return selectedAssignees(client, projectId, boardId, userIds, owner.rows[0].owner_id, memberships.rows, grants.rows);
+}
+
+export function validateAssigneeIds(userIds: string[]) {
+  if (userIds.length > 20 || new Set(userIds).size !== userIds.length) {
+    throw validationError('Provide at most 20 unique assignees.', { issues: [{ path: 'assigneeIds', message: 'At most 20 unique assignees are allowed' }] });
+  }
+}
+
+export function selectedAssignees(
+  client: pg.ClientBase, projectId: string, boardId: string, userIds: string[], ownerId: string,
+  memberships: { user_id: string; role: string; status: string }[], grants: { user_id: string }[],
+): LockedAssignees {
+  const byUser = new Map(memberships.map(row => [row.user_id,row]));
+  const granted = new Set(grants.map(row => row.user_id));
   const reasons: Array<{ userId: string; reason: AssigneeIneligibilityReason }> = [];
   for (const userId of userIds) {
-    if (userId === owner.rows[0].owner_id) continue;
+    if (userId === ownerId) continue;
     const membership = byUser.get(userId);
     if (!membership || membership.status !== 'active') reasons.push({ userId, reason: 'not_active' });
     else if (membership.role === 'viewer') reasons.push({ userId, reason: 'viewer' });

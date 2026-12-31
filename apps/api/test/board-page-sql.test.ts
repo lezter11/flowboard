@@ -7,6 +7,14 @@ test('board reads correlate detail lookups to the selected page and bound snapsh
   const pages: string[] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     if (sql.includes("to_regclass('project_github_connections')")) return { rows: [{ ready: true }] };
+    if (sql.includes('AS board') && sql.includes('ROW_NUMBER()')) {
+      pages.push(sql);
+      assert.equal(params.at(-1), 5);
+      return { rows: [{ board: {
+        bRes: [{ id:'board', project_id:'project', created_at:new Date(0), updated_at:new Date(0), timezone:'UTC' }],
+        colsRes: [], cardsQueryRes: [], peopleRes: [], names: [],
+      } }] };
+    }
     if (/FROM boards b|SELECT p.id, w.owner_id/.test(sql)) {
       return { rows: [{ id: 'board', project_id: 'project', owner_id: 'actor', created_at: new Date(0), updated_at: new Date(0), timezone: 'UTC' }] };
     }

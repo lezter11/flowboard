@@ -1,3 +1,4 @@
+import { pageAuth } from '../middleware/page.ts';
 import { schemaReady } from '../../adapters/schema-ready.ts';
 import { Hono } from 'hono';
 import {
@@ -9,26 +10,32 @@ import { HttpError } from '../errors.ts';
 
 export const guideRoutes = new Hono();
 
+const guideAccess = `COALESCE(
+      has_table_privilege(to_regclass('user_guides'), 'SELECT') AND
+      has_table_privilege(to_regclass('user_guides'), 'INSERT'), false)`;
+
 // Retry until ready so a running Worker sees the upgrade immediately.
 async function available(pool: ReturnType<typeof getPool>): Promise<boolean> {
   return schemaReady('guides', async () => {
-    return (await pool.query(`SELECT COALESCE(
-      has_table_privilege(to_regclass('user_guides'), 'SELECT') AND
-      has_table_privilege(to_regclass('user_guides'), 'INSERT'), false) AS ready`)).rows[0].ready;
+    return (await pool.query(`SELECT ${guideAccess} AS ready`)).rows[0].ready;
   });
 }
 
-guideRoutes.get('/', authMiddleware, async (c) => {
+guideRoutes.get('/', pageAuth(async (c, probe) => ({
+  select: `(SELECT account.newcomer FROM (SELECT created_at >= TIMESTAMPTZ '2026-12-26 00:00:00+00' AS newcomer FROM users WHERE id=viewer.id) account) AS newcomer,
+    ${!probe || await available(getPool(c)) ? `CASE WHEN ${guideAccess} THEN ARRAY(SELECT guide_id FROM user_guides WHERE user_id=viewer.id ORDER BY guide_id) END` : 'NULL'} AS seen`
+})), async (c) => {
   const actor = c.get('actor');
   if (!actor) throw HttpError.unauthorized();
   const pool = getPool(c);
-  const account = await pool.query<{ newcomer: boolean }>(
+  const page = c.get("snapshot");
+  const account = page ? {rows:[{newcomer:page.newcomer}]} : await pool.query<{ newcomer: boolean }>(
     "SELECT created_at >= TIMESTAMPTZ '2026-12-26 00:00:00+00' AS newcomer FROM users WHERE id=$1",
     [actor.id],
   );
   if (!account.rows[0]) throw HttpError.unauthorized();
-  const ready = await available(pool);
-  const seen = ready ? (await pool.query<{ guide_id: GuideId }>(
+  const ready = page ? !!page.seen : await available(pool);
+  const seen = page ? (page.seen ?? []) as GuideId[] : ready ? (await pool.query<{ guide_id: GuideId }>(
     'SELECT guide_id FROM user_guides WHERE user_id=$1 ORDER BY guide_id', [actor.id],
   )).rows.map(row => row.guide_id) : [];
   const data: GuidesResponse = {

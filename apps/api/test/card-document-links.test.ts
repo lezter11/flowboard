@@ -137,32 +137,28 @@ async function waitForBlockedQuery(
   assert.fail(`Expected a PostgreSQL query blocked by backend ${blockerPid}`);
 }
 
-test('mounted card detail holds the board grant through response assembly', async t => {
+test('card detail waiting when access is removed is refused, and removal does not wait for it', async t => {
   const f = await lifecycleFixture(t);
   await data(await f.request('PATCH', path, 'owner', { expectedVersion: 1, documentLinks: links }));
+  assert.equal((await f.request('GET', path, 'member')).status, 200);
   const blocker = await f.pool.connect();
   let read: Promise<Response> | undefined;
-  let revoke: Promise<Response> | undefined;
   try {
     await blocker.query('BEGIN');
     const blockerPid = (await blocker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
-    // Card creator is read after the other detail fields have been assembled.
+    // Only the second statement reads the creator, after the first one allowed the card.
     await blocker.query('LOCK TABLE activity_log IN ACCESS EXCLUSIVE MODE');
     read = Promise.resolve(f.request('GET', path, 'member'));
-    const readerPid = await waitForBlockedQuery(f, blockerPid);
-
-    const member = f.actors.member!.user.id;
-    revoke = Promise.resolve(f.request('DELETE', `/boards/brd/grants/${member}`, 'owner', { expectedAccessRevision: '1' }));
-    await waitForBlockedQuery(f, readerPid);
-
+    await waitForBlockedQuery(f, blockerPid);
+    await f.pool.query("DELETE FROM board_grants WHERE board_id='brd' AND user_id=$1", [f.actors.member!.user.id]);
     await blocker.query('COMMIT');
-    assert.deepEqual((await data(await read)).documentLinks, links);
-    assert.equal((await data(await revoke)).changed, true);
-    assert.equal((await f.request('GET', path, 'member')).status, 404);
+    const response = await read;
+    assert.equal(response.status, 404);
+    assert.equal((await response.text()).includes(links[0]!.title), false);
   } finally {
     await blocker.query('ROLLBACK').catch(() => {});
     blocker.release();
-    await Promise.allSettled([read, revoke]);
+    await Promise.allSettled([read]);
   }
 });
 
@@ -197,20 +193,19 @@ test('mounted card detail reads current links when new access follows link remov
   }
 });
 
-test('mounted card detail waits for a preceding revocation and returns the concealed 404', async t => {
+test('card detail does not wait for an uncommitted revocation, and is hidden once it commits', async t => {
   const f = await lifecycleFixture(t);
   await data(await f.request('PATCH', path, 'owner', { expectedVersion: 1, documentLinks: links }));
   const revoker = await f.pool.connect();
   let read: Promise<Response> | undefined;
   try {
     await revoker.query('BEGIN');
-    const revokerPid = (await revoker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
     await revoker.query('DELETE FROM board_grants WHERE board_id = $1 AND user_id = $2', ['brd', f.actors.member!.user.id]);
     read = Promise.resolve(f.request('GET', path, 'member'));
-    await waitForBlockedQuery(f, revokerPid);
+    assert.equal((await read).status, 200, 'an uncommitted removal has not happened yet');
 
     await revoker.query('COMMIT');
-    const result = await read;
+    const result = await f.request('GET', path, 'member');
     const missing = await f.request('GET', '/cards/missing', 'member');
     assert.equal(result.status, 404);
     assert.equal(missing.status, 404);

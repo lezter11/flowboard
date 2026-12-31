@@ -78,18 +78,14 @@ export const visibleNotification = (actor = '$1') => `n.user_id=${actor} AND EXI
     ))
 )`;
 
-async function notificationScopeDigest(db: pg.ClientBase | pg.Pool, actorId: string): Promise<string> {
-  const scope = await db.query<{ project_id: string; board_id: string | null; access_revision: string | null }>(
-    `SELECT p.id AS project_id,b.id AS board_id,b.access_revision
+const scopeSql = `SELECT p.id AS project_id,b.id AS board_id,b.access_revision
      FROM projects p JOIN workspaces w ON w.id=p.workspace_id
      LEFT JOIN boards b ON b.project_id=p.id AND b.workspace_id=p.workspace_id
      WHERE w.owner_id=$1 OR (EXISTS (
        SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=$1 AND pm.status='active')
        AND b.id IS NOT NULL AND EXISTS (
          SELECT 1 FROM board_grants g WHERE g.board_id=b.id AND g.project_id=p.id AND g.workspace_id=p.workspace_id AND g.user_id=$1))
-     ORDER BY p.id,b.id`, [actorId]);
-  return createHash('sha256').update(JSON.stringify({ actorId, scope: scope.rows })).digest('hex');
-}
+     ORDER BY p.id,b.id`;
 
 export interface ListNotificationsOptions {
   limit?: number | undefined;
@@ -116,32 +112,61 @@ export async function listNotifications(
   actorId: string,
   options?: ListNotificationsOptions,
 ): Promise<ListNotificationsResponse> {
-  return inNotificationTransaction(poolOrClient ?? getPool(), async (client) => {
-    const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
-    const unreadOnly = options?.unreadOnly === true;
-    const scopeDigest = await notificationScopeDigest(client, actorId);
-    const cursor = options?.cursor
-      ? decodeNotificationCursor(options.cursor, actorId, scopeDigest, unreadOnly) : undefined;
-    const result = await client.query<NotificationRow & { cursor_time: string }>(
-      `SELECT n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at,
+  const page = notificationPage(options);
+  const result = await (poolOrClient ?? getPool()).query(
+    `SELECT ${page.select} FROM (SELECT $1::text AS id) viewer WHERE $2::text IS NULL AND $3::text IS NULL
+       AND $4::text IS NULL AND $5::text IS NULL`, [actorId,null,null,null,null,...page.values]);
+  return notificationResult(result.rows[0], actorId, options);
+}
+
+export function notificationPage(options?: ListNotificationsOptions) {
+  const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
+  const unreadOnly = options?.unreadOnly === true;
+  // Validate the shape before binding the tuple. Check identity and scope against the same snapshot below.
+  let cursor;
+  if (options?.cursor) {
+    try {
+      const value = options.cursor;
+      if (value.length > 4096) throw new Error();
+      const raw = JSON.parse(atob(value.replace(/-/g, '+').replace(/_/g, '/'))) as NotificationCursor;
+      cursor = decodeNotificationCursor(value, raw.userId, raw.scopeDigest, unreadOnly);
+    } catch {
+      throw HttpError.conflict('STALE_CURSOR', 'Notification cursor is invalid or belongs to another user.');
+    }
+  }
+  return {
+    // The change token covers the plain first page only.
+    ...(unreadOnly || cursor ? {} : { scope: 'notifications' as const }),
+    values: [unreadOnly, cursor?.createdAt ?? null, cursor?.id ?? null, limit+1],
+    select: `ARRAY(SELECT row_to_json(g) FROM (${scopeSql.replaceAll('$1','viewer.id')}) g) AS grants,
+      ARRAY(SELECT row_to_json(item) FROM (SELECT n.id,n.user_id,n.type,n.title,n.body,n.link,n.read,n.created_at,
          to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
        FROM notifications n
-       WHERE ${visibleNotification()}
-         AND ($2::boolean=FALSE OR n.read=FALSE)
-         AND ($3::timestamptz IS NULL OR (n.created_at,n.id)<($3::timestamptz,$4::text))
-       ORDER BY n.created_at DESC,n.id DESC LIMIT $5`,
-      [actorId, unreadOnly, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
-    );
-    const rows = result.rows.slice(0, limit);
+       WHERE ${visibleNotification('viewer.id')}
+         AND ($6::boolean=FALSE OR n.read=FALSE)
+         AND ($7::timestamptz IS NULL OR (n.created_at,n.id)<($7::timestamptz,$8::text))
+       ORDER BY n.created_at DESC,n.id DESC LIMIT $9) item) AS items`
+  };
+}
+
+export function notificationResult(page: {
+  grants: unknown[];
+  items: (NotificationRow & { cursor_time: string })[];
+}, actorId: string, options?: ListNotificationsOptions): ListNotificationsResponse {
+    const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
+    const unreadOnly = options?.unreadOnly === true;
+    const scopeDigest = createHash('sha256').update(JSON.stringify({ actorId, scope: page.grants })).digest('hex');
+    if (options?.cursor) decodeNotificationCursor(options.cursor, actorId, scopeDigest, unreadOnly);
+    const rows = page.items.slice(0, limit);
     const last = rows.at(-1);
     return {
       data: rows.map(toNotification),
-      nextCursor: result.rows.length > limit && last ? encodeNotificationCursor({
+      nextCursor: page.items.length > limit && last ? encodeNotificationCursor({
         v: 2, userId: actorId, scopeDigest, unreadOnly,
         createdAt: last.cursor_time, id: last.id,
       }) : null,
     };
-  });
+
 }
 
 type NotificationRow = {

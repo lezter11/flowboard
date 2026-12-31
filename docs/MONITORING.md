@@ -36,7 +36,7 @@ The Pages host forwards the exact `/health/live` and `/health/ready` paths to it
 
 ---
 
-> **Right after a release:** `/health/jobs` says "late" until the first scheduled job has run, at most 5 minutes. Run the uptime check by hand after that.
+> **Right after a release:** `/health/jobs` says "late" until the first scheduled job has run, at most 15 minutes. Run the uptime check by hand after that.
 
 ### How fast is it?
 

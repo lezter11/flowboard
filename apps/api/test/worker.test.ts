@@ -292,8 +292,17 @@ test('local workerd: scheduled callback runs purge and outbox jobs against the i
       if (String(args[0]).includes("to_regclass('project_github_connections')")) probes++;
       return Reflect.apply(query, this, args);
     });
+    // The GitHub job runs only when it has something to remove; its readiness answer is kept between runs.
+    const oldPull = (id: string, number: number) => setupPool.query(`INSERT INTO github_pull_requests
+      (id,workspace_id,project_id,repository_id,repository,number,url,title,state,github_updated_at,updated_at)
+      VALUES ($1,'ws_wkr','p_wkr',1,'a/b',$2,'https://github.com/a/b/pull/' || $2::int,'t','merged',now()-interval '400 days',now()-interval '400 days')`, [id, number]);
     await worker.scheduled({ scheduledTime: Date.now() }, env);
-    await worker.scheduled({ scheduledTime: Date.now() }, env);
+    assert.equal(probes, 0, 'no GitHub work, no GitHub check');
+    for (const number of [1, 2]) {
+      await oldPull(`pr_${number}`, number);
+      await worker.scheduled({ scheduledTime: Date.now() }, env);
+      assert.equal((await setupPool.query('SELECT FROM github_pull_requests')).rowCount, 0);
+    }
     assert.equal(probes, 1);
     const kept = await setupPool.query<{ id: string }>('SELECT id FROM outbox ORDER BY id');
     assert.deepEqual(kept.rows.map((r) => r.id), ['out_new'], 'the 40-day-old settled row was purged by the scheduled job');

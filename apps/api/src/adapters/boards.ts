@@ -1,8 +1,9 @@
+import { accessSql } from './changes.ts';
 import { activeSessions, boardReaders, changed } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
 import { githubTablesReady } from './github.ts';
 import { boardTemplate, type BoardTemplateId } from '@flowboard/contracts';
-import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
+import { computeNameSuffixes, suffixSql, projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { HttpError } from '../http/errors.ts';
@@ -302,7 +303,22 @@ export async function listProjectBoards(
     );
   }
 
-  const boards: Board[] = res.rows.map((row) => ({
+  return boardList(res.rows);
+}
+
+export function boardList(rows: {
+    id: string;
+    workspace_id: string;
+    project_id: string;
+    name: string;
+    description: string | null;
+    structure_version: number;
+    snapshot_version: number;
+    archived: boolean;
+    created_at: Date;
+    updated_at: Date;
+  }[]) {
+  const boards: Board[] = rows.map((row) => ({
     id: row.id,
     workspaceId: row.workspace_id,
     projectId: row.project_id,
@@ -1066,7 +1082,7 @@ function buildCardFilterClauses(
     dueFrom?: string | undefined;
     dueTo?: string | undefined;
   },
-  asOfDate: string,
+  asOfDate: string | null,
   paramStartIndex: number,
 ): { sql: string; params: unknown[] } {
   const clauses: string[] = [];
@@ -1094,15 +1110,17 @@ function buildCardFilterClauses(
   }
 
   if (filters.due) {
+    const date = asOfDate === null ? 'target.today' : `$${paramIdx}::date`;
+    if (filters.due !== 'none' && asOfDate !== null) {
+      params.push(asOfDate);
+      paramIdx++;
+    }
     if (filters.due === 'overdue') {
-      clauses.push(`c.due_date IS NOT NULL AND c.due_date < $${paramIdx++}::date AND col.category != 'done'`);
-      params.push(asOfDate);
+      clauses.push(`c.due_date IS NOT NULL AND c.due_date < ${date} AND col.category != 'done'`);
     } else if (filters.due === 'today') {
-      clauses.push(`c.due_date = $${paramIdx++}::date`);
-      params.push(asOfDate);
+      clauses.push(`c.due_date = ${date}`);
     } else if (filters.due === 'upcoming') {
-      clauses.push(`c.due_date > $${paramIdx++}::date`);
-      params.push(asOfDate);
+      clauses.push(`c.due_date > ${date}`);
     } else if (filters.due === 'none') {
       clauses.push(`c.due_date IS NULL`);
     }
@@ -1125,8 +1143,8 @@ function buildCardFilterClauses(
 // Correlate each lookup to a card after pagination. Separate aggregates avoid
 // multiplying counts when a card has both comments and images.
 // Only inspect links for the authorized page. Match the drawer's newest-first order.
-async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page'): Promise<string> {
-  if (!(await githubTablesReady(db))) return 'NULL AS pull_request';
+async function pullSummary(db: pg.Pool | pg.ClientBase, alias: 'f' | 'page', probe = true): Promise<string> {
+  if (probe && !(await githubTablesReady(db))) return 'NULL AS pull_request';
   return `(SELECT json_build_object('state', pr.state, 'count', count(*) OVER ())
     FROM card_pull_requests cp JOIN github_pull_requests pr
       ON pr.id = cp.pull_request_id AND pr.project_id = cp.project_id AND pr.workspace_id = cp.workspace_id
@@ -1156,56 +1174,10 @@ function pageCardDetails(alias: 'f' | 'page', hasApproval: boolean): string {
           WHERE card_id = ${alias}.id ORDER BY user_id ASC) AS assignee_ids`;
 }
 
-/**
- * BRD-03: Get bounded consistent board snapshot.
- * Multi-query executed under a consistent snapshot while holding the actor's
- * board grant. Revocation must wait until this snapshot finishes.
- */
-export async function getBoardSnapshot(
-  pool: pg.Pool,
-  boardId: string,
-  actorId: string,
-  query?: BoardSnapshotQuery,
-): Promise<BoardSnapshotData> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-    // Acquire authorization locks before reading private board data. A plain
-    // SELECT inside a repeatable-read snapshot could retain a revoked grant.
-    await lockBoardAccess(client, boardId, actorId);
-
-    // 1. Fetch board and workspace details
-    const bRes = await client.query<{
-      id: string;
-      workspace_id: string;
-      project_id: string;
-      name: string;
-      structure_version: number;
-      snapshot_version: number;
-      archived: boolean;
-      created_at: Date;
-      updated_at: Date;
-      access_revision: string;
-      timezone: string;
-      description: string | null;
-    }>(
-      `SELECT b.id, b.workspace_id, b.project_id, b.name, b.description,
-              b.structure_version, b.snapshot_version, b.archived,
-              b.created_at, b.updated_at, b.access_revision::text, w.timezone
-       FROM boards b
-       JOIN workspaces w ON w.id = b.workspace_id
-       WHERE b.id = $1`,
-      [boardId],
-    );
-
-    if (bRes.rows.length === 0 || !bRes.rows[0]) {
-      throw HttpError.notFound('Board not found.', 'NOT_FOUND');
-    }
-
-    const bRow = bRes.rows[0];
-
-    const asOfDate = getWorkspaceToday(bRow.timezone);
+/** The access predicate and every collection use the same statement snapshot. */
+export async function boardPage(pool: pg.Pool, boardId: string, query: BoardSnapshotQuery | undefined, probe: boolean) {
     const cardLimit = Math.max(1, Math.min(query?.cardLimitPerColumn ?? 10, 15));
+    const today = "target.today";
 
     const filterClauses = buildCardFilterClauses(
       {
@@ -1214,68 +1186,36 @@ export async function getBoardSnapshot(
         assigneeId: query?.assigneeId,
         due: query?.due,
       },
-      asOfDate,
-      2,
+      null,
+      7,
     );
 
-    // One row per live column, including empty ones. Only matching counts use page filters.
-    const today = '$' + (2 + filterClauses.params.length) + '::date';
-    const colsRes = await client.query<{
-      id: string;
-      board_id: string;
-      name: string;
-      category: 'todo' | 'active' | 'done';
-      color: string;
-      tone: ColumnTone | null;
-      position: number;
-      active: string;
-      matching: string;
-      overdue: string;
-      due_soon: string;
-    }>(
-      `SELECT col.id, col.board_id, col.name, col.category, col.color, col.tone, col.position,
+    const hasApproval = !probe || await approvalColumnReady(pool);
+    const cardsParamStart = 7 + filterClauses.params.length;
+    const select = `(SELECT row_to_json(snapshot) FROM (
+      SELECT b.*, (statement_timestamp() AT TIME ZONE w.timezone)::date AS today
+      FROM readable b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=$6
+    ) target CROSS JOIN LATERAL (
+      SELECT
+    ARRAY(SELECT row_to_json(item) FROM (SELECT b.id, b.workspace_id, b.project_id, b.name, b.description,
+              b.structure_version, b.snapshot_version, b.archived,
+              b.created_at, b.updated_at, b.access_revision::text, w.timezone
+       FROM readable b
+       JOIN workspaces w ON w.id = b.workspace_id
+       WHERE b.id = $6) item) AS "bRes",
+    ARRAY(SELECT row_to_json(item) FROM (SELECT col.id, col.board_id, col.name, col.category, col.color, col.tone, col.position,
               COUNT(c.id) AS active,
               COUNT(c.id) FILTER (WHERE TRUE ${filterClauses.sql}) AS matching,
-              COUNT(*) FILTER (WHERE c.board_id = $1 AND col.category <> 'done'
+              COUNT(*) FILTER (WHERE c.board_id = target.id AND col.category <> 'done'
                 AND c.due_date < ${today}) AS overdue,
-              COUNT(*) FILTER (WHERE c.board_id = $1 AND col.category <> 'done'
+              COUNT(*) FILTER (WHERE c.board_id = target.id AND col.category <> 'done'
                 AND c.due_date BETWEEN ${today} AND (${today} + 7)) AS due_soon
        FROM columns col
        LEFT JOIN cards c ON c.column_id = col.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
-       WHERE col.board_id = $1 AND col.deleted_at IS NULL
+       WHERE col.board_id = target.id AND col.deleted_at IS NULL
        GROUP BY col.id
-       ORDER BY col.position ASC`,
-      [boardId, ...filterClauses.params, asOfDate],
-    );
-    const columnsList = colsRes.rows;
-    const dueCounts = { overdue: 0, dueSoon: 0 };
-
-    // Matching counts in this same snapshot tell us whether another page exists.
-    const hasApproval = await approvalColumnReady(client);
-    const cardsParamStart = 2 + filterClauses.params.length;
-    const cardsQueryRes = await client.query<{
-      id: string;
-      board_id: string;
-      column_id: string;
-      title: string;
-      priority: Priority;
-      due_date: string | null;
-      position: string;
-      version: number;
-      created_at: Date;
-      updated_at: Date;
-      comment_count: number;
-      image_count: number;
-      assignee_ids: string[];
-      card_key: string;
-      approval: CardSummary['approval'];
-      pull_request: CardSummary['pullRequest'] | null;
-      description_excerpt: string;
-      checklist_total: number;
-      checklist_done: number;
-      row_num: string;
-    }>(
-      `WITH filtered_cards AS (
+       ORDER BY col.position ASC) item) AS "colsRes",
+    ARRAY(SELECT row_to_json(item) FROM (WITH filtered_cards AS (
          SELECT
            c.id,
            c.board_id,
@@ -1295,40 +1235,16 @@ export async function getBoardSnapshot(
          FROM cards c
          JOIN columns col ON col.id = c.column_id AND col.deleted_at IS NULL
          JOIN projects p ON p.id = c.project_id
-         WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
+         WHERE c.board_id = target.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
            ${filterClauses.sql}
        )
-       SELECT f.id, f.board_id, f.column_id, f.title, f.card_key, f.description_excerpt, f.priority, f.due_date, f.position, f.version,
-              f.created_at, f.updated_at, ${pageCardDetails('f', hasApproval)}, ${await pullSummary(client, 'f')}, f.row_num,
+       SELECT f.id, f.board_id, f.column_id, f.title, f.card_key, f.description_excerpt, f.priority, f.due_date, f.position::text, f.version,
+              f.created_at, f.updated_at, ${pageCardDetails('f', hasApproval)}, ${await pullSummary(pool, 'f', probe)}, f.row_num,
               checklist.checklist_total, checklist.checklist_done
        FROM (SELECT * FROM filtered_cards WHERE row_num <= $${cardsParamStart}) f
        ${checklistCountsLateral('f.description')}
-       ORDER BY f.column_id, f.row_num ASC`,
-      [boardId, ...filterClauses.params, cardLimit],
-    );
-
-    // Group cards by column_id
-    const cardsByCol = new Map<string, typeof cardsQueryRes.rows>();
-    for (const cardRow of cardsQueryRes.rows) {
-      let list = cardsByCol.get(cardRow.column_id);
-      if (!list) {
-        list = [];
-        cardsByCol.set(cardRow.column_id, list);
-      }
-      list.push(cardRow);
-    }
-
-    // Distinct people referenced on active cards of the board
-    const peopleRes = await client.query<{
-      id: string;
-      display_name: string;
-      avatar_url: string | null;
-      active_in_project: boolean;
-      scoped_role: Role | null;
-      assignable: boolean;
-      mentionable: boolean;
-    }>(
-      `SELECT DISTINCT
+       ORDER BY f.column_id, f.row_num ASC) item) AS "cardsQueryRes",
+    ARRAY(SELECT row_to_json(item) FROM (SELECT DISTINCT
          u.id,
          u.display_name,
          u.avatar_url,
@@ -1358,12 +1274,94 @@ export async function getBoardSnapshot(
        JOIN projects p ON p.id = c.project_id
        JOIN workspaces w ON w.id = p.workspace_id
        LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = u.id
-       WHERE c.board_id = $1 AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
-       ORDER BY u.display_name ASC, u.id ASC`,
-      [boardId],
-    );
+       WHERE c.board_id = target.id AND c.state = 'active' AND c.duplicate_of_card_id IS NULL
+       ORDER BY u.display_name ASC, u.id ASC) item) AS "peopleRes",
+    ARRAY(SELECT row_to_json(person) FROM (${suffixSql.replaceAll('$1','target.project_id')}) person) AS names
+    ) snapshot) AS board`;
+    return { select, values: [boardId, ...filterClauses.params, cardLimit], board: boardId, scope: 'boards' as const };
+}
 
-    const peopleRaw: PersonDisplay[] = peopleRes.rows.map((r) => ({
+type BoardRows = {
+  bRes: {
+      id: string;
+      workspace_id: string;
+      project_id: string;
+      name: string;
+      structure_version: number;
+      snapshot_version: number;
+      archived: boolean;
+      created_at: Date;
+      updated_at: Date;
+      access_revision: string;
+      timezone: string;
+      description: string | null;
+    }[];
+  colsRes: {
+      id: string;
+      board_id: string;
+      name: string;
+      category: 'todo' | 'active' | 'done';
+      color: string;
+      tone: ColumnTone | null;
+      position: number;
+      active: string;
+      matching: string;
+      overdue: string;
+      due_soon: string;
+    }[];
+  cardsQueryRes: {
+      id: string;
+      board_id: string;
+      column_id: string;
+      title: string;
+      priority: Priority;
+      due_date: string | null;
+      position: string;
+      version: number;
+      created_at: Date;
+      updated_at: Date;
+      comment_count: number;
+      image_count: number;
+      assignee_ids: string[];
+      card_key: string;
+      approval: CardSummary['approval'];
+      pull_request: CardSummary['pullRequest'] | null;
+      description_excerpt: string;
+      checklist_total: number;
+      checklist_done: number;
+      row_num: string;
+    }[];
+  peopleRes: {
+      id: string;
+      display_name: string;
+      avatar_url: string | null;
+      active_in_project: boolean;
+      scoped_role: Role | null;
+      assignable: boolean;
+      mentionable: boolean;
+    }[];
+  names: Parameters<typeof computeNameSuffixes>[0];
+};
+
+export function boardFromPage(data: BoardRows | null, actorId: string, query?: BoardSnapshotQuery): BoardSnapshotData {
+    if (!data) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+    const bRow = data.bRes[0]!;
+    const boardId = bRow.id;
+    const asOfDate = getWorkspaceToday(bRow.timezone);
+    const columnsList = data.colsRes;
+    const dueCounts = { overdue: 0, dueSoon: 0 };
+    // Group cards by column_id
+    const cardsByCol = new Map<string, typeof data.cardsQueryRes>();
+    for (const cardRow of data.cardsQueryRes) {
+      let list = cardsByCol.get(cardRow.column_id);
+      if (!list) {
+        list = [];
+        cardsByCol.set(cardRow.column_id, list);
+      }
+      list.push(cardRow);
+    }
+
+    const peopleRaw: PersonDisplay[] = data.peopleRes.map((r) => ({
       id: r.id,
       displayName: r.display_name,
       avatarUrl: r.avatar_url,
@@ -1373,10 +1371,8 @@ export async function getBoardSnapshot(
       mentionable: Boolean(r.mentionable),
     }));
     // Same-name numbers over the whole project, so the snapshot agrees with the people endpoint (B-23).
-    const suffixes = await projectNameSuffixes(client, bRow.project_id);
+    const suffixes = computeNameSuffixes(data.names);
     const people: PersonDisplay[] = peopleRaw.map((p) => withNameSuffix(p, suffixes));
-
-    await client.query('COMMIT');
 
     // Assemble column summaries
     let totalActiveCount = 0;
@@ -1479,17 +1475,19 @@ export async function getBoardSnapshot(
       columns: columnSummaries,
       people,
     };
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    // PostgreSQL may abort the repeatable-read transaction if a concurrent
-    // revocation wins before the grant lock. Return no board data in that case.
-    if ((err as { code?: string })?.code === '40001') {
-      throw HttpError.conflict('Board access changed. Retry the request.', 'ACCESS_CHANGED');
-    }
-    throw err;
-  } finally {
-    client.release();
-  }
+}
+ 
+export async function getBoardSnapshot(
+  pool: pg.Pool,
+  boardId: string,
+  actorId: string,
+  query?: BoardSnapshotQuery,
+): Promise<BoardSnapshotData> {
+  const page = await boardPage(pool, boardId, query, true);
+  const result = await pool.query(`SELECT payload.* FROM (SELECT $1::text AS id) viewer CROSS JOIN LATERAL (
+    ${accessSql} SELECT ${page.select} WHERE $2::text[] IS NULL AND $3::text[] IS NULL AND $4::text IS NULL AND $5::boolean IS NULL
+  ) payload`, [actorId, null, null, null, null, ...page.values]);
+  return boardFromPage(result.rows[0].board, actorId, query);
 }
 
 /**

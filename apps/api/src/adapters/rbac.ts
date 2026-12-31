@@ -1,5 +1,7 @@
+import { schemaReady } from './schema-ready.ts';
+import { selectedAssignees, validateAssigneeIds, type LockedAssignees } from '../services/assignee-locks.ts';
 import { boardAssigneeIds } from '../services/board-assignees.ts';
-import { projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
+import { computeNameSuffixes, suffixSql, projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import type pg from 'pg';
 import { readableDefaultBoardJoin } from './default-board.ts';
 import { getPool } from './postgres.ts';
@@ -86,6 +88,11 @@ export async function resolveProjectRole(
   return role ?? null;
 }
 
+export const workspaceSql = `SELECT id, name, timezone, version, created_at, updated_at
+     FROM workspaces
+     WHERE owner_id = $1
+     ORDER BY name ASC`;
+
 export async function getOwnedWorkspaces(
   userId: string,
   clientOrPool?: pg.Pool | pg.ClientBase,
@@ -99,14 +106,22 @@ export async function getOwnedWorkspaces(
     created_at: Date;
     updated_at: Date;
   }>(
-    `SELECT id, name, timezone, version, created_at, updated_at
-     FROM workspaces
-     WHERE owner_id = $1
-     ORDER BY name ASC`,
+    workspaceSql,
     [userId],
   );
 
-  return res.rows.map((row) => ({
+  return workspaceRows(res.rows);
+}
+
+export function workspaceRows(rows: {
+    id: string;
+    name: string;
+    timezone: string;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+  }[]) {
+  return rows.map((row) => ({
     id: row.id,
     name: row.name,
     timezone: row.timezone,
@@ -116,25 +131,7 @@ export async function getOwnedWorkspaces(
   }));
 }
 
-export async function getAccessibleProjects(
-  userId: string,
-  clientOrPool?: pg.Pool | pg.ClientBase,
-): Promise<SessionProjectSummary[]> {
-  const pool = clientOrPool ?? getPool();
-  const res = await pool.query<{
-    id: string;
-    workspace_id: string;
-    name: string;
-    description: string | null;
-    is_sample: boolean | null;
-    archived: boolean;
-    version: number;
-    created_at: Date;
-    updated_at: Date;
-    role: Role;
-    default_board_id: string | null;
-  }>(
-    `SELECT 
+export const projectSql = `SELECT 
        p.id,
        p.workspace_id,
        p.name,
@@ -155,11 +152,47 @@ export async function getAccessibleProjects(
        ON pm.project_id = p.id AND pm.user_id = $1 AND pm.status = 'active'
      ${readableDefaultBoardJoin('$1')}
      WHERE w.owner_id = $1 OR (pm.user_id = $1 AND pm.status = 'active')
-     ORDER BY p.name ASC`,
+     ORDER BY p.name ASC`;
+
+export async function getAccessibleProjects(
+  userId: string,
+  clientOrPool?: pg.Pool | pg.ClientBase,
+): Promise<SessionProjectSummary[]> {
+  const pool = clientOrPool ?? getPool();
+  const res = await pool.query<{
+    id: string;
+    workspace_id: string;
+    name: string;
+    description: string | null;
+    is_sample: boolean | null;
+    archived: boolean;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+    role: Role;
+    default_board_id: string | null;
+  }>(
+    projectSql,
     [userId],
   );
 
-  return res.rows.map((row) => ({
+  return projectRows(res.rows);
+}
+
+export function projectRows(rows: {
+    id: string;
+    workspace_id: string;
+    name: string;
+    description: string | null;
+    is_sample: boolean | null;
+    archived: boolean;
+    version: number;
+    created_at: Date;
+    updated_at: Date;
+    role: Role;
+    default_board_id: string | null;
+  }[]) {
+  return rows.map((row) => ({
     id: row.id,
     workspaceId: row.workspace_id,
     isOwned: row.role === 'owner',
@@ -382,6 +415,142 @@ export async function acquireWriteGrantLock(
   return { role: member.role, isOwner: false, ownerId: projectRow.owner_id };
 }
 
+export interface SaveLock {
+  client: pg.ClientBase;
+  actorId: string;
+  projectId: string;
+  boardId: string;
+  role: 'owner' | 'manager' | 'member';
+  assignees: LockedAssignees;
+  workspace_id: string;
+  structure_version: number;
+  projectArchived: boolean;
+  boardArchived: boolean;
+  cardId: string | null;
+  currentState: string | null;
+}
+
+type SaveResource = 'board' | 'card' | 'activeCard' | 'commentCard' | 'comment';
+
+const cardScope = `SELECT board_id, project_id, id AS card_id FROM cards WHERE id=$1`;
+const saveScope = {
+  board: `SELECT id AS board_id, project_id, NULL::text AS card_id
+          FROM boards WHERE id=$1`,
+  card: cardScope,
+  activeCard: `${cardScope} AND state='active'`,
+  commentCard: cardScope,
+  comment: `SELECT cd.board_id, c.project_id, cd.id AS card_id
+            FROM comments c JOIN cards cd ON cd.id=c.card_id WHERE c.id=$1`,
+};
+
+// Each lock consumes the previous stage. The aggregates fully drain the sorted
+// recipient locks even for an owner, who has no membership or grant to lock.
+// Only use the locked rows for authority. The initial scope is a snapshot:
+// read the current card again after any board/advisory wait.
+export async function acquireSaveLock(
+  client: pg.ClientBase, projectId: string | undefined, actorId: string, minimum: 'manager' | 'member',
+  resourceId: string, assigneeIds: string[] = [], receiptKey?: string, resource: SaveResource = 'board',
+): Promise<SaveLock> {
+  const lockCard = resource === 'comment' || resource === 'commentCard';
+  // Match checkOrReplayReceipt's JSON.stringify([actorId, 'project', projectId, key]).
+  // Array JSON has no spaces, even when PostgreSQL produces it. Receipt reads
+  // require a new statement snapshot after this lock returns.
+  const lock = (probe: boolean) => client.query<{
+    activity_ready: boolean;
+    project_id: string; board_id: string; workspace_id: string; owner_id: string; current_state: string | null;
+    card_id: string | null;
+    memberships: { user_id: string; role: ProjectRole; status: string }[];
+    grants: { user_id: string }[]; project_archived: boolean; board_archived: boolean;
+    structure_version: number;
+  }>(`WITH scope AS MATERIALIZED (${saveScope[resource]}),
+    ownership AS MATERIALIZED (
+      SELECT s.*, w.owner_id, w.id AS workspace_id
+      FROM scope s JOIN projects p ON p.id=s.project_id JOIN workspaces w ON w.id=p.workspace_id
+      WHERE ($2::text IS NULL OR s.project_id=$2)
+      FOR SHARE OF w
+    ), members AS MATERIALIZED (
+      SELECT o.*,
+        (SELECT coalesce(json_agg(m),'[]') FROM (
+          SELECT user_id,role,status FROM project_memberships
+          WHERE project_id=o.project_id AND user_id=ANY($3::text[]) ORDER BY user_id FOR SHARE
+        ) m) AS memberships FROM ownership o
+    ), granted AS MATERIALIZED (
+      SELECT m.*, (SELECT coalesce(json_agg(g),'[]') FROM (
+        SELECT user_id FROM board_grants
+        WHERE project_id=m.project_id AND board_id=m.board_id AND workspace_id=m.workspace_id
+          AND user_id=ANY($3::text[]) ORDER BY user_id FOR SHARE
+      ) g) AS grants FROM members m
+    ), project_lock AS MATERIALIZED (
+      SELECT a.*, p.archived AS project_archived FROM granted a
+      JOIN projects p ON p.id=a.project_id AND p.workspace_id=a.workspace_id
+      FOR SHARE OF p
+    ), board_lock AS MATERIALIZED (
+      SELECT p.*, b.archived AS board_archived, b.structure_version
+      FROM project_lock p JOIN boards b ON b.id=p.board_id AND b.project_id=p.project_id
+        AND b.workspace_id=p.workspace_id FOR UPDATE OF b
+    ), card_lock AS MATERIALIZED (
+      SELECT l.*, CASE WHEN $6::boolean THEN (
+        SELECT c.state FROM cards c WHERE c.id=l.card_id AND c.board_id=l.board_id
+          AND c.project_id=l.project_id FOR SHARE OF c
+      ) END AS current_state FROM board_lock l
+    )
+    SELECT l.*, CASE WHEN $7::boolean THEN EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('activity_log')
+        AND attname='visibility_scope' AND NOT attisdropped
+    ) ELSE TRUE END AS activity_ready, CASE WHEN $5::text IS NOT NULL THEN
+      pg_advisory_xact_lock(hashtext(array_to_json(ARRAY[$4::text,'project',l.project_id,$5])::text))
+    END FROM card_lock l`, [resourceId, projectId, [...new Set([actorId, ...assigneeIds])], actorId, receiptKey, lockCard, probe]);
+  // Piggyback the first rolling-upgrade probe on the lock. On a warm
+  // isolate the CASE skips the catalog and recordActivity reuses the answer.
+  let probed: Awaited<ReturnType<typeof lock>> | undefined;
+  await schemaReady('activity', async () => {
+    probed = await lock(true);
+    return probed.rows[0]?.activity_ready === true;
+  });
+  const { rows: [row] } = probed ?? await lock(false);
+  if (!row) {
+    if (resource === 'comment') throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
+    if (resource !== 'board') throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  }
+  const role = row.owner_id === actorId ? 'owner' : row.memberships.find(m => m.user_id === actorId && m.status === 'active')?.role;
+  if (!role) throw HttpError.notFound('Project not found or access revoked.', 'NOT_FOUND');
+  if (role !== 'owner' && !row.grants.some(g => g.user_id === actorId)) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  if (role === 'viewer') throw HttpError.forbidden('Viewers cannot perform write operations.', 'FORBIDDEN');
+  if (minimum === 'manager' && role === 'member') throw HttpError.forbidden('Only a manager or the owner can do this.', 'FORBIDDEN');
+  validateAssigneeIds(assigneeIds);
+  return {
+    client, projectId: row.project_id, actorId, boardId: row.board_id, role,
+    assignees: selectedAssignees(client, row.project_id, row.board_id, assigneeIds, row.owner_id, row.memberships, row.grants),
+    workspace_id: row.workspace_id, structure_version: row.structure_version,
+    projectArchived: row.project_archived, boardArchived: row.board_archived,
+    cardId: row.card_id, currentState: row.current_state,
+  };
+}
+
+export function assertWritableSave(grant: SaveLock) {
+  if (grant.projectArchived) {
+    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot write in an archived project.', {
+      reason: 'project_archived', contextId: grant.projectId,
+    });
+  }
+  if (grant.boardArchived) {
+    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot write on an archived board.', {
+      reason: 'board_archived', contextId: grant.boardId,
+    });
+  }
+}
+
+export function assertSaveLock(
+  grant: SaveLock, client: pg.ClientBase, projectId: string, actorId: string, minimum: 'manager' | 'member', boardId: string,
+) {
+  if (grant.client !== client || grant.projectId !== projectId || grant.actorId !== actorId || grant.boardId !== boardId ||
+      (minimum === 'manager' && grant.role === 'member')) {
+    throw new Error('Save lock does not match its transaction and request');
+  }
+  assertWritableSave(grant);
+}
+
 /**
  * Locks the project and optional board context and rejects writes to archived
  * data. The row locks make a future archive transition wait for this mutation
@@ -525,14 +694,19 @@ export async function getProjectPeople(
     }
   }
 
-  const res = await pool.query<{
+  const res = await pool.query<DirectoryRow>(directorySql, [projectId]);
+  return formatPeople(res.rows, await projectNameSuffixes(pool, projectId), purpose, query, cursor, limit, boardEligibleIds, boardAssignees);
+}
+
+type DirectoryRow = {
     id: string;
     display_name: string;
     avatar_url: string | null;
     scoped_role: Role;
     status: 'active' | 'removed';
-  }>(
-    `WITH project_context AS (
+  };
+
+const directorySql = `WITH project_context AS (
        SELECT p.id AS project_id, p.workspace_id, w.owner_id AS workspace_owner_id
        FROM projects p
        JOIN workspaces w ON p.workspace_id = w.id
@@ -576,11 +750,52 @@ export async function getProjectPeople(
      )
      SELECT id, display_name, avatar_url, scoped_role, status
      FROM deduped
-     ORDER BY display_name ASC, id ASC`,
-    [projectId],
-  );
+     ORDER BY display_name ASC, id ASC`;
 
-  let people: PersonDisplay[] = res.rows.map((row) => {
+export function peoplePage(projectId: string, boardId?: string, cardId?: string) {
+  return {
+    values: [projectId,boardId ?? null,cardId ?? null],
+    select: `(SELECT row_to_json(directory) FROM (
+      SELECT a.id, a.owner_id, CASE WHEN a.owner_id=viewer.id THEN 'owner' ELSE a.role END AS role,
+        CASE WHEN $8::text IS NULL THEN $7::text ELSE (
+          SELECT board_id FROM cards WHERE id=$8 AND project_id=a.id AND state='active'
+        ) END AS target
+      FROM accessible a WHERE a.id=$6
+    ) ctx CROSS JOIN LATERAL (
+      SELECT ctx.role, ctx.target,
+        (SELECT archived FROM readable WHERE id=ctx.target AND project_id=ctx.id) AS archived,
+        ARRAY(SELECT user_id FROM board_grants WHERE board_id=ctx.target AND project_id=ctx.id
+          UNION SELECT ctx.owner_id) AS eligible,
+        ARRAY(SELECT row_to_json(item) FROM (${directorySql.replaceAll('$1','ctx.id')}) item) AS candidates,
+        ARRAY(SELECT row_to_json(item) FROM (${suffixSql.replaceAll('$1','ctx.id')}) item) AS names
+    ) directory) AS directory`
+  };
+}
+
+export function directoryResult(data: {
+  role: Role; target: string | null; archived: boolean | null; eligible: string[];
+  candidates: DirectoryRow[]; names: Parameters<typeof computeNameSuffixes>[0];
+} | null, purpose: ProjectPeoplePurpose = 'display', query?: string, cursor?: string, limit = 50, cardId?: string) {
+  if (!data) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
+  if (purpose === 'display' && data.role !== 'owner' && data.role !== 'manager') {
+    throw HttpError.forbidden('Only the Owner or a Project Manager can view the full People directory.', 'FORBIDDEN');
+  }
+  if (purpose === 'mention' && !data.target) {
+    if (cardId) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    return { data: [], nextCursor: null };
+  }
+  if (data.target && data.archived !== false) {
+    if (cardId && data.archived === null) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  }
+  return formatPeople(data.candidates, computeNameSuffixes(data.names), purpose, query, cursor, limit,
+    data.target ? new Set(data.eligible) : null, null);
+}
+
+function formatPeople(rows: DirectoryRow[], suffixes: Map<string,number>, purpose: ProjectPeoplePurpose,
+  query: string | undefined, cursor: string | undefined, limit: number,
+  boardEligibleIds: Set<string> | null, boardAssignees: Set<string> | null) {
+  let people: PersonDisplay[] = rows.map((row) => {
     const isActive = row.status === 'active';
     const role = row.scoped_role;
     const isWritableRole = role === 'owner' || role === 'manager' || role === 'member';
@@ -598,7 +813,7 @@ export async function getProjectPeople(
   });
 
   // Same-name numbers come from every active member of the project, not from this page (B-23).
-  const suffixes = await projectNameSuffixes(pool, projectId);
+
   people = people.map((p) => withNameSuffix(p, suffixes));
 
   // Filter based on purpose
@@ -710,24 +925,29 @@ export async function getHistoricalPersonDisplays(
   const found = new Map<string, PersonDisplay>();
   if (userIds.length === 0) return found;
   const pool = clientOrPool ?? getPool();
-  const { rows } = await pool.query<{
+  const { rows } = await pool.query<HistoricalRow>(historicalSql, [projectId, userIds]);
+  if (!rows.length) return found;
+  return historicalPeople(rows, await projectNameSuffixes(pool, projectId));
+}
+
+type HistoricalRow = {
     id: string;
     display_name: string;
     avatar_url: string | null;
     is_owner: boolean;
     role: ProjectRole | null;
     status: 'active' | 'removed' | null;
-  }>(
-    `SELECT u.id, u.display_name, u.avatar_url, w.owner_id = u.id AS is_owner, pm.role, pm.status
+  };
+
+export const historicalSql = `SELECT u.id, u.display_name, u.avatar_url, w.owner_id = u.id AS is_owner, pm.role, pm.status
      FROM projects p
      JOIN workspaces w ON w.id = p.workspace_id
      JOIN users u ON u.id = ANY($2::text[])
      LEFT JOIN project_memberships pm ON pm.project_id = p.id AND pm.user_id = u.id
-     WHERE p.id = $1 AND (w.owner_id = u.id OR pm.user_id IS NOT NULL)`,
-    [projectId, userIds],
-  );
-  if (rows.length === 0) return found;
-  const suffixes = await projectNameSuffixes(pool, projectId);
+     WHERE p.id = $1 AND (w.owner_id = u.id OR pm.user_id IS NOT NULL)`;
+
+export function historicalPeople(rows: HistoricalRow[], suffixes: Map<string,number>) {
+  const found = new Map<string, PersonDisplay>();
   for (const row of rows) {
     const isActive = row.is_owner || row.status === 'active';
     const role = row.is_owner ? 'owner' as const : row.role!;
