@@ -1,8 +1,9 @@
 import { accessSql } from './changes.ts';
 import { historicalSql, historicalPeople } from './rbac.ts';
 import { namesForTarget } from './card-reader.ts';
-import { computeNameSuffixes } from '../services/person-suffix.ts';
+import { receiptLookupSql, parseReceipt, type ReceiptRow } from './idempotency.ts';
 import { visibleRecipient } from './notifications.ts';
+import { computeNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import { changed } from '../services/live.ts';
 import crypto from 'node:crypto';
 import type pg from 'pg';
@@ -22,8 +23,8 @@ import {
   resolveProjectRole,
   acquireWriteGrantLock,
   acquireWritableProjectContextLock,
-  getEligibleMentionees,
-  getHistoricalPersonDisplay,
+  assertSaveLock,
+  type SaveLock,
   getHistoricalPersonDisplays,
 } from './rbac.ts';
 import { redactCommentCopies, redactEditedCommentCopies } from '../services/comment-retention.ts';
@@ -202,25 +203,54 @@ export function commentResult(result: {feed: {
   };
 }
 
-/**
- * Validates mention spans and project membership eligibility.
- * - Ensures spans are within UTF-16 bounds of the body.
- * - Ensures mentioned users are active readers in the project.
- */
-async function validateMentions(
-  client: pg.ClientBase,
-  projectId: string,
-  boardId: string,
+interface CommentPerson {
+  user_id: string;
+  display_name: string;
+  is_owner: boolean;
+  joined_at: string;
+  role: NonNullable<PersonDisplay['scopedRole']>;
+  avatar_url: string | null;
+  eligible: boolean;
+}
+
+// One project-wide names list keeps duplicate-name numbering consistent. Only
+// the author and submitted users need profiles and board eligibility checks.
+// As in getEligibleMentionees, never lock target memberships after the board.
+const commentPeople = `(SELECT json_agg(person) FROM (
+  SELECT u.id AS user_id, u.display_name, TRUE AS is_owner, w.created_at AS joined_at,
+         'owner' AS role, u.avatar_url, u.id=ANY(target.selected) AS eligible
+  FROM workspaces w JOIN users u ON u.id=w.owner_id WHERE w.id=cd.workspace_id
+  UNION ALL
+  SELECT u.id,u.display_name,FALSE,pm.created_at,pm.role::text,
+         CASE WHEN u.id=ANY(target.selected) THEN u.avatar_url END,
+         u.id=ANY(target.selected) AND EXISTS (
+           SELECT 1 FROM board_grants g WHERE g.user_id=u.id AND g.board_id=cd.board_id
+             AND g.project_id=cd.project_id AND g.workspace_id=cd.workspace_id
+         )
+  FROM project_memberships pm JOIN users u ON u.id=pm.user_id
+  JOIN workspaces w ON w.id=cd.workspace_id
+  WHERE pm.project_id=cd.project_id AND pm.status='active' AND pm.user_id<>w.owner_id
+) person) AS people`;
+
+function commentProfiles(rows: CommentPerson[]) {
+  const suffixes = computeNameSuffixes(rows);
+  const people = new Map<string, PersonDisplay>();
+  for (const row of rows) {
+    if (!row.eligible) continue;
+    people.set(row.user_id, withNameSuffix({
+      id: row.user_id, displayName: row.display_name, avatarUrl: row.avatar_url,
+      scopedRole: row.role, activeInProject: true, assignable: row.role !== 'viewer', mentionable: true,
+    }, suffixes));
+  }
+  return people;
+}
+
+function validateMentions(
+  people: ReadonlyMap<string, PersonDisplay>,
   body: string,
   mentions: MentionSpan[],
   historicalTokens: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-): Promise<void> {
-  if (mentions.length === 0) return;
-
-  // Eligibility is checked before token text so inaccessible and nonexistent IDs have
-  // the same private error; names from other projects never enter the response.
-  const eligible = await getEligibleMentionees(client, projectId, undefined, boardId, mentions.map((mention) => mention.userId));
-  const people = new Map(eligible.map((person) => [person.id, person]));
+): void {
   for (const mention of mentions) {
     const person = people.get(mention.userId);
     if (!person) {
@@ -244,6 +274,24 @@ async function validateMentions(
   }
 }
 
+function mentionRows(mentions: MentionSpan[]) {
+  return JSON.stringify(mentions.map(m => ({
+    id: 'men_' + crypto.randomUUID(), user_id: m.userId, start_offset: m.start, end_offset: m.end,
+  })));
+}
+
+// Use the saved row for both creates and edits. The board has already been
+// locked by the writer. Inserted spans have fresh IDs, disjoint from deleted IDs.
+const commentEffects = `spans AS (
+  INSERT INTO comment_mentions (id, comment_id, user_id, start_offset, end_offset, created_at)
+  SELECT m.id, s.id, m.user_id, m.start_offset, m.end_offset, s.updated_at
+  FROM saved s CROSS JOIN jsonb_to_recordset($4::jsonb)
+    AS m(id text,user_id text,start_offset int,end_offset int)
+), revised AS (
+  UPDATE boards SET snapshot_version=snapshot_version+1, updated_at=s.updated_at
+  FROM saved s WHERE boards.id=$5
+)`;
+
 /**
  * Posts a new comment on an active card.
  * - Requires owner, manager, or member role via acquireWriteGrantLock (viewers receive 403).
@@ -261,22 +309,24 @@ export async function postComment(
   input: { body: string; mentions?: MentionSpan[] | undefined },
   actorId: string,
   source?: ActivitySource,
+  held?: SaveLock,
 ): Promise<Comment> {
   const validated = parseOrThrow(postCommentInputSchema, input);
 
-  // 1. Fetch card details with row lock
+  const mentions = validated.mentions ?? [];
+  const selected = [actorId, ...mentions.map(m => m.userId)];
   const cardRes = await client.query<{
     id: string;
     workspace_id: string;
     project_id: string;
     board_id: string;
     state: string;
+    people: CommentPerson[];
   }>(
-    `SELECT id, workspace_id, project_id, board_id, state
-     FROM cards
-     WHERE id = $1
-     FOR SHARE`,
-    [cardId],
+    `WITH target AS (SELECT $2::text[] AS selected)
+     SELECT cd.id, cd.workspace_id, cd.project_id, cd.board_id, cd.state, ${commentPeople}
+     FROM cards cd CROSS JOIN target WHERE cd.id=$1 FOR SHARE OF cd`,
+    [cardId, selected],
   );
 
   if (cardRes.rows.length === 0 || !cardRes.rows[0]) {
@@ -293,72 +343,52 @@ export async function postComment(
     throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
-  // 2. Authorization check with write grant lock (manager/member/owner allowed; viewers 403)
-  await acquireWriteGrantLock(client, card.project_id, actorId, 'member', card.board_id);
-  await acquireWritableProjectContextLock(client, card.project_id, card.board_id);
+  if (held) {
+    if (held.cardId !== cardId) throw new Error('Card does not match comment save lock');
+    assertSaveLock(held, client, card.project_id, actorId, 'member', card.board_id);
+  } else {
+    await acquireWriteGrantLock(client, card.project_id, actorId, 'member', card.board_id);
+    await acquireWritableProjectContextLock(client, card.project_id, card.board_id);
+  }
 
-  // 3. Mentions validation
-  const mentions = validated.mentions ?? [];
-  await validateMentions(client, card.project_id, card.board_id, validated.body, mentions);
+  const people = commentProfiles(card.people);
+  validateMentions(people, validated.body, mentions);
 
-  // 5. Insert comment row
   const commentId = 'cmt_' + crypto.randomUUID();
-  const now = new Date();
-  const nowIso = now.toISOString();
-
-  const insertCommentRes = await client.query<{
-    id: string;
-    workspace_id: string;
-    project_id: string;
-    card_id: string;
-    author_id: string;
-    body: string;
-    version: number;
-    deleted_at: Date | null;
-    created_at: Date;
-    updated_at: Date;
+  const nowIso = new Date().toISOString();
+  const uniqueMentionees = [...new Set(mentions.map(m => m.userId))].filter(id => id !== actorId);
+  const alerts = uniqueMentionees.map(user_id => ({ id: 'not_' + crypto.randomUUID(), user_id }));
+  const preview = validated.body.length > 200 ? validated.body.slice(0, 197) + '...' : validated.body;
+  const result = await client.query<{
+    id: string; project_id: string; card_id: string; author_id: string; body: string;
+    version: number; created_at: Date; updated_at: Date; recipients: string[][] | null;
   }>(
-    `INSERT INTO comments (
-       id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, 1, NULL, $7, $7)
-     RETURNING id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at`,
-    [commentId, card.workspace_id, card.project_id, card.id, actorId, validated.body, nowIso],
+    `WITH saved AS (
+       INSERT INTO comments (id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at)
+       VALUES ($1,$6,$7,$8,$9,$2,1,NULL,$3,$3)
+       RETURNING *
+     ), ${commentEffects}, alerts AS (
+       INSERT INTO notifications AS n (
+         id,workspace_id,project_id,user_id,type,title,body,link,read,created_at,card_id,comment_id
+       )
+       SELECT a.id,s.workspace_id,s.project_id,a.user_id,'mention',
+              (SELECT display_name FROM users WHERE id=s.author_id) || ' mentioned you on a card',
+              $11,$12,FALSE,s.created_at,s.card_id,s.id
+       FROM saved s CROSS JOIN jsonb_to_recordset($10::jsonb) AS a(id text,user_id text)
+       RETURNING ${visibleRecipient()}
+     ), delivery AS (
+       INSERT INTO outbox (id,workspace_id,project_id,event_type,payload,status,retry_count,next_retry_at,created_at)
+       SELECT $13,workspace_id,project_id,'comment.created',$14,'pending',0,created_at,created_at FROM saved
+     )
+     SELECT s.*, (SELECT json_agg(recipient) FROM alerts) AS recipients FROM saved s`,
+    [commentId, validated.body, nowIso, mentionRows(mentions), card.board_id,
+      card.workspace_id, card.project_id, cardId, actorId, JSON.stringify(alerts), preview,
+      `/projects/${card.project_id}/boards/${card.board_id}?cardId=${card.id}`,
+      'out_' + crypto.randomUUID(), JSON.stringify({ commentId, cardId, authorId: actorId, mentions: uniqueMentionees })],
   );
+  const commentRow = result.rows[0]!;
+  for (const sessions of commentRow.recipients ?? []) changed('notifySessions', ...sessions);
 
-  const commentRow = insertCommentRes.rows[0]!;
-
-  // 6. Insert comment mentions
-  for (const m of mentions) {
-    const mentionId = 'men_' + crypto.randomUUID();
-    await client.query(
-      `INSERT INTO comment_mentions (
-         id, comment_id, user_id, start_offset, end_offset, created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [mentionId, commentId, m.userId, m.start, m.end, nowIso],
-    );
-  }
-
-  // 7. Insert in-app notifications for mentioned users (deduped, excluding self-mentions)
-  const uniqueMentionees = Array.from(new Set(mentions.map((m) => m.userId))).filter(
-    (uid) => uid !== actorId,
-  );
-
-  for (const targetUserId of uniqueMentionees) {
-    const notifId = 'not_' + crypto.randomUUID();
-    const notifBody =
-      validated.body.length > 200 ? validated.body.slice(0, 197) + '...' : validated.body;
-    const notifLink = `/projects/${card.project_id}/boards/${card.board_id}?cardId=${card.id}`;
-
-    const alert = await client.query<{ recipient: string[] }>(
-      `INSERT INTO notifications AS n (
-         id, workspace_id, project_id, user_id, type, title, body, link, read, created_at, card_id, comment_id
-       ) VALUES ($1, $2, $3, $4, 'mention', (SELECT display_name FROM users WHERE id = $5) || ' mentioned you on a card', $6, $7, FALSE, $8, $9, $10) RETURNING ${visibleRecipient()}`,
-      [notifId, card.workspace_id, card.project_id, targetUserId, actorId, notifBody, notifLink, nowIso, card.id, commentId],
-    );
-    if (alert.rows[0]?.recipient) changed('notifySessions', ...alert.rows[0].recipient);
-  }
-
-  // 8. Atomic activity_log commit
   await recordActivity(client, {
     workspaceId: card.workspace_id,
     projectId: card.project_id,
@@ -371,37 +401,6 @@ export async function postComment(
     createdAt: nowIso,
   });
 
-  // 9. Atomic outbox event commit
-  const outboxId = 'out_' + crypto.randomUUID();
-  await client.query(
-    `INSERT INTO outbox (
-       id, workspace_id, project_id, event_type, payload, status, retry_count, next_retry_at, created_at
-     ) VALUES ($1, $2, $3, 'comment.created', $4, 'pending', 0, $5, $5)`,
-    [
-      outboxId,
-      card.workspace_id,
-      card.project_id,
-      JSON.stringify({
-        commentId,
-        cardId: card.id,
-        authorId: actorId,
-        mentions: uniqueMentionees,
-      }),
-      nowIso,
-    ],
-  );
-
-  // 10. Increment board snapshot_version
-  await client.query(
-    `UPDATE boards
-     SET snapshot_version = snapshot_version + 1, updated_at = $1
-     WHERE id = $2`,
-    [nowIso, card.board_id],
-  );
-
-  // 11. Build author display
-  const authorDisplay = await getHistoricalPersonDisplay(client, card.project_id, actorId);
-
   return {
     id: commentRow.id,
     projectId: commentRow.project_id,
@@ -413,7 +412,7 @@ export async function postComment(
     deletedAt: null,
     createdAt: new Date(commentRow.created_at).toISOString(),
     updatedAt: new Date(commentRow.updated_at).toISOString(),
-    author: authorDisplay ?? undefined,
+    author: people.get(actorId),
   };
 }
 
@@ -431,6 +430,45 @@ async function lockWritableCommentContext(client: pg.ClientBase, commentId: stri
     [row.card_id,row.project_id,row.board_id]);
 }
 
+interface LockedComment {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  card_id: string;
+  author_id: string;
+  body: string;
+  version: number;
+  deleted_at: string | null;
+  card_state: string;
+  board_id: string;
+  previous: { user_id: string; start_offset: number; end_offset: number }[] | null;
+  people: CommentPerson[];
+}
+
+// The board and source card are already locked. Start a fresh statement so a
+// waiting editor sees the winning edit's persisted spans and receipt.
+const commentForEdit = `SELECT c.id,c.workspace_id,c.project_id,c.card_id,c.author_id,c.body,c.version,c.deleted_at,
+         cd.state AS card_state,cd.board_id, ${commentPeople},
+         (SELECT json_agg(m) FROM comment_mentions m WHERE m.comment_id=c.id) AS previous
+  FROM target JOIN comments c ON c.id=target.id JOIN cards cd ON c.card_id=cd.id
+  FOR UPDATE OF c`;
+
+export async function lookupCommentEdit(
+  client: pg.ClientBase, actorId: string, projectId: string, key: string,
+  methodPath: string, commentId: string, body: EditCommentInput,
+) {
+  const result = await client.query<{ receipt: ReceiptRow | null; row: LockedComment | null }>(
+    `WITH receipt AS (${receiptLookupSql}), target AS (
+       SELECT $4::text AS id, $5::text[] AS selected WHERE NOT EXISTS (SELECT FROM receipt)
+     ), locked AS (${commentForEdit})
+     SELECT (SELECT row_to_json(r) FROM receipt r) AS receipt,
+            (SELECT row_to_json(l) FROM locked l) AS row`,
+    [actorId, projectId, key, commentId, [actorId, ...(body.mentions ?? []).map(m => m.userId)]],
+  );
+  const { receipt, row } = result.rows[0]!;
+  return { replay: parseReceipt(receipt ?? undefined, methodPath, body), row };
+}
+
 /**
  * Edits an existing comment.
  * - Author only: non-author members or managers receive 403 FORBIDDEN.
@@ -444,39 +482,17 @@ export async function editComment(
   commentId: string,
   input: EditCommentInput,
   actorId: string,
+  held?: SaveLock,
+  locked?: LockedComment | null,
 ): Promise<Comment> {
   const validated = parseOrThrow(editCommentInputSchema, input);
-  await lockWritableCommentContext(client,commentId,actorId);
-
-  // 1. Fetch comment and card details with row lock
-  const commentRes = await client.query<{
-    id: string;
-    workspace_id: string;
-    project_id: string;
-    card_id: string;
-    author_id: string;
-    body: string;
-    version: number;
-    deleted_at: Date | null;
-    created_at: Date;
-    updated_at: Date;
-    card_state: string;
-    board_id: string;
-  }>(
-    `SELECT c.id, c.workspace_id, c.project_id, c.card_id, c.author_id, c.body, c.version,
-            c.deleted_at, c.created_at, c.updated_at, cd.state AS card_state, cd.board_id
-     FROM comments c
-     JOIN cards cd ON c.card_id = cd.id
-     WHERE c.id = $1
-     FOR UPDATE OF c`,
-    [commentId],
-  );
-
-  if (commentRes.rows.length === 0 || !commentRes.rows[0]) {
-    throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
-  }
-
-  const comment = commentRes.rows[0];
+  if (!held) await lockWritableCommentContext(client,commentId,actorId);
+  const mentions = validated.mentions ?? [];
+  const comment = held ? locked : (await client.query<LockedComment>(
+    `WITH target AS (SELECT $1::text AS id, $2::text[] AS selected) ${commentForEdit}`,
+    [commentId, [actorId, ...mentions.map(m => m.userId)]],
+  )).rows[0];
+  if (!comment || comment.id !== commentId) throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
 
   // Deleted comments cannot be edited
   if (comment.deleted_at !== null) {
@@ -491,78 +507,53 @@ export async function editComment(
     throw HttpError.notFound('Card not found.', 'NOT_FOUND');
   }
 
-  // 2. Author only check (COM-04: moderators can delete, not edit someone else's comment)
+  // Author only check (COM-04: moderators can delete, not edit someone else's comment)
   if (actorId !== comment.author_id) {
     throw HttpError.forbidden('Only the author can edit this comment.', 'FORBIDDEN');
   }
 
-  // Verify author still has write access to the project
-  await acquireWriteGrantLock(client, comment.project_id, actorId, 'member', comment.board_id);
-  await acquireWritableProjectContextLock(client, comment.project_id, comment.board_id);
+  if (held) {
+    if (held.cardId !== comment.card_id) throw new Error('Card does not match comment save lock');
+    assertSaveLock(held, client, comment.project_id, actorId, 'member', comment.board_id);
+  }
 
-  // 3. OCC check
+  // OCC check
   if (comment.version !== validated.expectedVersion) {
     throw HttpError.conflict('STALE_VERSION', 'Comment has been modified concurrently.');
   }
 
-  // 4. Mentions re-validation if provided
-  const mentions = validated.mentions ?? [];
+  const people = commentProfiles(comment.people);
   // Only persisted spans prove an old display name belonged to this recipient. A caller
   // cannot invent arbitrary historical names, and current board eligibility still applies.
-  const previous = await client.query<{ user_id: string; start_offset: number; end_offset: number }>(
-    'SELECT user_id, start_offset, end_offset FROM comment_mentions WHERE comment_id = $1', [commentId],
-  );
   const historicalTokens = new Map<string, Set<string>>();
-  for (const span of previous.rows) {
+  for (const span of comment.previous ?? []) {
     const tokens = historicalTokens.get(span.user_id) ?? new Set<string>();
     tokens.add(comment.body.slice(span.start_offset, span.end_offset));
     historicalTokens.set(span.user_id, tokens);
   }
-  await validateMentions(client, comment.project_id, comment.board_id, validated.body, mentions, historicalTokens);
+  validateMentions(people, validated.body, mentions, historicalTokens);
 
-  const now = new Date();
-  const nowIso = now.toISOString();
+  const nowIso = new Date().toISOString();
 
-  // 5. Update comment body and version
   const updateRes = await client.query<{
-    id: string;
-    workspace_id: string;
-    project_id: string;
-    card_id: string;
-    author_id: string;
-    body: string;
-    version: number;
-    deleted_at: Date | null;
-    created_at: Date;
-    updated_at: Date;
+    id: string; project_id: string; card_id: string; author_id: string; body: string;
+    version: number; created_at: Date; updated_at: Date;
   }>(
-    `UPDATE comments
-     SET body = $1, version = version + 1, updated_at = $2
-     WHERE id = $3
-     RETURNING id, workspace_id, project_id, card_id, author_id, body, version, deleted_at, created_at, updated_at`,
-    [validated.body, nowIso, commentId],
+    `WITH saved AS (
+       UPDATE comments SET body=$2, version=version+1, updated_at=$3
+       WHERE id=$1 RETURNING *
+     ), removed AS (
+       DELETE FROM comment_mentions WHERE comment_id=$1
+     ), ${commentEffects}
+     SELECT * FROM saved`,
+    [commentId, validated.body, nowIso, mentionRows(mentions), comment.board_id],
   );
-
   const updatedRow = updateRes.rows[0]!;
-
-  // 6. Replace comment_mentions
-  await client.query(`DELETE FROM comment_mentions WHERE comment_id = $1`, [commentId]);
-
-  for (const m of mentions) {
-    const mentionId = 'men_' + crypto.randomUUID();
-    await client.query(
-      `INSERT INTO comment_mentions (
-         id, comment_id, user_id, start_offset, end_offset, created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [mentionId, commentId, m.userId, m.start, m.end, nowIso],
-    );
-  }
 
   await redactEditedCommentCopies(client, {
     commentId, cardId: comment.card_id, projectId: comment.project_id, workspaceId: comment.workspace_id,
   });
 
-  // 7. Activity log fact
   await recordActivity(client, {
     workspaceId: comment.workspace_id,
     projectId: comment.project_id,
@@ -573,16 +564,6 @@ export async function editComment(
     safeChanges: { commentId, version: updatedRow.version },
     createdAt: nowIso,
   });
-
-  // 8. Increment board snapshot_version
-  await client.query(
-    `UPDATE boards
-     SET snapshot_version = snapshot_version + 1, updated_at = $1
-     WHERE id = $2`,
-    [nowIso, comment.board_id],
-  );
-
-  const authorDisplay = await getHistoricalPersonDisplay(client, comment.project_id, actorId);
 
   return {
     id: updatedRow.id,
@@ -595,7 +576,7 @@ export async function editComment(
     deletedAt: null,
     createdAt: new Date(updatedRow.created_at).toISOString(),
     updatedAt: new Date(updatedRow.updated_at).toISOString(),
-    author: authorDisplay ?? undefined,
+    author: people.get(actorId),
   };
 }
 
@@ -664,7 +645,7 @@ export async function deleteComment(
     await acquireWritableProjectContextLock(client, comment.project_id, comment.board_id);
   }
 
-  // 3. OCC check
+  // OCC check
   if (comment.version !== expectedVersion) {
     throw HttpError.conflict('STALE_VERSION', 'Comment has been modified concurrently.');
   }

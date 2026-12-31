@@ -1,4 +1,7 @@
-import type { Context } from 'hono';
+import { withSchemaCache, invalidateSchemaOnError } from '../../adapters/schema-ready.ts';
+import { getPool } from '../../adapters/postgres.ts';
+import { acquireSaveLock, assertWritableSave } from '../../adapters/rbac.ts';
+import type { Context, Next } from 'hono';
 import type pg from 'pg';
 import type { TokenScope } from '@flowboard/contracts';
 import { sha256 } from '../../adapters/idempotency.ts';
@@ -53,16 +56,44 @@ export async function lockMachineCredential(
 export async function lockMachineWrite(
   c: Context,
   client: pg.ClientBase,
-  projectId: string,
+  projectId: string | undefined,
   idempotencyKey: string,
   requiredScope: 'cards:create' | 'cards:change',
   options?: LockOptions,
 ) {
-  const locked = await lockMachineCredential(c, client, projectId, requiredScope, options);
+  const locked = await lockMachineCredential(c, client, projectId ?? null, requiredScope, options);
   if (!locked) return { receiptKey: idempotencyKey, source: undefined };
   const type: 'mcp_oauth' | 'personal_access_token' = locked.oauth ? 'mcp_oauth' : 'personal_access_token';
   return {
     receiptKey: `${locked.oauth ? 'oauth' : 'pat'}:${sha256(JSON.stringify([locked.tokenId, idempotencyKey]))}`,
     source: { type, credentialId: locked.tokenId, operationIdHash: sha256(idempotencyKey) } as const,
   };
+}
+
+// Credentials must be checked against the actual project before taking board locks.
+// A browser session can resolve its scope inside the lock statement.
+export async function lockCardSave(
+  c: Context, client: pg.ClientBase, actorId: string, cardId: string, key: string,
+  minimum: 'member' | 'manager' = 'member', assignees: string[] = [], comment = false,
+) {
+  let projectId: string | undefined;
+  if (c.get('authType') === 'token') {
+    const { rows: [card] } = await client.query('SELECT project_id,state FROM cards WHERE id=$1', [cardId]);
+    if (!card || (!comment && card.state !== 'active')) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    projectId = card.project_id;
+  }
+  const machine = await lockMachineWrite(c, client, projectId, key, 'cards:change', { hideProjectMismatch: true });
+  const held = await acquireSaveLock(client, projectId, actorId, minimum, cardId, assignees,
+    machine.receiptKey, comment ? 'commentCard' : 'activeCard');
+  assertWritableSave(held);
+  return { ...machine, held, projectId: held.projectId, boardId: held.boardId };
+}
+
+// The Node harness has no Worker environment. Scope positive probes to this
+// pool so isolated test schemas and rolling upgrades cannot share answers.
+export function cacheSaveSchema(c: Context, next: Next) {
+  return withSchemaCache(c.env ?? getPool(), async () => {
+    await next();
+    if (c.error) invalidateSchemaOnError(c.error);
+  });
 }

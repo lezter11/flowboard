@@ -1,3 +1,5 @@
+import { schemaReady } from './schema-ready.ts';
+import { selectedAssignees, validateAssigneeIds, type LockedAssignees } from '../services/assignee-locks.ts';
 import { boardAssigneeIds } from '../services/board-assignees.ts';
 import { computeNameSuffixes, suffixSql, projectNameSuffixes, withNameSuffix } from '../services/person-suffix.ts';
 import type pg from 'pg';
@@ -411,6 +413,142 @@ export async function acquireWriteGrantLock(
   }
 
   return { role: member.role, isOwner: false, ownerId: projectRow.owner_id };
+}
+
+export interface SaveLock {
+  client: pg.ClientBase;
+  actorId: string;
+  projectId: string;
+  boardId: string;
+  role: 'owner' | 'manager' | 'member';
+  assignees: LockedAssignees;
+  workspace_id: string;
+  structure_version: number;
+  projectArchived: boolean;
+  boardArchived: boolean;
+  cardId: string | null;
+  currentState: string | null;
+}
+
+type SaveResource = 'board' | 'card' | 'activeCard' | 'commentCard' | 'comment';
+
+const cardScope = `SELECT board_id, project_id, id AS card_id FROM cards WHERE id=$1`;
+const saveScope = {
+  board: `SELECT id AS board_id, project_id, NULL::text AS card_id
+          FROM boards WHERE id=$1`,
+  card: cardScope,
+  activeCard: `${cardScope} AND state='active'`,
+  commentCard: cardScope,
+  comment: `SELECT cd.board_id, c.project_id, cd.id AS card_id
+            FROM comments c JOIN cards cd ON cd.id=c.card_id WHERE c.id=$1`,
+};
+
+// Each lock consumes the previous stage. The aggregates fully drain the sorted
+// recipient locks even for an owner, who has no membership or grant to lock.
+// Only use the locked rows for authority. The initial scope is a snapshot:
+// read the current card again after any board/advisory wait.
+export async function acquireSaveLock(
+  client: pg.ClientBase, projectId: string | undefined, actorId: string, minimum: 'manager' | 'member',
+  resourceId: string, assigneeIds: string[] = [], receiptKey?: string, resource: SaveResource = 'board',
+): Promise<SaveLock> {
+  const lockCard = resource === 'comment' || resource === 'commentCard';
+  // Match checkOrReplayReceipt's JSON.stringify([actorId, 'project', projectId, key]).
+  // Array JSON has no spaces, even when PostgreSQL produces it. Receipt reads
+  // require a new statement snapshot after this lock returns.
+  const lock = (probe: boolean) => client.query<{
+    activity_ready: boolean;
+    project_id: string; board_id: string; workspace_id: string; owner_id: string; current_state: string | null;
+    card_id: string | null;
+    memberships: { user_id: string; role: ProjectRole; status: string }[];
+    grants: { user_id: string }[]; project_archived: boolean; board_archived: boolean;
+    structure_version: number;
+  }>(`WITH scope AS MATERIALIZED (${saveScope[resource]}),
+    ownership AS MATERIALIZED (
+      SELECT s.*, w.owner_id, w.id AS workspace_id
+      FROM scope s JOIN projects p ON p.id=s.project_id JOIN workspaces w ON w.id=p.workspace_id
+      WHERE ($2::text IS NULL OR s.project_id=$2)
+      FOR SHARE OF w
+    ), members AS MATERIALIZED (
+      SELECT o.*,
+        (SELECT coalesce(json_agg(m),'[]') FROM (
+          SELECT user_id,role,status FROM project_memberships
+          WHERE project_id=o.project_id AND user_id=ANY($3::text[]) ORDER BY user_id FOR SHARE
+        ) m) AS memberships FROM ownership o
+    ), granted AS MATERIALIZED (
+      SELECT m.*, (SELECT coalesce(json_agg(g),'[]') FROM (
+        SELECT user_id FROM board_grants
+        WHERE project_id=m.project_id AND board_id=m.board_id AND workspace_id=m.workspace_id
+          AND user_id=ANY($3::text[]) ORDER BY user_id FOR SHARE
+      ) g) AS grants FROM members m
+    ), project_lock AS MATERIALIZED (
+      SELECT a.*, p.archived AS project_archived FROM granted a
+      JOIN projects p ON p.id=a.project_id AND p.workspace_id=a.workspace_id
+      FOR SHARE OF p
+    ), board_lock AS MATERIALIZED (
+      SELECT p.*, b.archived AS board_archived, b.structure_version
+      FROM project_lock p JOIN boards b ON b.id=p.board_id AND b.project_id=p.project_id
+        AND b.workspace_id=p.workspace_id FOR UPDATE OF b
+    ), card_lock AS MATERIALIZED (
+      SELECT l.*, CASE WHEN $6::boolean THEN (
+        SELECT c.state FROM cards c WHERE c.id=l.card_id AND c.board_id=l.board_id
+          AND c.project_id=l.project_id FOR SHARE OF c
+      ) END AS current_state FROM board_lock l
+    )
+    SELECT l.*, CASE WHEN $7::boolean THEN EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('activity_log')
+        AND attname='visibility_scope' AND NOT attisdropped
+    ) ELSE TRUE END AS activity_ready, CASE WHEN $5::text IS NOT NULL THEN
+      pg_advisory_xact_lock(hashtext(array_to_json(ARRAY[$4::text,'project',l.project_id,$5])::text))
+    END FROM card_lock l`, [resourceId, projectId, [...new Set([actorId, ...assigneeIds])], actorId, receiptKey, lockCard, probe]);
+  // Piggyback the first rolling-upgrade probe on the lock. On a warm
+  // isolate the CASE skips the catalog and recordActivity reuses the answer.
+  let probed: Awaited<ReturnType<typeof lock>> | undefined;
+  await schemaReady('activity', async () => {
+    probed = await lock(true);
+    return probed.rows[0]?.activity_ready === true;
+  });
+  const { rows: [row] } = probed ?? await lock(false);
+  if (!row) {
+    if (resource === 'comment') throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
+    if (resource !== 'board') throw HttpError.notFound('Card not found.', 'NOT_FOUND');
+    throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  }
+  const role = row.owner_id === actorId ? 'owner' : row.memberships.find(m => m.user_id === actorId && m.status === 'active')?.role;
+  if (!role) throw HttpError.notFound('Project not found or access revoked.', 'NOT_FOUND');
+  if (role !== 'owner' && !row.grants.some(g => g.user_id === actorId)) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
+  if (role === 'viewer') throw HttpError.forbidden('Viewers cannot perform write operations.', 'FORBIDDEN');
+  if (minimum === 'manager' && role === 'member') throw HttpError.forbidden('Only a manager or the owner can do this.', 'FORBIDDEN');
+  validateAssigneeIds(assigneeIds);
+  return {
+    client, projectId: row.project_id, actorId, boardId: row.board_id, role,
+    assignees: selectedAssignees(client, row.project_id, row.board_id, assigneeIds, row.owner_id, row.memberships, row.grants),
+    workspace_id: row.workspace_id, structure_version: row.structure_version,
+    projectArchived: row.project_archived, boardArchived: row.board_archived,
+    cardId: row.card_id, currentState: row.current_state,
+  };
+}
+
+export function assertWritableSave(grant: SaveLock) {
+  if (grant.projectArchived) {
+    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot write in an archived project.', {
+      reason: 'project_archived', contextId: grant.projectId,
+    });
+  }
+  if (grant.boardArchived) {
+    throw HttpError.conflict('READ_ONLY_CONTEXT', 'Cannot write on an archived board.', {
+      reason: 'board_archived', contextId: grant.boardId,
+    });
+  }
+}
+
+export function assertSaveLock(
+  grant: SaveLock, client: pg.ClientBase, projectId: string, actorId: string, minimum: 'manager' | 'member', boardId: string,
+) {
+  if (grant.client !== client || grant.projectId !== projectId || grant.actorId !== actorId || grant.boardId !== boardId ||
+      (minimum === 'manager' && grant.role === 'member')) {
+    throw new Error('Save lock does not match its transaction and request');
+  }
+  assertWritableSave(grant);
 }
 
 /**

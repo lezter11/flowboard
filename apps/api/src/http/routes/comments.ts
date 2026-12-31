@@ -1,6 +1,6 @@
 import { cardContext, cardRead, cardTarget } from '../../adapters/card-reader.ts';
 import { commentPage, commentResult } from '../../adapters/comments.ts';
-import { lockMachineWrite } from './machine-write.ts';
+import { cacheSaveSchema, lockCardSave } from './machine-write.ts';
 import { Hono } from 'hono';
 import {
   MACHINE_COMMENT_MAX_LENGTH,
@@ -14,16 +14,17 @@ import {
 } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
 import { lockBoardAccess } from '../../adapters/board-grants-foundation.ts';
-import { checkOrReplayProjectWriteReceipt, saveReceipt } from '../../adapters/idempotency.ts';
+import { lookupReceipt, checkOrReplayProjectWriteReceipt, saveReceipt } from '../../adapters/idempotency.ts';
 import {
   listCardComments,
   postComment,
   editComment,
+  lookupCommentEdit,
   deleteComment,
 } from '../../adapters/comments.ts';
 import { HttpError, validationError } from '../errors.ts';
 import { authMiddleware } from '../middleware/auth.ts';
-import { acquireWriteGrantLock, acquireWritableProjectContextLock } from '../../adapters/rbac.ts';
+import { acquireSaveLock, assertWritableSave, acquireWriteGrantLock, acquireWritableProjectContextLock } from '../../adapters/rbac.ts';
 
 /** Keep card-scoped 404 responses identical across missing, cross-project and ungranted boards. */
 async function withCardNotFound<T>(fn: () => Promise<T>): Promise<T> {
@@ -79,7 +80,7 @@ commentsRoutes.get('/cards/:cardId/comments', cardContext, async (c) => {
 });
 
 // 2. POST /cards/:cardId/comments: Post comment (Idempotent)
-commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
+commentsRoutes.post('/cards/:cardId/comments', authMiddleware, cacheSaveSchema, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -114,47 +115,18 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
   try {
     await client.query('BEGIN');
 
-    // Lock order: grant/membership, then project and board, then card row. Move and other board
-    // writes take the board before the card; a card-row lock taken first deadlocked against them
-    // (review R2-01). The card is read unlocked only to learn its scope.
-    const cardRes = await client.query<{ project_id: string; board_id: string }>(
-      `SELECT project_id, board_id FROM cards WHERE id = $1`,
-      [cardId],
-    );
-
-    if (cardRes.rows.length === 0 || !cardRes.rows[0]) {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Card not found.', 'NOT_FOUND');
-    }
-
-    const projectId = cardRes.rows[0].project_id;
-    const boardId = cardRes.rows[0].board_id;
-    const { receiptKey, source } = await lockMachineWrite(c, client, projectId, idempotencyKey, 'cards:change', { hideProjectMismatch: true });
+    const { held, projectId, receiptKey, source } = await withCardNotFound(() =>
+      lockCardSave(c, client, actor.id, cardId, idempotencyKey, 'member', [], true));
     const methodPath = `/api/v1/cards/${cardId}/comments`;
-    await withCardNotFound(() => acquireWriteGrantLock(client, projectId, actor.id, 'member', boardId));
-    await withCardNotFound(() => acquireWritableProjectContextLock(client, projectId, boardId));
-    const cardRow = await client.query<{ state: string }>(
-      `SELECT state FROM cards WHERE id = $1 FOR SHARE`,
-      [cardId],
-    );
     // Tokens and app connections cannot read a trashed card, so they are told the same here.
-    if (cardRow.rows[0]?.state === 'trashed' && c.get('authType') !== 'token') {
+    if (held.currentState === 'trashed' && c.get('authType') !== 'token') {
       throw HttpError.badRequest('CARD_IS_TRASHED', 'Cannot comment on a trashed card.');
     }
-    if (cardRow.rows[0]?.state !== 'active') {
+    if (held.currentState !== 'active') {
       throw HttpError.notFound('Card not found.', 'NOT_FOUND');
     }
 
-    const replay = await withCardNotFound(() => checkOrReplayProjectWriteReceipt(
-      client,
-      actor.id,
-      projectId,
-      'member',
-      receiptKey,
-      methodPath,
-      body,
-      boardId,
-    ));
+    const replay = await lookupReceipt(client, actor.id, projectId, receiptKey, methodPath, body);
 
     if (replay) {
       await client.query('ROLLBACK');
@@ -164,7 +136,7 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
       );
     }
 
-    const comment = await postComment(client, cardId, body, actor.id, source);
+    const comment = await postComment(client, cardId, body, actor.id, source, held);
 
     const responsePayload = { data: c.get('authType') === 'token' ? { id: comment.id, version: comment.version } : comment };
     const saved = await saveReceipt(
@@ -196,7 +168,7 @@ commentsRoutes.post('/cards/:cardId/comments', authMiddleware, async (c) => {
 });
 
 // 3. PATCH /comments/:commentId: Edit comment (Author only, Idempotent)
-commentsRoutes.patch('/comments/:commentId', authMiddleware, async (c) => {
+commentsRoutes.patch('/comments/:commentId', authMiddleware, cacheSaveSchema, async (c) => {
   const actor = c.get('actor');
   if (!actor) {
     throw HttpError.unauthorized('Invalid or missing authentication session.');
@@ -220,54 +192,18 @@ commentsRoutes.patch('/comments/:commentId', authMiddleware, async (c) => {
   try {
     await client.query('BEGIN');
 
-    // Lock order: grant, project and board, then the card row (review R3-01). Card move takes
-    // the board before the card, so locking the card first deadlocked against it. The comment's
-    // scope is read unlocked only to learn the board id.
-    const scope = await client.query<{ project_id: string; board_id: string }>(
-      `SELECT c.project_id, cd.board_id
-       FROM comments c JOIN cards cd ON cd.id = c.card_id
-       WHERE c.id = $1`,
-      [commentId],
-    );
-    if (scope.rows.length === 0 || !scope.rows[0]) {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
-    }
-    await acquireWriteGrantLock(client, scope.rows[0].project_id, actor.id, 'member', scope.rows[0].board_id);
-    await acquireWritableProjectContextLock(client, scope.rows[0].project_id, scope.rows[0].board_id);
-
-    const cmtRes = await client.query<{ project_id: string; board_id: string; card_state: string }>(
-      `SELECT c.project_id, cd.board_id, cd.state AS card_state
-       FROM comments c JOIN cards cd ON cd.id = c.card_id
-       WHERE c.id = $1
-       FOR SHARE OF cd`,
-      [commentId],
-    );
-
-    if (cmtRes.rows.length === 0 || !cmtRes.rows[0]) {
-      await client.query('ROLLBACK');
-      throw HttpError.notFound('Comment not found.', 'NOT_FOUND');
-    }
-
-    const projectId = cmtRes.rows[0].project_id;
-    if (cmtRes.rows[0].card_state === 'trashed') {
+    const held = await acquireSaveLock(client, undefined, actor.id, 'member', commentId, [], idempotencyKey, 'comment');
+    assertWritableSave(held);
+    const { projectId } = held;
+    if (held.currentState === 'trashed') {
       throw HttpError.badRequest('CARD_IS_TRASHED', 'Cannot edit comments on a trashed card.');
     }
-    if (cmtRes.rows[0].card_state === 'purged') {
+    if (!held.currentState || held.currentState === 'purged') {
       throw HttpError.notFound('Card not found.', 'NOT_FOUND');
     }
     const methodPath = `/api/v1/comments/${commentId}`;
 
-    const replay = await checkOrReplayProjectWriteReceipt(
-      client,
-      actor.id,
-      projectId,
-      'member',
-      idempotencyKey,
-      methodPath,
-      body,
-      cmtRes.rows[0].board_id,
-    );
+    const { replay, row } = await lookupCommentEdit(client, actor.id, projectId, idempotencyKey, methodPath, commentId, body);
 
     if (replay) {
       await client.query('ROLLBACK');
@@ -277,7 +213,7 @@ commentsRoutes.patch('/comments/:commentId', authMiddleware, async (c) => {
       );
     }
 
-    const comment = await editComment(client, commentId, body, actor.id);
+    const comment = await editComment(client, commentId, body, actor.id, held, row);
 
     const responsePayload = { data: comment };
     const saved = await saveReceipt(
