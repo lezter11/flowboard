@@ -48,12 +48,13 @@ async function authorizeMemberMutation(
       throw HttpError.forbidden('Only workspace owners can appoint managers.', 'FORBIDDEN');
     }
   }
-  // The change updates every board's access revision. Taking the project first, before the retry key, keeps
-  // saves (project, board, card, then key) from waiting on each other. A removal is allowed in an archived project.
-  await client.query('SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE', [projectId]);
   if (newRole !== undefined && (newStatus !== 'removed' || newRole !== target.rows[0].role)) {
     await acquireWritableProjectContextLock(client, projectId);
   }
+  // A status change updates every board this person can open (migration 0007). Lock those before the retry key,
+  // like saves do. Never lock the project itself here: access changes take the project before the member.
+  await client.query(`SELECT 1 FROM boards WHERE id IN (SELECT board_id FROM board_grants WHERE project_id = $1 AND user_id = $2)
+    ORDER BY id FOR NO KEY UPDATE`, [projectId, targetUserId]);
   return { removalOnly: newStatus === 'removed' && newRole === target.rows[0].role, targetEmail };
 }
 
