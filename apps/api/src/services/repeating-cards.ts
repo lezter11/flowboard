@@ -89,12 +89,8 @@ async function advance(client: pg.PoolClient, item: Candidate) {
   await client.query('UPDATE cards SET repeat_rule=$2 WHERE id=$1', [copy.id,rule]);
 }
 
-export async function repeatCards(pool: pg.Pool) {
-  const ready = await pool.query("SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('cards') AND attname='repeat_rule' AND NOT attisdropped");
-  if (!ready.rowCount) return;
-  const candidates = await pool.query<Candidate>(`SELECT c.id,c.board_id,c.project_id,c.version,c.repeat_rule->>'actor' actor,
-      ARRAY(SELECT user_id FROM card_assignees WHERE card_id=c.id ORDER BY user_id) ids
-    FROM cards c JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=c.project_id
+/** Cards whose repeat can run now. The scheduled check asks the same question. */
+export const repeatCandidates = `FROM cards c JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=c.project_id
     JOIN workspaces w ON w.id=c.workspace_id
     JOIN users u ON u.id=c.repeat_rule->>'actor' AND u.suspended_at IS NULL
       AND u.email NOT LIKE 'deleted-%@deleted.invalid'
@@ -105,7 +101,14 @@ export async function repeatCards(pool: pg.Pool) {
         WHERE m.project_id=c.project_id AND g.board_id=c.board_id
           AND m.user_id=c.repeat_rule->>'actor' AND m.status='active' AND m.role<>'viewer'))
       AND NOT b.archived AND NOT p.archived
-      AND c.due_date <= (now() AT TIME ZONE (c.repeat_rule->>'zone'))::date
+      AND c.due_date <= (now() AT TIME ZONE (c.repeat_rule->>'zone'))::date`;
+
+export async function repeatCards(pool: pg.Pool) {
+  const ready = await pool.query("SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('cards') AND attname='repeat_rule' AND NOT attisdropped");
+  if (!ready.rowCount) return;
+  const candidates = await pool.query<Candidate>(`SELECT c.id,c.board_id,c.project_id,c.version,c.repeat_rule->>'actor' actor,
+      ARRAY(SELECT user_id FROM card_assignees WHERE card_id=c.id ORDER BY user_id) ids
+    ${repeatCandidates}
     -- A permanently failing card must not reserve the front of every batch.
     ORDER BY random() LIMIT 50`);
   let unexpectedFailures = 0;

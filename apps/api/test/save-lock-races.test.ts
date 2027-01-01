@@ -95,7 +95,9 @@ test('saves racing removals, role changes, archiving and board access never dead
   const failures: string[] = [];
   const query = pg.Client.prototype.query;
   t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, ...args: unknown[]) {
-    const result = Reflect.apply(query, this, args);
+    // A small random delay before each step of a transaction, like a real network. Without it a fast computer hides the races.
+    const result = typeof args.at(-1) === 'function' ? Reflect.apply(query, this, args)
+      : new Promise(resolve => setTimeout(resolve, Math.random() * 5)).then(() => Reflect.apply(query, this, args) as Promise<unknown>);
     result?.catch?.((error: { code?: string }) => { if (error.code === '40P01') failures.push(String(args[0]).slice(0, 200)); });
     return result;
   });
@@ -113,9 +115,16 @@ test('saves racing removals, role changes, archiving and board access never dead
       toColumnId: round % 2 ? 'col' : 'col2', previousCardId: null, nextCardId: null });
     await call('comment', 'POST', `/cards/${id}/comments`, actor, { body: `Round ${round}` });
   };
-  for (let round = 0; round < 12; round++) {
+  for (let round = 0; round < 40; round++) {
     await Promise.all([
       save('member', 'card', round), save('member', 'card2', round), save('manager', 'card', round), save('owner', 'card2', round),
+      (async () => {
+        const project = async () => (await f.pool.query("SELECT version,archived FROM projects WHERE id='prj'")).rows[0];
+        await call('rename', 'PATCH', '/projects/prj', 'manager', { name: `Name ${round}`, expectedVersion: (await project()).version });
+        if (round % 8 !== 7) return;
+        await call('archive project', 'POST', '/projects/prj/archive', 'owner', { expectedVersion: (await project()).version });
+        await call('reopen project', 'POST', '/projects/prj/reopen', 'owner', { expectedVersion: (await project()).version });
+      })(),
       (async () => {
         const version = Number((await f.pool.query("SELECT version FROM project_memberships WHERE user_id=$1", [member])).rows[0].version);
         await call('role', 'PATCH', `/projects/prj/members/${member}`, 'owner', { role: round % 2 ? 'member' : 'viewer', status: 'active', expectedVersion: version });
@@ -132,33 +141,88 @@ test('saves racing removals, role changes, archiving and board access never dead
   }
   assert.deepEqual(failures, []);
   t.diagnostic(JSON.stringify([...seen].map(([name, codes]) => [name, [...codes].sort()])));
-  for (const name of ['edit', 'move', 'comment', 'role', 'grant', 'archive', 'reopen']) assert.ok([...seen.get(name)!].some(code => code < 300), `${name} succeeded at least once`);
+  for (const name of ['edit', 'move', 'comment', 'role', 'grant', 'archive', 'reopen', 'rename', 'archive project', 'reopen project']) assert.ok([...seen.get(name)!].some(code => code < 300), `${name} succeeded at least once`);
 });
 
-test('project and member changes take the project before their retry key, like saves do', async t => {
+test('a project change waiting for its retry key never blocks someone who needs to read the project', async t => {
   const f = await lifecycleFixture(t);
-  const actor = f.actors.owner!.user.id, member = f.actors.member!.user.id;
   const first = await f.pool.connect();
   try {
     for (const [name, method, path, body] of [
       ['rename', 'PATCH', '/projects/prj', { name: 'Renamed', expectedVersion: 1 }],
-      ['member', 'PATCH', `/projects/prj/members/${member}`, { role: 'viewer', status: 'active', expectedVersion: 1 }],
-      ['removal', 'DELETE', `/projects/prj/members/${member}`, { expectedVersion: 2 }],
       ['archive', 'POST', '/projects/prj/archive', { expectedVersion: 2 }],
       ['reopen', 'POST', '/projects/prj/reopen', { expectedVersion: 3 }],
     ] as const) {
       const key = crypto.randomUUID();
-      // A save holds the project and has not reached its retry key yet.
+      // A repeated member change takes its key first and then reads the project.
       await first.query('BEGIN');
-      await first.query("SELECT id FROM projects WHERE id='prj' FOR SHARE");
+      await first.query('SELECT pg_advisory_xact_lock(hashtext($1))', [JSON.stringify([f.actors.owner!.user.id, 'project', 'prj', key])]);
       const waiting = f.request(method, path, 'owner', body, key);
-      await waitForBlockedQuery(first, '%projects%FOR %UPDATE%');
-      // Holding the key while waiting here would leave the save and this change waiting for each other.
-      const free = await first.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS free', [JSON.stringify([actor, 'project', 'prj', key])]);
-      assert.equal(free.rows[0].free, true, name);
+      await waitForBlockedQuery(first, '%pg_advisory_xact_lock%');
+      // Waiting here would leave the two requests waiting for each other. NOWAIT fails instead.
+      await first.query("SELECT 1 FROM projects WHERE id='prj' FOR SHARE NOWAIT");
       await first.query('COMMIT');
       const response = await waiting;
       assert.equal(response.status, 200, `${name} ${await response.clone().text()}`);
+    }
+  } finally {
+    await first.query('ROLLBACK');
+    first.release();
+  }
+});
+
+test('a save on an archived project or board is refused without waiting for its retry key', async t => {
+  const f = await lifecycleFixture(t);
+  const first = await f.pool.connect();
+  const version = Number((await f.pool.query("SELECT version FROM cards WHERE id='card'")).rows[0].version);
+  try {
+    for (const place of ['projects', 'boards']) {
+      await f.pool.query(`UPDATE ${place} SET archived=TRUE`);
+      for (const [name, method, path, body] of [
+        ['create', 'POST', '/boards/brd/cards', { title: 'New', columnId: 'col', expectedBoardVersion: await f.version() }],
+        ['edit', 'PATCH', '/cards/card', { title: 'Changed', expectedVersion: version }],
+        ['move', 'POST', '/cards/card/move', { expectedVersion: version, expectedBoardVersion: await f.version(), toColumnId: 'col2', previousCardId: null, nextCardId: null }],
+        ['comment', 'POST', '/cards/card/comments', { body: 'Hello' }],
+      ] as const) {
+        const key = crypto.randomUUID();
+        // Reopening a project holds its key before it locks the project. A save waiting here would close the circle.
+        await first.query('BEGIN');
+        await first.query('SELECT pg_advisory_xact_lock(hashtext($1))', [JSON.stringify([f.actors.owner!.user.id, 'project', 'prj', key])]);
+        const response = await Promise.race([
+          f.request(method, path, 'owner', body, key),
+          new Promise<null>(resolve => setTimeout(resolve, 2000, null)),
+        ]);
+        await first.query('COMMIT');
+        assert.ok(response, `${name} waited for the key with archived ${place}`);
+        assert.equal(response.status, 409, `${name} ${await response.clone().text()}`);
+        assert.equal((await response.json() as { error: { code: string } }).error.code, 'READ_ONLY_CONTEXT', name);
+      }
+      await f.pool.query(`UPDATE ${place} SET archived=FALSE`);
+    }
+  } finally {
+    await first.query('ROLLBACK');
+    first.release();
+  }
+});
+
+test('a member change never waits for a board access change that already holds the project', async t => {
+  const f = await lifecycleFixture(t);
+  const member = f.actors.member!.user.id;
+  const first = await f.pool.connect();
+  try {
+    for (const [method, body] of [
+      ['PATCH', { role: 'viewer', status: 'active', expectedVersion: 1 }], ['DELETE', { expectedVersion: 2 }],
+    ] as const) {
+      // An access change takes the project first and the member second. Waiting here would close the circle.
+      await first.query('BEGIN');
+      await first.query("SELECT id FROM projects WHERE id='prj' FOR SHARE");
+      const response = await Promise.race([
+        f.request(method, `/projects/prj/members/${member}`, 'owner', body),
+        new Promise<null>(resolve => setTimeout(resolve, 2000, null)),
+      ]);
+      await first.query('COMMIT');
+      assert.ok(response, `${method} waited for the project`);
+      assert.equal(response.status, 200, await response.clone().text());
     }
   } finally {
     await first.query('ROLLBACK');

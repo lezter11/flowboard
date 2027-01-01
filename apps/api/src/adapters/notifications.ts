@@ -78,7 +78,8 @@ export const visibleNotification = (actor = '$1') => `n.user_id=${actor} AND EXI
     ))
 )`;
 
-const scopeSql = `SELECT p.id AS project_id,b.id AS board_id,b.access_revision
+// The revision stays text, as the driver returns a BIGINT, so a cursor from the previous version keeps working.
+const scopeSql = `SELECT p.id AS project_id,b.id AS board_id,b.access_revision::text
      FROM projects p JOIN workspaces w ON w.id=p.workspace_id
      LEFT JOIN boards b ON b.project_id=p.id AND b.workspace_id=p.workspace_id
      WHERE w.owner_id=$1 OR (EXISTS (

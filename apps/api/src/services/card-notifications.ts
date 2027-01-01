@@ -56,6 +56,21 @@ export async function reopenDueAlerts(client: pg.ClientBase, cardId: string): Pr
 /** Reminders wait until the morning in the workspace's own timezone. */
 export const DUE_REMINDER_HOUR = 8;
 
+/** Open cards near their due date whose assignee can still open them. The scheduled check asks the same question. */
+export const reminderCards = (now: string, hour: string) => `FROM cards c
+       JOIN columns col ON col.id = c.column_id AND col.category <> 'done'
+       JOIN boards b ON b.id = c.board_id AND b.archived = FALSE
+       JOIN projects p ON p.id = c.project_id AND p.archived = FALSE
+       JOIN workspaces w ON w.id = c.workspace_id
+       JOIN card_assignees ca ON ca.card_id = c.id
+       WHERE c.state = 'active' AND c.duplicate_of_card_id IS NULL
+         AND c.due_date BETWEEN (${now} AT TIME ZONE 'UTC')::date - 1 AND (${now} AT TIME ZONE 'UTC')::date + 2
+         AND EXTRACT(HOUR FROM ${now} AT TIME ZONE w.timezone) >= ${hour}
+         AND (w.owner_id = ca.user_id OR (
+           EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = c.project_id AND pm.user_id = ca.user_id AND pm.status = 'active')
+           AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = c.board_id AND g.project_id = c.project_id
+             AND g.workspace_id = c.workspace_id AND g.user_id = ca.user_id)))`;
+
 /**
  * Remind assignees the day before a card is due and again on the day. The ID is made from the card,
  * person, date and reminder, so overlapping or repeated scheduled runs add each reminder once, and a
@@ -71,19 +86,7 @@ export async function createDueReminders(pool: pg.Pool, options: { now?: Date; l
               c.due_date - ($1::timestamptz AT TIME ZONE w.timezone)::date AS days_left,
               'ntf_due_' || md5(c.id || ':' || ca.user_id || ':' || c.due_date::text || ':'
                 || (c.due_date - ($1::timestamptz AT TIME ZONE w.timezone)::date)::text) AS id
-       FROM cards c
-       JOIN columns col ON col.id = c.column_id AND col.category <> 'done'
-       JOIN boards b ON b.id = c.board_id AND b.archived = FALSE
-       JOIN projects p ON p.id = c.project_id AND p.archived = FALSE
-       JOIN workspaces w ON w.id = c.workspace_id
-       JOIN card_assignees ca ON ca.card_id = c.id
-       WHERE c.state = 'active' AND c.duplicate_of_card_id IS NULL
-         AND c.due_date BETWEEN ($1::timestamptz AT TIME ZONE 'UTC')::date - 1 AND ($1::timestamptz AT TIME ZONE 'UTC')::date + 2
-         AND EXTRACT(HOUR FROM $1::timestamptz AT TIME ZONE w.timezone) >= $2
-         AND (w.owner_id = ca.user_id OR (
-           EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = c.project_id AND pm.user_id = ca.user_id AND pm.status = 'active')
-           AND EXISTS (SELECT 1 FROM board_grants g WHERE g.board_id = c.board_id AND g.project_id = c.project_id
-             AND g.workspace_id = c.workspace_id AND g.user_id = ca.user_id)))
+       ${reminderCards('$1::timestamptz', '$2')}
        ORDER BY c.id FOR SHARE OF c SKIP LOCKED
      ), fresh AS (
        SELECT * FROM due WHERE days_left IN (0, 1)

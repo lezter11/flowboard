@@ -48,9 +48,6 @@ async function authorizeMemberMutation(
       throw HttpError.forbidden('Only workspace owners can appoint managers.', 'FORBIDDEN');
     }
   }
-  // The change updates every board's access revision. Taking the project first, before the retry key, keeps
-  // saves (project, board, card, then key) from waiting on each other. A removal is allowed in an archived project.
-  await client.query('SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE', [projectId]);
   if (newRole !== undefined && (newStatus !== 'removed' || newRole !== target.rows[0].role)) {
     await acquireWritableProjectContextLock(client, projectId);
   }

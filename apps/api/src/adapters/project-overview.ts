@@ -1,7 +1,6 @@
 import type pg from 'pg';
 import type { ProjectOverview } from '@flowboard/contracts';
 import { HttpError } from '../http/errors.ts';
-import { getWorkspaceToday } from './boards.ts';
 
 /**
  * GET /projects/:pid/overview: real counts for a project's dashboard.
@@ -55,14 +54,14 @@ export async function getProjectOverview(
 }
 
 export const overviewSql = `(SELECT row_to_json(stats) FROM (
-  SELECT p.id,w.timezone,(statement_timestamp() AT TIME ZONE w.timezone)::date AS today,
+  SELECT p.id,(statement_timestamp() AT TIME ZONE w.timezone)::date AS today,
     (w.owner_id=viewer.id OR pm.role='manager') AS admin
   FROM projects p JOIN workspaces w ON w.id=p.workspace_id
   LEFT JOIN project_memberships pm ON pm.project_id=p.id AND pm.user_id=viewer.id AND pm.status='active'
   WHERE p.id=$1 AND (w.owner_id=viewer.id OR pm.user_id IS NOT NULL)
 ) ctx CROSS JOIN LATERAL (
   WITH ${READABLE_BOARDS.replaceAll('$2','viewer.id')}
-  SELECT ctx.timezone,
+  SELECT to_char(ctx.today,'YYYY-MM-DD') AS today,
       ARRAY(SELECT row_to_json(item) FROM (
        SELECT col.category,
               COUNT(*)::text AS active,
@@ -104,7 +103,7 @@ export const overviewSql = `(SELECT row_to_json(stats) FROM (
 ) stats) AS overview`;
 
 type Totals = {
-  timezone: string;
+  today: string;
   n: number;
   cardRows: {
       category: 'todo' | 'active' | 'done';
@@ -131,7 +130,7 @@ type Totals = {
 
 export function overviewResult(data: Totals | null, projectId: string): ProjectOverview {
     if (!data) throw HttpError.notFound('Project not found.', 'NOT_FOUND');
-    const today = getWorkspaceToday(data.timezone);
+    const today = data.today;
     const byCategory = { todo: 0, active: 0, done: 0 };
     let active = 0;
     let overdue = 0;

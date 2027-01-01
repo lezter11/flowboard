@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { unusedOAuthClientPredicate } from '../adapters/hosted-oauth.ts';
 import { LONGEST_WINDOW_SECONDS } from './rate-limit.ts';
-import { DUE_REMINDER_HOUR } from './card-notifications.ts';
+import { DUE_REMINDER_HOUR, reminderCards } from './card-notifications.ts';
+import { repeatCandidates } from './repeating-cards.ts';
 import { HOSTED_OAUTH_IDENTITY_RETENTION_DAYS } from './hosted-oauth-cleanup.ts';
 import { OUTBOX_RETENTION_DAYS } from './outbox-retention.ts';
 import { GITHUB_RETENTION_DAYS } from '../adapters/github.ts';
@@ -19,14 +20,9 @@ const checks = {
     AND (state IN ('expired','cancelled','failed') OR expires_at < now())`,
   'pending-storage': 'SELECT FROM pending_storage_deletions WHERE next_retry_at <= now() AND (lease_until IS NULL OR lease_until <= now())',
   outbox: "SELECT FROM outbox WHERE status IN ('pending','processing') AND next_retry_at <= now() AND (event_type <> 'invitation.created' OR $6::boolean)",
-  'repeating-cards': `SELECT FROM cards WHERE repeat_rule IS NOT NULL AND state='active' AND duplicate_of_card_id IS NULL
-    AND due_date <= (now() AT TIME ZONE (repeat_rule->>'zone'))::date`,
-  'due-reminders': `SELECT FROM cards c JOIN workspaces w ON w.id=c.workspace_id
-    JOIN columns col ON col.id=c.column_id AND col.category <> 'done'
-    JOIN card_assignees ca ON ca.card_id=c.id
-    WHERE c.state='active' AND c.duplicate_of_card_id IS NULL
+  'repeating-cards': `SELECT ${repeatCandidates}`,
+  'due-reminders': `SELECT ${reminderCards('now()', '$1')}
       AND c.due_date BETWEEN (now() AT TIME ZONE w.timezone)::date AND (now() AT TIME ZONE w.timezone)::date+1
-      AND extract(hour FROM now() AT TIME ZONE w.timezone) >= $1
       AND NOT EXISTS (SELECT FROM notifications WHERE id='ntf_due_' || md5(c.id || ':' || ca.user_id || ':' || c.due_date::text || ':'
         || (c.due_date - (now() AT TIME ZONE w.timezone)::date)::text))
     UNION ALL SELECT FROM notifications n WHERE n.type='due' AND NOT n.read AND EXISTS (

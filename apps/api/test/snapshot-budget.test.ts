@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -132,6 +133,20 @@ test('each background job is due exactly when it has work, and none is forgotten
   await f.pool.query("UPDATE cards SET due_date=(now() AT TIME ZONE $1)::date", [zone]);
   await f.pool.query("INSERT INTO card_assignees(card_id,user_id,workspace_id,project_id,created_at) VALUES('card',$1,'ws','prj',now())", [id]);
   assert.ok((await dueJobs(f.pool, true))?.has('due-reminders'));
+  // Cards nobody may be reminded about or repeat must not wake the job every run.
+  await f.pool.query("UPDATE cards SET repeat_rule=jsonb_build_object('every','day','zone','UTC','actor',$1::text)", [id]);
+  for (const [stop, restore] of [
+    ["UPDATE boards SET archived=TRUE", "UPDATE boards SET archived=FALSE"],
+    ["UPDATE projects SET archived=TRUE", "UPDATE projects SET archived=FALSE"],
+    [`UPDATE project_memberships SET status='removed' WHERE user_id='${id}'`, `UPDATE project_memberships SET status='active' WHERE user_id='${id}'`],
+  ] as const) {
+    assert.ok((await dueJobs(f.pool, true))?.has('repeating-cards'));
+    await f.pool.query(stop);
+    assert.deepEqual(await dueJobs(f.pool, true), new Set(), stop);
+    await f.pool.query(restore);
+    await f.pool.query("INSERT INTO board_grants(board_id,project_id,workspace_id,user_id,granted_by) VALUES('brd','prj','ws',$1,$2) ON CONFLICT DO NOTHING", [id, f.actors.owner!.user.id]);
+  }
+  await f.pool.query("UPDATE cards SET repeat_rule=NULL");
   await f.pool.query("UPDATE cards SET due_date=NULL");
   // Mail work must not keep a site without mail settings busy.
   await f.pool.query("INSERT INTO summary_budget(day) VALUES(current_date-40)");
@@ -149,7 +164,7 @@ test('a job started by another job is never noted as idle, so its failures turn 
   const f = await lifecycleFixture(t);
   const succeeded = async (name: string) => (await f.pool.query('SELECT succeeded_at FROM job_runs WHERE name=$1', [name])).rows[0]?.succeeded_at?.getTime();
   for (const [cause, follower, work] of [
-    ['repeating-cards', 'due-reminders', `UPDATE cards SET due_date=current_date-3,repeat_rule='{"every":"day","zone":"UTC"}'`],
+    ['repeating-cards', 'due-reminders', `UPDATE cards SET due_date=current_date-3,repeat_rule=jsonb_build_object('every','day','zone','UTC','actor','${f.actors.owner!.user.id}')`],
     ['trash-purge', 'pending-storage', `UPDATE cards SET due_date=NULL,repeat_rule=NULL,state='trashed',deleted_at=now()-interval '2 days',restore_until=now()-interval '1 day'`],
   ] as const) {
     await dueJobs(f.pool, true);
@@ -179,7 +194,7 @@ test('one broken repeat rule runs every job and says why', async t => {
   const f = await lifecycleFixture(t);
   const logs: string[] = [];
   t.mock.method(console, 'error', (line: string) => { logs.push(line); });
-  await f.pool.query(`UPDATE cards SET due_date=current_date,repeat_rule='{"every":"day","zone":"Nowhere/Land"}'`);
+  await f.pool.query(`UPDATE cards SET due_date=current_date,repeat_rule=jsonb_build_object('every','day','zone','Nowhere/Land','actor',$1::text)`, [f.actors.owner!.user.id]);
   assert.equal(await dueJobs(f.pool, true), null);
   assert.deepEqual(logs.map(line => [JSON.parse(line).event, JSON.parse(line).code]), [['job_check_failed', '22023']]);
 });
@@ -213,4 +228,40 @@ test('signing out, losing the board or losing the card between the two card read
       assert.equal((await f.request('GET', path, 'member')).status, 200);
     }
   }
+});
+
+test('page dates come from the database snapshot, and a broken time zone stays a calendar error', async t => {
+  const f = await lifecycleFixture(t);
+  const today = (await f.pool.query("SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD') AS day")).rows[0].day;
+  // The app's clock is days away. Mixing the two clocks would label one day's counts with another date.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 86_400_000 });
+  for (const path of ['/boards/brd', '/projects/prj/overview']) {
+    const response = await f.request('GET', path, 'member');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as { data: { asOfDate: string } }).data.asOfDate, today, path);
+  }
+  t.mock.timers.reset();
+  await f.pool.query("UPDATE workspaces SET timezone='Invalid/Zone'");
+  for (const path of ['/boards/brd', '/projects/prj/overview']) {
+    const response = await f.request('GET', path, 'member');
+    assert.equal(response.status, 503, path);
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'CONFIG_ERROR');
+  }
+});
+
+test('an inbox cursor from the previous version still works', async t => {
+  const f = await lifecycleFixture(t);
+  const id = f.actors.member!.user.id;
+  await f.pool.query(`INSERT INTO notifications(id,workspace_id,project_id,user_id,type,title,body,link,created_at,card_id)
+    SELECT 'n'||n,'ws','prj',$1,'mention','t','b','/',now()-n*interval '1 minute','card' FROM generate_series(1,3) n`, [id]);
+  // The previous version hashed the rows as the database driver returns them.
+  const scope = (await f.pool.query(`SELECT b.project_id,b.id AS board_id,b.access_revision FROM boards b
+    JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=$1 ORDER BY b.project_id,b.id`, [id])).rows;
+  const old = createHash('sha256').update(JSON.stringify({ actorId: id, scope })).digest('hex');
+  const first = await (await f.request('GET', '/notifications?limit=1', 'member')).json() as { data: { id: string }[]; nextCursor: string };
+  const cursor = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString());
+  assert.equal(cursor.scopeDigest, old);
+  const next = await f.request('GET', `/notifications?limit=1&cursor=${first.nextCursor}`, 'member');
+  assert.equal(next.status, 200);
+  assert.deepEqual((await next.json() as { data: { id: string }[] }).data.map(item => item.id), ['n2']);
 });
