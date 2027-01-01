@@ -171,6 +171,40 @@ test('a project change waiting for its retry key never blocks someone who needs 
   }
 });
 
+test('a save on an archived project or board is refused without waiting for its retry key', async t => {
+  const f = await lifecycleFixture(t);
+  const first = await f.pool.connect();
+  const version = Number((await f.pool.query("SELECT version FROM cards WHERE id='card'")).rows[0].version);
+  try {
+    for (const place of ['projects', 'boards']) {
+      await f.pool.query(`UPDATE ${place} SET archived=TRUE`);
+      for (const [name, method, path, body] of [
+        ['create', 'POST', '/boards/brd/cards', { title: 'New', columnId: 'col', expectedBoardVersion: await f.version() }],
+        ['edit', 'PATCH', '/cards/card', { title: 'Changed', expectedVersion: version }],
+        ['move', 'POST', '/cards/card/move', { expectedVersion: version, expectedBoardVersion: await f.version(), toColumnId: 'col2', previousCardId: null, nextCardId: null }],
+        ['comment', 'POST', '/cards/card/comments', { body: 'Hello' }],
+      ] as const) {
+        const key = crypto.randomUUID();
+        // Reopening a project holds its key before it locks the project. A save waiting here would close the circle.
+        await first.query('BEGIN');
+        await first.query('SELECT pg_advisory_xact_lock(hashtext($1))', [JSON.stringify([f.actors.owner!.user.id, 'project', 'prj', key])]);
+        const response = await Promise.race([
+          f.request(method, path, 'owner', body, key),
+          new Promise<null>(resolve => setTimeout(resolve, 2000, null)),
+        ]);
+        await first.query('COMMIT');
+        assert.ok(response, `${name} waited for the key with archived ${place}`);
+        assert.equal(response.status, 409, `${name} ${await response.clone().text()}`);
+        assert.equal((await response.json() as { error: { code: string } }).error.code, 'READ_ONLY_CONTEXT', name);
+      }
+      await f.pool.query(`UPDATE ${place} SET archived=FALSE`);
+    }
+  } finally {
+    await first.query('ROLLBACK');
+    first.release();
+  }
+});
+
 test('a member change never waits for a board access change that already holds the project', async t => {
   const f = await lifecycleFixture(t);
   const member = f.actors.member!.user.id;

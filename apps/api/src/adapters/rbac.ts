@@ -455,6 +455,7 @@ export async function acquireSaveLock(
   // Match checkOrReplayReceipt's JSON.stringify([actorId, 'project', projectId, key]).
   // Array JSON has no spaces, even when PostgreSQL produces it. Receipt reads
   // require a new statement snapshot after this lock returns.
+  // An archived project or board refuses the save, so it never waits for the key: reopening may hold it.
   const lock = (probe: boolean) => client.query<{
     activity_ready: boolean;
     project_id: string; board_id: string; workspace_id: string; owner_id: string; current_state: string | null;
@@ -497,7 +498,8 @@ export async function acquireSaveLock(
     SELECT l.*, CASE WHEN $7::boolean THEN EXISTS (
       SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('activity_log')
         AND attname='visibility_scope' AND NOT attisdropped
-    ) ELSE TRUE END AS activity_ready, CASE WHEN $5::text IS NOT NULL THEN
+    ) ELSE TRUE END AS activity_ready, CASE WHEN $5::text IS NOT NULL
+      AND NOT l.project_archived AND NOT l.board_archived THEN
       pg_advisory_xact_lock(hashtext(array_to_json(ARRAY[$4::text,'project',l.project_id,$5])::text))
     END FROM card_lock l`, [resourceId, projectId, [...new Set([actorId, ...assigneeIds])], actorId, receiptKey, lockCard, probe]);
   // Piggyback the first rolling-upgrade probe on the lock. On a warm
