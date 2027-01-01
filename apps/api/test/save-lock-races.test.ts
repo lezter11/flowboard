@@ -144,26 +144,23 @@ test('saves racing removals, role changes, archiving and board access never dead
   for (const name of ['edit', 'move', 'comment', 'role', 'grant', 'archive', 'reopen', 'rename', 'archive project', 'reopen project']) assert.ok([...seen.get(name)!].some(code => code < 300), `${name} succeeded at least once`);
 });
 
-test('project changes lock the project before their retry key, like saves do', async t => {
+test('a project change waiting for its retry key never blocks someone who needs to read the project', async t => {
   const f = await lifecycleFixture(t);
-  const actor = f.actors.owner!.user.id;
   const first = await f.pool.connect();
   try {
-    // A save holds this row and has not reached its retry key yet.
-    const project = "SELECT id FROM projects WHERE id='prj' FOR SHARE";
-    for (const [name, held, method, path, body] of [
-      ['rename', project, 'PATCH', '/projects/prj', { name: 'Renamed', expectedVersion: 1 }],
-      ['archive', project, 'POST', '/projects/prj/archive', { expectedVersion: 2 }],
-      ['reopen', project, 'POST', '/projects/prj/reopen', { expectedVersion: 3 }],
+    for (const [name, method, path, body] of [
+      ['rename', 'PATCH', '/projects/prj', { name: 'Renamed', expectedVersion: 1 }],
+      ['archive', 'POST', '/projects/prj/archive', { expectedVersion: 2 }],
+      ['reopen', 'POST', '/projects/prj/reopen', { expectedVersion: 3 }],
     ] as const) {
       const key = crypto.randomUUID();
+      // A repeated member change takes its key first and then reads the project.
       await first.query('BEGIN');
-      await first.query(held);
+      await first.query('SELECT pg_advisory_xact_lock(hashtext($1))', [JSON.stringify([f.actors.owner!.user.id, 'project', 'prj', key])]);
       const waiting = f.request(method, path, 'owner', body, key);
-      await waitForBlockedQuery(first, '%projects%FOR %UPDATE%');
-      // Holding the key while waiting here would leave the save and this change waiting for each other.
-      const free = await first.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS free', [JSON.stringify([actor, 'project', 'prj', key])]);
-      assert.equal(free.rows[0].free, true, name);
+      await waitForBlockedQuery(first, '%pg_advisory_xact_lock%');
+      // Waiting here would leave the two requests waiting for each other. NOWAIT fails instead.
+      await first.query("SELECT 1 FROM projects WHERE id='prj' FOR SHARE NOWAIT");
       await first.query('COMMIT');
       const response = await waiting;
       assert.equal(response.status, 200, `${name} ${await response.clone().text()}`);

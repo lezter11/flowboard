@@ -2,7 +2,8 @@ import { pinAccessSql } from '../../adapters/pinned-boards.ts';
 import type { Context, MiddlewareHandler } from 'hono';
 import { SNAPSHOT_HEADER, type ChangeCheck } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
-import { accessSql, tokenSql, viewerSql } from '../../adapters/changes.ts';
+import { calendarError } from '../../adapters/boards.ts';
+import { accessSql, isCalendarError, tokenSql, viewerSql } from '../../adapters/changes.ts';
 import { hashSessionToken, isLegacyGoogleEmailSession } from '../../adapters/session.ts';
 import { invalidateSchemaOnError } from '../../adapters/schema-ready.ts';
 import { limitsOf } from '../../services/limits.ts';
@@ -61,7 +62,7 @@ export function pageAuth(build: (c: Context, probe: boolean) => Page | Promise<P
         result = await run(true);
       } else {
         // Request validation and calendar errors still follow sign-in and the person limit.
-        return authMiddleware(c, async () => { throw error; });
+        return authMiddleware(c, async () => { throw isCalendarError(error) ? calendarError() : error; });
       }
     }
     const { row, page } = result;

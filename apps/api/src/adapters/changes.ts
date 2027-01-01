@@ -106,6 +106,10 @@ export async function tokenSql(pool: pg.Pool, probe: boolean, scope?: keyof Chan
   };
 }
 
+/** PostgreSQL rejects an unknown time zone when it computes the workspace's date. */
+export const isCalendarError = (error: unknown) =>
+  (error as pg.DatabaseError).code === '22023' && /time zone/i.test(String(error));
+
 export async function readChanges(pool: pg.Pool, cookie: string, boards: string[], projects: string[], limits: Limits) {
   const values = [hashSessionToken(cookie), boards, projects, JSON.stringify(limits), isLegacyGoogleEmailSession(cookie)];
   const run = async (probe: boolean) => pool.query<ChangeCheck>(await changeSql(pool, cookie, probe), values);
@@ -113,8 +117,7 @@ export async function readChanges(pool: pg.Pool, cookie: string, boards: string[
     return (await run(false)).rows[0];
   } catch (error) {
     invalidateSchemaOnError(error as Error);
-    // PostgreSQL rejects an unknown time zone when computing the board date.
-    if ((error as pg.DatabaseError).code === '22023' && /time zone/i.test(String(error))) throw calendarError();
+    if (isCalendarError(error)) throw calendarError();
     // On a rolling upgrade only, ask the same readiness questions as the full reads.
     if (!['42P01', '42703', '42501'].includes((error as pg.DatabaseError).code ?? '')) throw error;
     return (await run(true)).rows[0];

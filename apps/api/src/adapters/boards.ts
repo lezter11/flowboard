@@ -1196,7 +1196,7 @@ export async function boardPage(pool: pg.Pool, boardId: string, query: BoardSnap
       SELECT b.*, (statement_timestamp() AT TIME ZONE w.timezone)::date AS today
       FROM readable b JOIN workspaces w ON w.id=b.workspace_id WHERE b.id=$6
     ) target CROSS JOIN LATERAL (
-      SELECT
+      SELECT to_char(target.today,'YYYY-MM-DD') AS today,
     ARRAY(SELECT row_to_json(item) FROM (SELECT b.id, b.workspace_id, b.project_id, b.name, b.description,
               b.structure_version, b.snapshot_version, b.archived,
               b.created_at, b.updated_at, b.access_revision::text, w.timezone
@@ -1282,6 +1282,7 @@ export async function boardPage(pool: pg.Pool, boardId: string, query: BoardSnap
 }
 
 type BoardRows = {
+  today: string;
   bRes: {
       id: string;
       workspace_id: string;
@@ -1347,7 +1348,8 @@ export function boardFromPage(data: BoardRows | null, actorId: string, query?: B
     if (!data) throw HttpError.notFound('Board not found.', 'NOT_FOUND');
     const bRow = data.bRes[0]!;
     const boardId = bRow.id;
-    const asOfDate = getWorkspaceToday(bRow.timezone);
+    // The same date the counts and filters used, so a read across midnight cannot mix two days.
+    const asOfDate = data.today;
     const columnsList = data.colsRes;
     const dueCounts = { overdue: 0, dueSoon: 0 };
     // Group cards by column_id
