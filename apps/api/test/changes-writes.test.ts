@@ -19,21 +19,25 @@ type Fixture = Awaited<ReturnType<typeof githubFixture>>;
 const paths = {
   session: '/session', notifications: '/notifications', pins: '/me/pinned-boards',
   project: '/projects/prj/boards', board: '/boards/brd',
+  tasks: '/me/tasks?scope=work&timezone=UTC', activity: '/projects/prj/activity',
 };
 type Resource = keyof typeof paths;
 
 async function observe(f: Fixture) {
-  const response = await f.request('GET', '/changes?boards=brd,absent&projects=prj,absent', 'manager');
+  const response = await f.request('GET', '/changes?boards=brd,absent&projects=prj,absent&feeds=tasks,activity', 'manager');
   assert.equal(response.status, 200, await response.clone().text());
   const { data } = changeCheckResponseSchema.parse(await response.json());
   assert.equal(data.boards.absent, null);
   assert.equal(data.projectBoards.absent, null);
   const tokens = { session: data.session, notifications: data.notifications, pins: data.pins,
-    project: data.projectBoards.prj, board: data.boards.brd };
+    project: data.projectBoards.prj, board: data.boards.brd, tasks: data.tasks, activity: data.activity };
   const answers = new Map<Resource, unknown>();
   for (const key of Object.keys(paths) as Resource[]) {
     const normal = await f.request('GET', paths[key], 'manager');
-    if (normal.status === 404) {
+    if (key === 'activity' && (normal.status === 403 || normal.status === 404)) {
+      // No longer a manager. The session token closes the page, and this token still moves with the loss.
+      answers.set(key, null);
+    } else if (normal.status === 404) {
       assert.ok(key === 'board' || key === 'project');
       assert.equal(tokens[key], null, paths[key]);
       answers.set(key, null);

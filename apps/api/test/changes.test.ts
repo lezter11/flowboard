@@ -116,3 +116,35 @@ test('a schema failure clears remembered answers before the retry', async t => {
     assert.ok(retried);
   });
 });
+
+test('the long lists are asked for by name, stay in the one statement and hide what the person cannot see', async t => {
+  const f = await lifecycleFixture(t);
+  const count: string[] = [];
+  const original = pg.Client.prototype.query;
+  t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, ...args: unknown[]) {
+    count.push(String(args[0]));
+    return Reflect.apply(original, this, args);
+  });
+  const read = async (actor: string, feeds = 'tasks,activity') => {
+    count.length = 0;
+    const res = await f.request('GET', '/changes?feeds=' + feeds, actor);
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal(count.length, 1);
+    return changeCheckResponseSchema.parse(await res.json()).data;
+  };
+  assert.deepEqual(Object.keys(await read('owner', '')).filter(key => key === 'tasks' || key === 'activity'), []);
+  assert.deepEqual(Object.keys(await read('owner', 'tasks')).filter(key => key === 'tasks' || key === 'activity'), ['tasks']);
+  assert.equal((await f.request('GET', '/changes?feeds=everything', 'owner')).status, 422);
+  // The manager loses the board. Work on it must not move the manager's tokens any more, not even as a hint.
+  await f.pool.query("DELETE FROM board_grants WHERE board_id='brd' AND user_id=$1", [f.actors.manager!.user.id]);
+  const before = { manager: await read('manager'), owner: await read('owner') };
+  await f.pool.query(`INSERT INTO activity_log(id,workspace_id,project_id,board_id,visibility_scope,card_id,actor_id,action,safe_changes,created_at)
+    VALUES('act_hidden','ws','prj','brd','board',NULL,$1,'card_created','{}',NOW())`, [f.actors.owner!.user.id]);
+  assert.equal((await read('manager')).activity, before.manager.activity);
+  assert.notEqual((await read('owner')).activity, before.owner.activity);
+  // A row that started earlier and was saved later is not the newest, and is still noticed.
+  const now = await read('owner');
+  await f.pool.query(`INSERT INTO activity_log(id,workspace_id,project_id,board_id,visibility_scope,card_id,actor_id,action,safe_changes,created_at)
+    VALUES('act_late','ws','prj','brd','board',NULL,$1,'card_created','{}',NOW()-INTERVAL '3 seconds')`, [f.actors.owner!.user.id]);
+  assert.notEqual((await read('owner')).activity, now.activity);
+});

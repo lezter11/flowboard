@@ -40,12 +40,12 @@ export async function boardChangeSql(pool: pg.Pool, probe = false): Promise<stri
      SELECT md5(ROW(
        (SELECT string_agg(token, '' ORDER BY id) FROM active),
        (SELECT array_agg(ROW(card_id,n) ORDER BY card_id) FROM (
-         SELECT card_id, count(*) AS n FROM comments JOIN active ON active.id=card_id
-         WHERE deleted_at IS NULL GROUP BY card_id
-       ) comments_by_card),
+         -- Counted per card through its index. A join could read every comment there is, once for each board.
+         SELECT id AS card_id, (SELECT count(*) FROM comments WHERE card_id=active.id AND deleted_at IS NULL) AS n FROM active
+       ) comments_by_card WHERE n > 0),
        (SELECT array_agg(ROW(card_id,n) ORDER BY card_id) FROM (
-         SELECT card_id, count(*) AS n FROM card_images JOIN active ON active.id=card_id GROUP BY card_id
-       ) images_by_card),
+         SELECT id AS card_id, (SELECT count(*) FROM card_images WHERE card_id=active.id) AS n FROM active
+       ) images_by_card WHERE n > 0),
        (SELECT array_agg(ROW(ca.card_id, u.id, u.display_name, u.avatar_url) ORDER BY ca.card_id,u.id)
         FROM active JOIN card_assignees ca ON ca.card_id=active.id JOIN users u ON u.id=ca.user_id),
        ${pulls}

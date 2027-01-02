@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { ChangeCheck } from '@flowboard/contracts';
+import type { ChangeCheck, ChangeFeed } from '@flowboard/contracts';
 import type { Limits } from '../services/limits.ts';
 import { boardChangeSql } from './board-change.ts';
 import { readableDefaultBoardJoin } from './default-board.ts';
@@ -50,10 +50,46 @@ const pins = `(SELECT array_agg(ROW(pb.board_id,pb.project_id,b.name,p.name,pb.p
   JOIN workspaces w ON w.id=pb.workspace_id
   WHERE ${activeAccessiblePin('viewer.id')})`;
 
+const feedSql: Record<ChangeFeed, string> = {
+  // Everything a row of My work shows. Board access is included because the page cursors depend on it.
+  tasks: `md5(ROW(viewer.id,
+      (SELECT array_agg(ROW(id,access_revision) ORDER BY id) FROM readable WHERE NOT archived AND NOT project_archived),
+      (SELECT md5(string_agg(md5(task::text), '' ORDER BY task.id)) FROM (
+        SELECT c.id, c.version, c.column_id, c.position, c.updated_at, p.name AS project, p.key_prefix, b.name AS board,
+          col.name AS column_name, col.category,
+          (SELECT count(*) FROM comments WHERE card_id=c.id AND deleted_at IS NULL) AS comments,
+          (SELECT count(*) FROM card_images WHERE card_id=c.id) AS images,
+          (SELECT array_agg(user_id ORDER BY user_id) FROM card_assignees WHERE card_id=c.id) AS people
+        FROM card_assignees mine JOIN cards c ON c.id=mine.card_id AND c.project_id=mine.project_id
+        JOIN readable b ON b.id=c.board_id AND b.project_id=c.project_id AND NOT b.archived AND NOT b.project_archived
+        JOIN projects p ON p.id=c.project_id
+        JOIN columns col ON col.id=c.column_id AND col.board_id=b.id AND col.deleted_at IS NULL
+        WHERE mine.user_id=viewer.id AND c.state='active' AND c.duplicate_of_card_id IS NULL
+      ) task)
+    )::text) AS tasks`,
+  // The newest rows of every project whose activity this person may read. Twenty, not one: a save that began
+  // earlier but finished later lands just below the top. The safety refresh covers anything older.
+  // Card names and boards are included because each row shows them.
+  activity: `md5(ROW(viewer.id,
+      (SELECT array_agg(ROW(id,access_revision) ORDER BY id) FROM readable),
+      (SELECT string_agg(a.id || COALESCE((SELECT md5(string_agg(
+          md5(ROW(recent.id,recent.safe_changes,c.title,c.state,c.board_id)::text), '' ORDER BY recent.created_at DESC, recent.id DESC))
+        FROM (SELECT l.id,l.created_at,l.card_id,l.safe_changes FROM activity_log l
+          WHERE l.project_id=a.id AND (a.owner_id=viewer.id OR l.visibility_scope='project'
+            OR (l.visibility_scope='board' AND l.board_id IN (SELECT id FROM readable)))
+          ORDER BY l.created_at DESC, l.id DESC LIMIT 20) recent
+        LEFT JOIN cards c ON c.id=recent.card_id), '-') || COALESCE((SELECT md5(string_agg(
+          md5(ROW(u.id,u.display_name,u.avatar_url,pm.status)::text), '' ORDER BY u.id))
+        FROM project_memberships pm JOIN users u ON u.id=pm.user_id WHERE pm.project_id=a.id), '-')
+        || (SELECT md5(ROW(display_name,avatar_url)::text) FROM users WHERE id=a.owner_id), ',' ORDER BY a.id)
+       FROM accessible a WHERE a.owner_id=viewer.id OR a.role='manager')
+    )::text) AS activity`,
+};
+
 // The normal board read allows archived boards. Pins and remembered places
 // hide them. The project list token includes archived boards, for the list that shows them.
-async function changeSql(pool: pg.Pool, cookie: string, probe: boolean) {
-  const tokens = await tokenSql(pool, probe);
+async function changeSql(pool: pg.Pool, cookie: string, probe: boolean, feeds: readonly ChangeFeed[]) {
+  const tokens = { ...await tokenSql(pool, probe), ...Object.fromEntries(feeds.map(feed => [feed, feedSql[feed]])) };
   return `SELECT tokens.*
   FROM (${viewerSql(cookie)}) viewer
   CROSS JOIN LATERAL (
@@ -110,9 +146,9 @@ export async function tokenSql(pool: pg.Pool, probe: boolean, scope?: keyof Chan
 export const isCalendarError = (error: unknown) =>
   (error as pg.DatabaseError).code === '22023' && /time zone/i.test(String(error));
 
-export async function readChanges(pool: pg.Pool, cookie: string, boards: string[], projects: string[], limits: Limits) {
+export async function readChanges(pool: pg.Pool, cookie: string, boards: string[], projects: string[], limits: Limits, feeds: readonly ChangeFeed[] = []) {
   const values = [hashSessionToken(cookie), boards, projects, JSON.stringify(limits), isLegacyGoogleEmailSession(cookie)];
-  const run = async (probe: boolean) => pool.query<ChangeCheck>(await changeSql(pool, cookie, probe), values);
+  const run = async (probe: boolean) => pool.query<ChangeCheck>(await changeSql(pool, cookie, probe, feeds), values);
   try {
     return (await run(false)).rows[0];
   } catch (error) {

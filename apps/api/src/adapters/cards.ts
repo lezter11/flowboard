@@ -86,19 +86,20 @@ export async function cardOptionalColumns(db: pg.ClientBase | pg.Pool): Promise<
 export const CARD_KEY_SQL = `(SELECT p.key_prefix FROM projects p WHERE p.id = cards.project_id) || '-' || cards.card_number::text AS card_key`;
 
 async function requireCardBoardAccess(
-  db: pg.ClientBase | pg.Pool, boardId: string, projectId: string, actorId: string,
+  db: pg.ClientBase | pg.Pool, boardIds: string | string[], projectId: string, actorId: string,
 ): Promise<void> {
+  const ids = [boardIds].flat();
+  if (!ids.length) return;
   const access = await db.query<{ allowed: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM boards b JOIN projects p ON p.id = b.project_id
+    `SELECT COUNT(*) = cardinality($1::text[]) AS allowed FROM boards b JOIN projects p ON p.id = b.project_id
        JOIN workspaces w ON w.id = p.workspace_id
-       WHERE b.id = $1 AND b.project_id = $2
+       WHERE b.id = ANY($1::text[]) AND b.project_id = $2
          AND (w.owner_id = $3 OR EXISTS (
            SELECT 1 FROM project_memberships pm JOIN board_grants bg
              ON bg.project_id = pm.project_id AND bg.user_id = pm.user_id
            WHERE pm.project_id = p.id AND pm.user_id = $3 AND pm.status = 'active'
-             AND bg.board_id = b.id))) AS allowed`,
-    [boardId, projectId, actorId],
+             AND bg.board_id = b.id))`,
+    [ids, projectId, actorId],
   );
   if (!access.rows[0]?.allowed) throw HttpError.notFound('Card not found.', 'NOT_FOUND');
 }
@@ -1147,8 +1148,8 @@ export async function searchProjectCards(
   authorizedBoardIds?: string[] | null,
 ): Promise<{ data: CardSummary[]; nextCursor: string | null; activeCardCount: number; matchingCardCount: number }> {
   // 1. Authorize: Project-only access and fetch workspace timezone
-  const projRes = await poolOrClient.query<{ id: string; archived: boolean; timezone: string }>(
-    `SELECT p.id, p.archived, w.timezone
+  const projRes = await poolOrClient.query<{ id: string; archived: boolean; timezone: string; key_prefix: string }>(
+    `SELECT p.id, p.archived, p.key_prefix, w.timezone
      FROM projects p
      JOIN workspaces w ON w.id = p.workspace_id
      WHERE p.id = $1`,
@@ -1200,10 +1201,16 @@ export async function searchProjectCards(
   let pIdx = params.length + 1;
 
   const searchQuery = query.titleQuery ?? query.query;
+  // "WEB-101" also finds the card with that ID. It leads the first page, and no later page repeats it.
+  const numbered = /^([a-z0-9]{1,16})-([1-9][0-9]{0,14})$/i.exec(query.query?.trim() ?? '');
+  const cardNumber = numbered && numbered[1]!.toUpperCase() === projRes.rows[0]!.key_prefix.toUpperCase() ? numbered[2]! : null;
+  let numberParam = '';
   if (searchQuery) {
-    conditions.push(`(c.title ILIKE $${pIdx} OR c.description ILIKE $${pIdx})`);
+    const text = `c.title ILIKE $${pIdx} OR c.description ILIKE $${pIdx}`;
     pIdx++;
     params.push(`%${likeText(searchQuery)}%`);
+    if (cardNumber) { numberParam = `$${pIdx++}::bigint`; params.push(cardNumber); }
+    conditions.push(cardNumber ? `(${text} OR c.card_number = ${numberParam})` : `(${text})`);
   }
 
   if (query.priority) {
@@ -1265,6 +1272,7 @@ export async function searchProjectCards(
   const matchingCardCount = countRes.rows[0]?.matching_count ?? 0;
 
   const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
+  const order = cardNumber ? `(c.card_number = ${numberParam}) DESC, c.position ASC, c.id ASC` : 'c.position ASC, c.id ASC';
   if (query.cursor) {
     let cursor: unknown;
     try { cursor = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8')); } catch { /* invalid */ }
@@ -1274,6 +1282,7 @@ export async function searchProjectCards(
       throw HttpError.conflict('Stale or malformed pagination cursor.', 'STALE_CURSOR');
     }
     conditions.push(`(c.position > $${pIdx}::numeric OR (c.position = $${pIdx}::numeric AND c.id > $${pIdx + 1}))`);
+    if (cardNumber) conditions.push(`c.card_number <> ${numberParam}`);
     params.push(parsed.position, parsed.id);
     pIdx += 2;
   }
@@ -1290,7 +1299,7 @@ export async function searchProjectCards(
     JOIN projects p ON p.id = c.project_id
     JOIN workspaces w ON w.id = p.workspace_id
     WHERE ${conditions.join(' AND ')}
-    ORDER BY c.position ASC, c.id ASC
+    ORDER BY ${order}
     LIMIT $${pIdx}
   `;
 
@@ -1324,13 +1333,13 @@ export async function searchProjectCards(
   if (!await resolveProjectRole(projectId, actorId, poolOrClient)) {
     throw HttpError.notFound('Project not found.', 'NOT_FOUND');
   }
-  for (const boardId of new Set(page.map((row) => row.board_id))) {
-    await requireCardBoardAccess(poolOrClient, boardId, projectId, actorId);
-  }
+  await requireCardBoardAccess(poolOrClient, [...new Set(page.map((row) => row.board_id))], projectId, actorId);
 
   const last = page.at(-1);
-  const nextCursor = res.rows.length > limit && last
-    ? Buffer.from(JSON.stringify({ hash: filterHash, position: last.position, id: last.id })).toString('base64url')
+  // The card found by its ID stands outside the order, so a page of only that card continues from the very start.
+  const from = last && cardNumber && last.card_key.endsWith(`-${cardNumber}`) ? { position: '-9999999999999999999', id: '' } : last;
+  const nextCursor = res.rows.length > limit && from
+    ? Buffer.from(JSON.stringify({ hash: filterHash, position: from.position, id: from.id })).toString('base64url')
     : null;
   return { data: summaries, nextCursor, activeCardCount, matchingCardCount };
 }

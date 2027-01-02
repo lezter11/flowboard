@@ -15,7 +15,7 @@ import { dialogStack } from '@/lib/inert-lock';
 import { readPortfolioBoards } from '@/lib/portfolio-state';
 import { can, normalizeRole, ROLE_META } from '@/lib/roles';
 import {
-  bestCards, cardKeyOf, describeKeyLookup, describeScope, highlightParts, isSearchShortcut, MIN_CARD_QUERY, paletteGate,
+  bestCards, cardKeyOf, cardWithKey, describeScope, highlightParts, isSearchShortcut, MIN_CARD_QUERY, paletteGate,
   PROJECTS_PER_STEP, rankByName, searchOrder,
 } from '@/lib/search-palette';
 import { useSession } from '@/lib/session';
@@ -104,8 +104,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   listed.forEach((project, at) => boardsOf.set(project.id, (boardQueries[at]?.data ?? []).filter((board) => !board.isArchived)));
   const boardName = new Map(boardQueries.flatMap((entry) => entry.data ?? []).map((board) => [board.id, board.name]));
   const currentBoards = current ? boardsOf.get(current.id) ?? [] : [];
-  const keyBoards = useMemo(() => [...currentBoards].sort((a, b) => Number(b.id === boardId) - Number(a.id === boardId)), [currentBoards.map((board) => board.id).join('|'), boardId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const search = useCardSearch(text, scope, keyBoards, attempt);
+  const search = useCardSearch(text, scope, attempt);
   const searched = query.length >= MIN_CARD_QUERY && search.settled && search.projects.some(entry => entry.status === 'done');
   useEffect(() => {
     if (searched) practiceAction({ type: 'search' });
@@ -154,21 +153,20 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   if (query) local.sort((a, b) => b.score - a.score);
 
   const groups: Group[] = local.filter((group) => group.options.length > 0);
-  const lookup = search.keyLookup;
   if (query.length >= MIN_CARD_QUERY) {
     const cardOption = (card: CardSummary, projectName: string): Option => ({ id: `card-${card.id}`, icon: 'file', label: card.title, tag: card.key, detail: [boardName.get(card.boardId), scope.length > 1 ? projectName : null].filter(Boolean).join(' · '), run: () => openCard(card) });
     const seen = new Set<string>();
     const options: Option[] = [];
-    if (lookup?.card) { seen.add(lookup.card.id); options.push(cardOption(lookup.card, current?.name ?? '')); }
+    const exact = cardWithKey(search.projects, query);
+    if (exact) { seen.add(exact.id); options.push(cardOption(exact, search.projects.find((entry) => entry.cards.includes(exact))!.project.name)); }
     for (const entry of search.projects) for (const card of bestCards(entry.cards, query)) if (!seen.has(card.id)) { seen.add(card.id); options.push(cardOption(card, entry.project.name)); }
     const matching = search.projects.reduce((sum, entry) => sum + entry.matching, 0);
-    const shown = options.length - (lookup?.card ? 1 : 0);
+    const shown = options.length;
     const failed = search.projects.filter((entry) => entry.status === 'error');
     const remaining = projects.length - scope.length;
     const note = search.settled ? [
       matching > shown ? `Showing the best ${shown} of ${matching} matching cards. Type more to narrow it down.` : '',
-      lookup?.status === 'done' && !(lookup.card && !lookup.boards.length) ? describeKeyLookup({ ...lookup, found: !!lookup.card }) : '',
-      cardKeyOf(query) && (!lookup || lookup.status === 'error') ? `Couldn’t look up ${cardKeyOf(query)} by its ID. ${lookup ? 'Try again in a moment.' : 'Open its project first.'}` : '',
+      cardKeyOf(query) && !exact && search.projects.some((entry) => entry.status === 'done') ? `No card ${cardKeyOf(query)} there.` : '',
       describeScope({ searched: search.projects.filter((entry) => entry.status === 'done').map((entry) => entry.project.name), failed: failed.map((entry) => entry.project.name), remaining }),
     ].filter(Boolean).join(' ') : '';
     if (search.settled && failed.length) options.push({ id: 'retry', icon: 'refresh', label: 'Try the search again', quiet: true, keepOpen: true, run: () => setAttempt((n) => n + 1) });

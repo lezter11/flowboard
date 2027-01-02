@@ -4657,6 +4657,15 @@
               "type": "string",
               "maxLength": 4000
             }
+          },
+          {
+            "name": "feeds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
           }
         ],
         "responses": {
@@ -19833,6 +19842,16 @@
                 }
               ]
             }
+          },
+          "tasks": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "activity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -19856,6 +19875,10 @@
           "projects": {
             "type": "string",
             "maxLength": 4000
+          },
+          "feeds": {
+            "type": "string",
+            "maxLength": 40
           }
         },
         "additionalProperties": false,
@@ -19918,6 +19941,16 @@
                     }
                   ]
                 }
+              },
+              "tasks": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "activity": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               }
             },
             "required": [

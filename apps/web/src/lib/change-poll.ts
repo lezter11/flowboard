@@ -1,8 +1,9 @@
-import { MAX_CHANGE_CHECK_IDS, type ChangeCheck } from '@flowboard/contracts';
+import { MAX_CHANGE_CHECK_IDS, type ChangeCheck, type ChangeFeed } from '@flowboard/contracts';
 import type { QueryKey } from '@tanstack/react-query';
 
 export type LiveKey = { initial?: Applied | undefined; key: QueryKey; boardIds?: string[]; pages?: { data: unknown[] }[] };
-type Scope = { boards: string[]; projects: string[] };
+type Scope = { boards: string[]; projects: string[]; feeds?: ChangeFeed[] };
+const FEED_OF: Record<string, ChangeFeed> = { 'my-tasks': 'tasks', 'project-activity': 'activity', 'workspace-activity': 'activity' };
 const overviewMs = 5 * 60_000;
 /** Project totals move with every card, so a busy board refreshes them once a minute at most. */
 const overviewGapMs = 60_000;
@@ -33,11 +34,24 @@ export function changeScope(live: LiveKey[]): Scope[] {
       parts[index]![kind].push(id);
     }
   }
+  // Shared tokens are read from the first part.
+  const feeds = [...new Set(live.flatMap(({ key: [kind] }) => FEED_OF[String(kind)] ?? []))].sort();
+  if (feeds.length) parts[0]!.feeds = feeds;
   return parts;
 }
 
-function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: ChangeCheck) {
+/** "Overdue" and "Due today" move at midnight in the time zone the list was asked for, with no edit at all. */
+function dateIn(options: unknown): string | undefined {
+  const timeZone = (options as { timezone?: string } | undefined)?.timezone;
+  try { return new Date().toLocaleDateString('en-CA', { timeZone }); } catch { return undefined; }
+}
+
+function revision({ key: [kind, id, , options], boardIds, pages }: LiveKey, changes: ChangeCheck) {
   switch (kind) {
+    // An older server sends no token, and then these lists are read every time, as before.
+    case 'my-tasks': { const date = dateIn(options); return changes.tasks && date ? `${changes.tasks} ${date}` : undefined; }
+    case 'project-activity':
+    case 'workspace-activity': return changes.activity;
     case 'session': return changes.session;
     case 'notifications':
       if (pages && (pages.length > 2 || pages.reduce((n, page) => n + page.data.length, 0) > 100)) return undefined;
