@@ -49,6 +49,32 @@ test('optional parity fields (trash key, column tone, my-tasks key, card activit
       assert.ok(!(await res.text()).includes('Ship parity'));
     });
 
+    await t.test('project and workspace activity name the card, but only while its board may be read', async () => {
+      const feed = async (path: string, who: { id: string }) => (await app.request(path, { headers: { cookie: `flowboard_session=${who.id}` } })).json() as Promise<any>;
+      const row = async (path: string, who: { id: string }) => (await feed(path, who)).data.find((item: any) => item.cardId === card.id);
+      for (const [path, who] of [['/api/v1/projects/p/activity', manager.session], ['/api/v1/projects/p/activity', owner.session], ['/api/v1/workspaces/w/activity', owner.session]] as const) {
+        const item = await row(path, who);
+        assert.equal(item.cardTitle, 'Ship parity', path);
+        assert.match(item.cardKey, /^WEB-\d+$/);
+        assert.equal(item.boardId, boardId);
+      }
+      // Rows that are not about a card stay without one.
+      assert.ok((await feed('/api/v1/projects/p/activity', owner.session)).data.filter((item: any) => !item.cardId).every((item: any) => !('cardTitle' in item)));
+      // The card moves to a board the manager cannot open. Its old rows must not give away the new title.
+      const secret = ((await (await app.request('/api/v1/projects/p/boards', { method: 'POST', headers: as(owner.session), body: JSON.stringify({ name: 'Secret' }) })).json()) as any).data.id as string;
+      const column = (await pool.query('SELECT id FROM columns WHERE board_id=$1 ORDER BY position LIMIT 1', [secret])).rows[0].id;
+      await pool.query("UPDATE cards SET board_id=$2,column_id=$3,title='Hidden plan' WHERE id=$1", [card.id, secret, column]);
+      const moved = await feed('/api/v1/projects/p/activity', manager.session);
+      // Work there must not even move the change token of someone who cannot open that board.
+      const token = async () => (await feed('/api/v1/changes?feeds=activity', manager.session)).data.activity as string;
+      const quiet = await token();
+      await pool.query("UPDATE cards SET title='Hidden plan, second draft' WHERE id=$1", [card.id]);
+      assert.equal(await token(), quiet);
+      assert.ok(!JSON.stringify(moved).includes('Hidden plan'));
+      assert.ok(!('cardTitle' in moved.data.find((item: any) => item.cardId === card.id)));
+      await pool.query("UPDATE cards SET board_id=$2,column_id=$3,title='Ship parity' WHERE id=$1", [card.id, boardId, cols[0]]);
+    });
+
     await t.test('my-tasks rows carry key for a granted assignee, and nothing for an ungranted one', async () => {
       const res = await app.request('/api/v1/me/tasks?projectId=p', { headers: { cookie: `flowboard_session=${manager.session.id}` } });
       assert.equal(res.status, 200);

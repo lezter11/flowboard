@@ -37,7 +37,9 @@ GitHub sends a test message at once. In Flowboard, "Last message" then says that
 
 ## With Claude
 
-A Claude that can work on your code, such as Claude Code, can do the whole round. Settings → Integrations has the prompt "Build it and open a pull request".
+**Every pull request, without asking each time:** Settings → Integrations → "Claude, GitHub and Flowboard together" has a setup prompt. Give it to Claude Code once in each repository. It saves the rules in that repository's Claude instructions, so later sessions follow them too. Run it again after renaming the project or board.
+
+**One piece of work:** a Claude that can work on your code, such as Claude Code, can do the whole round. Settings → Integrations has the prompt "Build it and open a pull request".
 
 1. Claude creates the card, or finds a matching one. Flowboard answers with its key and a branch name, for example `WEB-101` and `web-101-fix-login`.
 2. Claude builds the change on that branch and opens the pull request.

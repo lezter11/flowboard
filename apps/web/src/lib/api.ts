@@ -203,10 +203,11 @@ function putBytes(path: string, blob: Blob, opts: { onProgress?: (fraction: numb
 }
 
 export const api = {
-  async checkChanges({ boards, projects }: { boards: string[]; projects: string[] }) {
+  async checkChanges({ boards, projects, feeds = [] }: { boards: string[]; projects: string[]; feeds?: string[] }) {
     const params = new URLSearchParams();
     if (boards.length) params.set('boards', boards.join(','));
     if (projects.length) params.set('projects', projects.join(','));
+    if (feeds.length) params.set('feeds', feeds.join(','));
     return (await request<{ data: ChangeCheck }>('/api/v1/changes' + (params.size ? '?' + params : ''))).data;
   },
   requestForm(command: {boardId:string; action:'settings'|'disable'|'replace'} | {token:string; action:'history'|'submit'; input?:{title:string;description:string;dueDate:string|null}}) {

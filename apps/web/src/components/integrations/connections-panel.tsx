@@ -25,6 +25,7 @@ import { ProjectPicker } from './project-picker';
 import { ConnectionDuration } from './connection-duration';
 import type { githubPromptBlock } from '@/lib/integration-prompt';
 import { McpPromptHelp } from './mcp-prompt-help';
+import { WorkTogether, type PromptBoard } from './work-together';
 
 const timestamp = (value: string) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -32,10 +33,13 @@ const timestamp = (value: string) =>
 export function ConnectionsPanel({
   overview,
   actorId,
+  together,
   ...destination
 }: {
   overview: HTMLDivElement | null;
   actorId: string;
+  /** The open project, its open boards and whether this person manages it. Absent without an open project. */
+  together?: { projectId: string; projectName: string; boards: PromptBoard[]; boardId?: string; canManage: boolean; githubKnown: boolean };
   githubBlock: ReturnType<typeof githubPromptBlock>;
   projectName?: string;
   boardName?: string;
@@ -143,6 +147,8 @@ export function ConnectionsPanel({
   };
   // A refused refresh must hide old grants, even when React Query retains stale data.
   const connections = query.isError ? [] : (query.data ?? []);
+  const here = connections.filter((item) => (item.projects ?? [{ id: item.projectId }]).some((project) => project.id === together?.projectId));
+  const claude = here.some((item) => item.scopes.includes('cards:create')) ? 'create' : here.length ? 'read' : 'none';
   const lastUsed = connections
     .map((item) => item.lastUsedAt)
     .filter((date): date is string => !!date)
@@ -227,6 +233,9 @@ export function ConnectionsPanel({
           />,
           overview,
         )}
+      {together && !query.isPending && (
+        <WorkTogether key={together.projectId} {...together} actorId={actorId} claude={claude} githubBlock={destination.githubBlock} />
+      )}
       <div id="connections" role="region" aria-labelledby="claude-title">
         <SettingsGroup
           title={

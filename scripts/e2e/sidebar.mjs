@@ -212,7 +212,8 @@ export async function sidebarFlow({ page, expect, fixture, base, output }) {
   await expect(board(fixture.hiddenBoard.name)).toHaveAttribute('aria-current', 'page');
 
   await projects.getByRole('link', { name: 'Overview', exact: true }).click();
-  await expect(page).toHaveURL(/\/project\?id=/);
+  // The first visit to a page compiles it on the development server, which takes longer on a busy computer.
+  await expect(page).toHaveURL(/\/project\?id=/, { timeout: 30_000 });
   await rail.getByRole('button', { name: 'Hide boards in ' + fixture.project.name }).click();
   await expect(board(fixture.hiddenBoard.name)).toHaveCount(0);
   await board(fixture.project.name).click();

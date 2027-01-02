@@ -239,6 +239,33 @@ test('QRY-01 to QRY-03: Discovery, Search, Multi-Facet Filters & My Tasks Suite'
     });
     assert.equal(resOutsider.status, 404);
 
+    // A card ID finds its card first, in any letter case, and the following pages do not repeat or lose anything.
+    const numberOf = async (id: string) => (await pool.query(`SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE c.id=$1`, [id])).rows[0].key as string;
+    const key = await numberOf(card3Id);
+    const search = async (text: string, extra = '', cookie = memberCookie) => {
+      const res = await app.request(`/api/v1/projects/${projectAId}/cards/search?query=${encodeURIComponent(text)}${extra}`, { headers: { Cookie: cookie } });
+      assert.equal(res.status, 200, text);
+      return (await res.json()) as { data: { id: string }[]; nextCursor: string | null; matchingCardCount: number };
+    };
+    assert.deepEqual((await search(key.toLowerCase())).data.map((card) => card.id), [card3Id]);
+    const original = (await pool.query('SELECT description FROM cards WHERE id=$1', [card1Id])).rows[0].description;
+    await pool.query("UPDATE cards SET description = 'See ' || $2 || ' first' WHERE id = $1", [card1Id, key]);
+    const firstPage = await search(key, '&limit=1');
+    assert.deepEqual([firstPage.data[0]!.id, firstPage.matchingCardCount], [card3Id, 2]);
+    const secondPage = await search(key, '&limit=1&cursor=' + encodeURIComponent(firstPage.nextCursor!));
+    assert.deepEqual([secondPage.data.map((card) => card.id), secondPage.nextCursor], [[card1Id], null]);
+    await pool.query('UPDATE cards SET description = $2 WHERE id = $1', [card1Id, original]);
+    // Another project's ID finds nothing here, even for the Owner of both.
+    const foreign = (await pool.query(`SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE p.id=$1 LIMIT 1`, [projectBId])).rows[0].key;
+    assert.deepEqual((await search(foreign, '', ownerCookie)).data, []);
+
+    // Percent and underscore are ordinary text, not "match anything".
+    for (const text of ['%', '_', '100%']) {
+      const found = await app.request(`/api/v1/projects/${projectAId}/cards/search?query=${encodeURIComponent(text)}`, { headers: { Cookie: ownerCookie } });
+      assert.equal(found.status, 200);
+      assert.deepEqual(((await found.json()) as { data: unknown[] }).data, [], text);
+    }
+
     // 5. Trashed cards are strictly excluded from search
     const resTrash = await app.request(`/api/v1/projects/${projectAId}/cards/search?query=Secret`, {
       method: 'GET',

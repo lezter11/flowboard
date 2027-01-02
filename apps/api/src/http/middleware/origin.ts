@@ -16,9 +16,11 @@ export function configuredOrigins(c: Context): string[] {
   return configured.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-/** Origins trusted for credentialed browser traffic: local development and the explicit CORS_ORIGIN list. */
+/** Origins trusted for credentialed browser traffic: the explicit CORS_ORIGIN list and, in local development only, localhost. */
 export function isTrustedOrigin(origin: string, c: Context): boolean {
-  return isLocalOrigin(origin) || configuredOrigins(c).includes(origin);
+  // The deployed Worker always has HYPERDRIVE. There, a page on someone's own computer is just another site.
+  const deployed = !!(c.env as { HYPERDRIVE?: unknown } | undefined)?.HYPERDRIVE;
+  return (!deployed && isLocalOrigin(origin)) || configuredOrigins(c).includes(origin);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { likeText } from '../services/like-text.ts';
 import { accessSql } from './changes.ts';
 import { activeSessions, boardReaders, changed } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
@@ -1096,7 +1097,7 @@ function buildCardFilterClauses(
 
   if (filters.titleQuery && filters.titleQuery.trim().length > 0) {
     clauses.push(`c.title ILIKE '%' || $${paramIdx++} || '%'`);
-    params.push(filters.titleQuery.trim());
+    params.push(likeText(filters.titleQuery.trim()));
   }
 
   if (filters.priority) {

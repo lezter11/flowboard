@@ -268,6 +268,17 @@ function activityResult(rawRows: EventRow[],card: {id:string; board_id:string; t
 
 }
 
+// A feed row names its card only while the card is active on the board the row was recorded for.
+// The caller's right to that board was already checked for the row, so a card that has since moved to
+// another board, gone to the trash or been deleted stays unnamed.
+const feedCardJoin = `LEFT JOIN cards c ON c.id=a.card_id AND c.project_id=a.project_id AND c.workspace_id=a.workspace_id
+       AND c.state='active' AND c.board_id=a.board_id AND a.visibility_scope='board'
+     LEFT JOIN projects p ON p.id=c.project_id`;
+const feedCardColumns = `c.board_id AS feed_board_id, c.title AS feed_title, p.key_prefix || '-' || c.card_number::text AS feed_key`;
+interface FeedCard { feed_board_id: string | null; feed_title: string | null; feed_key: string | null }
+const feedCard = (row: FeedCard) => (row.feed_board_id && row.feed_title
+  ? { boardId: row.feed_board_id, cardTitle: row.feed_title, ...(row.feed_key ? { cardKey: row.feed_key } : {}) } : {});
+
 export interface ListProjectActivityOptions {
   limit?: number | undefined;
   cursor?: string | undefined;
@@ -366,10 +377,10 @@ export async function listProjectActivity(
     safe_changes: Record<string, unknown> | null;
     created_at: Date;
     cursor_time: string;
-  }>(
+  } & FeedCard>(
     `SELECT a.id, a.workspace_id, a.project_id, a.card_id, a.actor_id, a.action, a.safe_changes, a.created_at,
-       to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
-     FROM activity_log a
+       to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time, ${feedCardColumns}
+     FROM activity_log a ${feedCardJoin}
      ${whereClause}
      ORDER BY a.created_at DESC, a.id DESC
      LIMIT $${limitParamIdx}`,
@@ -405,6 +416,7 @@ export async function listProjectActivity(
     createdAt: new Date(row.created_at).toISOString(),
     actor: identities.actor(row.project_id, row.actor_id),
     referencedPeople: identities.references(row),
+    ...feedCard(row),
   }));
 
   return { data, nextCursor };
@@ -471,40 +483,40 @@ export async function listWorkspaceActivity(
   const params: unknown[] = [workspaceId];
   let paramIdx = 2;
 
-  let whereClause = 'WHERE workspace_id = $1';
+  let whereClause = 'WHERE a.workspace_id = $1';
 
   if (options?.projectId) {
-    whereClause += ` AND project_id = $${paramIdx++}`;
+    whereClause += ` AND a.project_id = $${paramIdx++}`;
     params.push(options.projectId);
   }
 
   if (options?.cardId) {
-    whereClause += ` AND card_id = $${paramIdx++}`;
+    whereClause += ` AND a.card_id = $${paramIdx++}`;
     params.push(options.cardId);
   }
 
   if (options?.actorId) {
-    whereClause += ` AND actor_id = $${paramIdx++} AND action NOT LIKE 'pull\\_request\\_%' AND coalesce(safe_changes->'source'->>'type','') NOT IN ('github','schedule')`; // Automated changes
+    whereClause += ` AND a.actor_id = $${paramIdx++} AND a.action NOT LIKE 'pull\\_request\\_%' AND coalesce(a.safe_changes->'source'->>'type','') NOT IN ('github','schedule')`; // Automated changes
     params.push(options.actorId);
   }
 
   if (options?.action) {
-    whereClause += ` AND action = $${paramIdx++}`;
+    whereClause += ` AND a.action = $${paramIdx++}`;
     params.push(options.action);
   }
 
   if (options?.fromDate) {
-    whereClause += ` AND created_at >= $${paramIdx++}::timestamptz`;
+    whereClause += ` AND a.created_at >= $${paramIdx++}::timestamptz`;
     params.push(options.fromDate);
   }
 
   if (options?.toDate) {
-    whereClause += ` AND created_at <= $${paramIdx++}::timestamptz`;
+    whereClause += ` AND a.created_at <= $${paramIdx++}::timestamptz`;
     params.push(options.toDate);
   }
 
   if (cursor) {
-    whereClause += ` AND (created_at, id) < ($${paramIdx++}::timestamptz, $${paramIdx++}::text)`;
+    whereClause += ` AND (a.created_at, a.id) < ($${paramIdx++}::timestamptz, $${paramIdx++}::text)`;
     params.push(cursor.createdAt, cursor.id);
   }
 
@@ -521,12 +533,12 @@ export async function listWorkspaceActivity(
     safe_changes: Record<string, unknown> | null;
     created_at: Date;
     cursor_time: string;
-  }>(
-    `SELECT id, workspace_id, project_id, card_id, actor_id, action, safe_changes, created_at,
-       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time
-     FROM activity_log
+  } & FeedCard>(
+    `SELECT a.id, a.workspace_id, a.project_id, a.card_id, a.actor_id, a.action, a.safe_changes, a.created_at,
+       to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time, ${feedCardColumns}
+     FROM activity_log a ${feedCardJoin}
      ${whereClause}
-     ORDER BY created_at DESC, id DESC
+     ORDER BY a.created_at DESC, a.id DESC
      LIMIT $${limitParamIdx}`,
     params,
   );
@@ -560,6 +572,7 @@ export async function listWorkspaceActivity(
     createdAt: new Date(row.created_at).toISOString(),
     actor: identities.actor(row.project_id, row.actor_id, false),
     referencedPeople: identities.references(row),
+    ...feedCard(row),
   }));
 
   return { data, nextCursor };

@@ -100,17 +100,6 @@ jobs:
             })().catch((error) => { console.error(error.message); process.exit(1); });
           "
 
-      - name: API Test Suite (Ephemeral Postgres)
-        # Both URLs use the flowboard_harness user, which the API's local-database fence requires.
-        # ALLOW_REMOTE_DB stays false: the fence must not be bypassed in CI.
-        env:
-          DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_harness
-          FLOWBOARD_ACCESS_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_access_test
-          FLOWBOARD_IMPORT_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_import_test
-          FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_identity_extra_test
-          ALLOW_REMOTE_DB: 'false'
-        run: npm test --workspace @flowboard/api
-
       - name: Mounted MCP and real workerd integration
         env:
           FLOWBOARD_MCP_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_mcp_probe
@@ -152,3 +141,86 @@ jobs:
         env:
           NODE_ENV: production
         run: npm run build --workspace @flowboard/api
+
+  # The server tests are two thirds of the time, so they run in three parts beside the rest. Each part has its own database.
+  api:
+    name: API tests (part ${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+
+    services:
+      # Same image digest as database/compose.local.yaml so CI and local run one PostgreSQL build.
+      # Credentials are throwaway and reachable only from this job's loopback service container.
+      postgres:
+        image: postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        env:
+          POSTGRES_USER: flowboard_harness
+          POSTGRES_PASSWORD: flowboard_harness_ci_password
+          POSTGRES_DB: flowboard_harness
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The Worker tests load the built MCP package.
+      - name: Build the MCP package
+        run: npm run build --workspace @flowboard/mcp
+
+      # The board-access tests use their own fence: a localhost database named
+      # flowboard_access_test. Create it next to flowboard_harness, using the pg
+      # package already installed by npm ci (no psql client needed on the runner).
+      - name: Create isolated acceptance test databases
+        env:
+          ADMIN_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_harness
+        run: |
+          node -e "
+            const { Client } = require('pg');
+            (async () => {
+              const client = new Client({ connectionString: process.env.ADMIN_DATABASE_URL });
+              await client.connect();
+              for (const name of ['flowboard_access_test','flowboard_identity_extra_test','flowboard_import_test','flowboard_ui_test','flowboard_mcp_probe']) {
+                await client.query('CREATE DATABASE ' + name);
+              }
+              await client.end();
+            })().catch((error) => { console.error(error.message); process.exit(1); });
+          "
+
+      # A few tests use the shared tables without creating them, and any of them can come first in its part.
+      - name: Create the tables in the main test database
+        env:
+          DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_harness
+        run: npm run db:migrate
+
+      - name: API Test Suite (Ephemeral Postgres)
+        # Both URLs use the flowboard_harness user, which the API's local-database fence requires.
+        # ALLOW_REMOTE_DB stays false: the fence must not be bypassed in CI.
+        env:
+          DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_harness
+          FLOWBOARD_ACCESS_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_access_test
+          FLOWBOARD_IMPORT_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_import_test
+          FLOWBOARD_IDENTITY_EXTRA_TEST_DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_identity_extra_test
+          ALLOW_REMOTE_DB: 'false'
+          FLOWBOARD_TEST_SHARD: --test-shard=${{ matrix.part }}/3
+        run: npm test --workspace @flowboard/api

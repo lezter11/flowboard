@@ -1,8 +1,9 @@
-import { MAX_CHANGE_CHECK_IDS, type ChangeCheck } from '@flowboard/contracts';
+import { MAX_CHANGE_CHECK_IDS, type ChangeCheck, type ChangeFeed } from '@flowboard/contracts';
 import type { QueryKey } from '@tanstack/react-query';
 
 export type LiveKey = { initial?: Applied | undefined; key: QueryKey; boardIds?: string[]; pages?: { data: unknown[] }[] };
-type Scope = { boards: string[]; projects: string[] };
+type Scope = { boards: string[]; projects: string[]; feeds?: ChangeFeed[] };
+const FEED_OF: Record<string, ChangeFeed> = { 'my-tasks': 'tasks', 'project-activity': 'activity', 'workspace-activity': 'activity' };
 const overviewMs = 5 * 60_000;
 /** Project totals move with every card, so a busy board refreshes them once a minute at most. */
 const overviewGapMs = 60_000;
@@ -33,11 +34,24 @@ export function changeScope(live: LiveKey[]): Scope[] {
       parts[index]![kind].push(id);
     }
   }
+  // Shared tokens are read from the first part.
+  const feeds = [...new Set(live.flatMap(({ key: [kind] }) => FEED_OF[String(kind)] ?? []))].sort();
+  if (feeds.length) parts[0]!.feeds = feeds;
   return parts;
 }
 
-function revision({ key: [kind, id], boardIds, pages }: LiveKey, changes: ChangeCheck) {
+/** "Overdue" and "Due today" move at midnight in the time zone the list was asked for, with no edit at all. */
+function dateIn(options: unknown): string | undefined {
+  const timeZone = (options as { timezone?: string } | undefined)?.timezone;
+  try { return new Date().toLocaleDateString('en-CA', { timeZone }); } catch { return undefined; }
+}
+
+function revision({ key: [kind, id, , options], boardIds, pages }: LiveKey, changes: ChangeCheck) {
   switch (kind) {
+    // An older server sends no token, and then these lists are read every time, as before.
+    case 'my-tasks': { const date = dateIn(options); return changes.tasks && date ? `${changes.tasks} ${date}` : undefined; }
+    case 'project-activity':
+    case 'workspace-activity': return changes.activity;
     case 'session': return changes.session;
     case 'notifications':
       if (pages && (pages.length > 2 || pages.reduce((n, page) => n + page.data.length, 0) > 100)) return undefined;
@@ -89,6 +103,7 @@ export function createChangePoll(options: {
   const now = options.now ?? Date.now;
   let applied = new Map<string, Applied>();
   let retryCheckAt = 0;
+  let retryFeedsAt = 0;
 
   return async (live: LiveKey[]) => {
     const scope = changeScope(live);
@@ -96,7 +111,16 @@ export function createChangePoll(options: {
     if (now() >= retryCheckAt) {
       try {
         // Wait for every part before starting any read. Use the first part for shared tokens.
-        const parts = await Promise.all(scope.map(part => options.check(part)));
+        const parts = await Promise.all(scope.map(async part => {
+          const { feeds, ...known } = part;
+          if (!feeds || now() < retryFeedsAt) return options.check(known);
+          try { return await options.check(part); }
+          catch (error) {
+            if (![400, 422].includes((error as { status?: number })?.status ?? 0)) throw error;
+            retryFeedsAt = now() + 10 * 60_000;
+            return options.check(known);
+          }
+        }));
         changes = { ...parts[0]!, boards: Object.create(null), projectBoards: Object.create(null) };
         for (const part of parts) {
           Object.assign(changes.boards, part.boards);

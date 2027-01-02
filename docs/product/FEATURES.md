@@ -149,6 +149,8 @@ Flowboard **only listens** to signed GitHub webhooks; it never calls GitHub and 
 
 ## 8. Claude / MCP connections
 
+In Settings → Integrations, **Claude, GitHub and Flowboard together** gives one setup prompt. Paste it into Claude Code once in each repository. Claude shows you the rules, then saves them in the file it reads at the start of every session (`CLAUDE.md`, or `CLAUDE.local.md` for a public repository or personal rules). After that it finds or creates a card for every pull request it opens, and puts the card key in the branch and title. GitHub reports the pull request, and Flowboard moves the card if Pull request moves is on. The panel shows which of the three parts is ready. Claude follows these rules by reading them; nothing forces it to, so a pull request without a key simply stays unlinked. Source: `apps/web/src/components/integrations/work-together.tsx`, `apps/web/src/lib/integration-prompt.ts`.
+
 In Settings → Integrations → Claude, **Build it and open a pull request** helps Claude Code find or create a card and use its key in GitHub. Connect GitHub to that project first. Members and Viewers always see the prompt, because they cannot read the GitHub setting.
 
 Flowboard supports **two** ways to connect an AI assistant (Claude) to the same API and permission checks. Neither connection grants more access than the human user currently has, and every call re-checks project membership and board grants (`packages/mcp/README.md`, `docs/HOSTED_MCP_SPEC.md`, `apps/api/src/http/middleware/token-policy.ts`).

@@ -69,7 +69,7 @@ test('Yours and Shared with you use isOwned, and fall back to the role', () => {
 test('usage comes from session.limits only', () => {
   assert.equal(projectUsage({}), null);
   const u = projectUsage({ limits: { ownedProjects: { limit: 7, used: 2 }, boardsPerProject: { limit: 5 }, membersPerProject: { limit: 50 }, pendingInvitationsPerProject: { limit: 50 } } })!;
-  assert.equal(usageText(u), '2 of 7 projects');
+  assert.equal(usageText(u), '2 of your 7 projects used');
   assert.equal(u.atCap, false);
   assert.equal(projectUsage({ limits: { ownedProjects: { limit: 3, used: 4 }, boardsPerProject: { limit: 5 }, membersPerProject: { limit: 50 }, pendingInvitationsPerProject: { limit: 50 } } })!.atCap, true);
 });

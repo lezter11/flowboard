@@ -25,6 +25,10 @@ test('web addresses in a description become links and everything else stays text
   assert.deepEqual(parts.filter((part) => part.href).map((part) => part.text), ['https://example.com/a?b=1', 'http://example.com/x']);
   assert.ok(parts.every((part) => !part.href || /^https?:/.test(part.href)));
   assert.deepEqual(textWithLinks('https://en.wikipedia.org/wiki/Kanban_(development)').map((part) => part.text), ['https://en.wikipedia.org/wiki/Kanban_(development)']);
+  // Brackets around a link that has its own brackets: only the outer one is left out.
+  const wrapped = textWithLinks('See (https://example.invalid/Plan_(final)).');
+  assert.equal(wrapped.find((part) => part.href)?.text, 'https://example.invalid/Plan_(final)');
+  assert.equal(wrapped.map((part) => part.text).join(''), 'See (https://example.invalid/Plan_(final)).');
   assert.deepEqual(textWithLinks(''), []);
   assert.deepEqual(textWithLinks('<img src=x onerror=alert(1)>'), [{ text: '<img src=x onerror=alert(1)>' }]);
 });

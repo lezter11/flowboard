@@ -59,6 +59,9 @@ function useCalendarCards({ boards, filters, column, actorId, question, pages, s
   };
 }
 
+const undatedCount = (count: number, more: boolean) =>
+  count === 0 ? 'No cards without a due date' : count === 1 ? `${more ? 'At least 1' : '1'} card without a due date` : `${count}${more ? '+' : ''} cards without a due date`;
+
 const PRIORITY = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', none: '' } as const;
 
 /** One board, or several merged, by due date: a month of days, or a day-by-day list on phones. It only reads; cards change in the drawer. */
@@ -85,6 +88,10 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
   const pages = rangePages.key === key ? rangePages.pages : RANGE_PAGES;
   const dated = useCalendarCards({ boards, filters, column, actorId, question: { dueFrom: from, dueTo: to }, pages, size: 100, enabled: filters.due !== 'none' });
   const undated = useCalendarCards({ boards, filters, column, actorId, question: { due: 'none' }, pages: undatedPages, size: 50, enabled: !filters.due || filters.due === 'none' });
+
+  // "No due date" asks only for undated cards, so their question is the one people are waiting for.
+  const onlyUndated = filters.due === 'none';
+  const pending = onlyUndated ? undated.pending : dated.pending;
 
   const columnOf = useMemo(() => new Map<string, ColumnSummary>(boards.flatMap((board) => board.snap.columns.map((item) => [item.id, item] as const))), [boards]);
   const boardOf = useMemo(() => new Map(boards.map((board) => [board.id, board])), [boards]);
@@ -123,7 +130,7 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
   const denied = dated.error instanceof ApiError && [401, 403, 404].includes(dated.error.status);
 
   return (
-    <section className="calendar" id="calendar" aria-label={label} aria-busy={dated.pending || undefined}>
+    <section className="calendar" id="calendar" aria-label={label} aria-busy={pending || undefined}>
       <header className="cal-head">
         <h2 ref={title} tabIndex={-1} aria-live="polite">{monthLabel(month)}</h2>
         <div className="cal-nav">
@@ -131,7 +138,7 @@ export function CalendarView({ boards, filters, column, actorId, month: monthPar
           <button className="btn sm" type="button" aria-disabled={key === formatMonth(current) || undefined} onClick={() => { if (key !== formatMonth(current)) go((current.year - month.year) * 12 + current.month - month.month); }}>Today</button>
           <button className="icon-btn" type="button" aria-label="Next month" title="Next month" onClick={() => go(1)}><Icon name="arrow-right" /></button>
         </div>
-        <span className="cal-count" role="status">{dated.pending ? 'Loading cards…' : filters.due === 'none' || dated.error ? '' : total === 1 ? '1 card due' : `${total}${dated.more ? '+' : ''} cards due`}</span>
+        <span className="cal-count" role="status">{pending ? 'Loading cards…' : (onlyUndated ? undated.error : dated.error) ? '' : onlyUndated ? undatedCount(undated.cards.length, undated.more) : total === 1 ? '1 card due' : `${total}${dated.more ? '+' : ''} cards due`}</span>
       </header>
       {dated.error != null && <ErrorNote error={dated.error} onRetry={denied ? undefined : dated.refetch} />}
       {dated.more && <p className="cal-more-note" role="status">This month has more cards than are shown here, so some days may be missing cards. <button className="btn sm" type="button" disabled={dated.growing} onClick={() => setRangePages({ key, pages: pages + RANGE_PAGES })}>{dated.growing ? 'Loading…' : 'Load more'}</button></p>}

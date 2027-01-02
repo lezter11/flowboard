@@ -6,8 +6,6 @@ export const PROJECTS_PER_STEP = 5;
 export const MATCHES_PER_PROJECT = 20;
 export const SHOWN_PER_PROJECT = 6;
 export const MIN_CARD_QUERY = 2;
-/** Finding a card by its ID reads board lists page by page, so it gets a fixed budget. */
-export const KEY_LOOKUP_REQUESTS = 8;
 
 interface KeyPress { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing?: boolean; keyCode?: number; repeat?: boolean }
 
@@ -50,7 +48,7 @@ export function rankByName<T>(items: readonly T[], query: string, name: (item: T
 /** WEB-101 in any letter case; null for ordinary words. */
 export function cardKeyOf(query: string): string | null {
   const text = query.trim();
-  return /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i.test(text) ? text.toUpperCase() : null;
+  return /^[a-z0-9]{1,16}-[1-9]\d{0,17}$/i.test(text) ? text.toUpperCase() : null;
 }
 
 /** Open projects in the order cards are searched: the one on screen, then the last one used, then the rest by name. */
@@ -74,44 +72,16 @@ export function listNames(names: readonly string[], max = 3): string {
 /** Says exactly what was searched, so an empty list is never read as "this card does not exist". */
 export function describeScope(scope: { searched: readonly string[]; failed: readonly string[]; remaining: number }): string {
   const parts: string[] = [];
-  if (scope.searched.length) parts.push(`Searched card titles and descriptions on the boards you can open in ${listNames(scope.searched)}.`);
+  if (scope.searched.length) parts.push(`Searched card IDs, titles and descriptions on the boards you can open in ${listNames(scope.searched)}.`);
   if (scope.failed.length) parts.push(`Couldn’t search ${listNames(scope.failed)}.`);
   if (scope.remaining > 0) parts.push(`${scope.remaining} more ${scope.remaining === 1 ? 'project' : 'projects'} not searched yet.`);
   return parts.join(' ');
 }
 
-export function describeKeyLookup(lookup: { key: string; boards: readonly string[]; cards: number; complete: boolean; found: boolean }): string {
-  const where = `${lookup.cards} ${lookup.cards === 1 ? 'card' : 'cards'} on ${listNames(lookup.boards) || 'this project'}`;
-  if (lookup.found) return `Found ${lookup.key} after checking ${where}.`;
-  return lookup.complete ? `${lookup.key} is not among the ${where}.` : `Checked ${where} for ${lookup.key}, but not every card. Try the card’s title.`;
-}
-
-export interface KeyLookupPage { data: CardSummary[]; nextCursor: string | null }
-export interface KeyLookupResult { card: CardSummary | null; boards: string[]; cards: number; complete: boolean }
-
-/** Reads board lists in order until the card ID turns up or the budget is spent. The API cannot search by card ID yet. */
-export async function findCardByKey(
-  key: string,
-  boards: ReadonlyArray<{ id: string; name: string }>,
-  read: (boardId: string, cursor: string | undefined) => Promise<KeyLookupPage>,
-  budget = KEY_LOOKUP_REQUESTS,
-): Promise<KeyLookupResult> {
-  const result: KeyLookupResult = { card: null, boards: [], cards: 0, complete: false };
-  for (const board of boards) {
-    let cursor: string | undefined;
-    do {
-      if (budget <= 0) return result;
-      budget -= 1;
-      const page = await read(board.id, cursor);
-      if (!result.boards.includes(board.name)) result.boards.push(board.name);
-      result.cards += page.data.length;
-      const card = page.data.find((candidate) => candidate.key?.toUpperCase() === key);
-      if (card) return { ...result, card };
-      if (page.nextCursor === cursor) return result;
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
-  }
-  return { ...result, complete: true };
+/** The card with exactly this ID. The server puts it first, so cutting the list short never loses it. */
+export function cardWithKey(projects: ReadonlyArray<{ cards: readonly CardSummary[] }>, query: string): CardSummary | undefined {
+  const key = cardKeyOf(query);
+  return key ? projects.flatMap((project) => project.cards).find((card) => card.key?.toUpperCase() === key) : undefined;
 }
 
 /** Split a name around the first match of each word so the letters that matched can be shown in bold. */

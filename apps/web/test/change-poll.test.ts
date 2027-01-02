@@ -364,3 +364,57 @@ test('the first check trusts only the exact page on screen', async () => {
   // Another person's session has another revision, even for equal content.
   assert.equal(await firstCheck(['session'], read(revision('d')), now), 1, 'someone else signed in');
 });
+
+test('My work and Activity are read again only when something moved, or the day did', async t => {
+  const data: ChangeCheck = { ...snapshot(), tasks: 't1', activity: 'a1' };
+  const asked: unknown[] = [];
+  const reads: string[] = [];
+  const poll = createChangePoll({ check: async scope => { asked.push(scope.feeds); return data; }, held: () => false,
+    refresh: async key => { reads.push(String(key[0])); return true; } });
+  const zone = { timezone: 'Asia/Kolkata' };
+  const feeds: LiveKey[] = [{ key: ['my-tasks', null, 'me', zone] }, { key: ['project-activity', 'p', 'me', {}] }, { key: ['workspace-activity', 'w', 'me', {}] }];
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T18:20:00Z') });
+  await poll(feeds);
+  await poll(feeds);
+  assert.deepEqual(asked, [['activity', 'tasks'], ['activity', 'tasks']]);
+  assert.equal(reads.length, 3, 'one first read each, then none');
+  data.tasks = 't2';
+  await poll(feeds);
+  assert.deepEqual(reads.slice(3), ['my-tasks']);
+  data.activity = 'a2';
+  await poll(feeds);
+  assert.deepEqual(reads.slice(4).sort(), ['project-activity', 'workspace-activity']);
+  // Ten minutes later it is tomorrow in India, and "Due today" means another day.
+  t.mock.timers.setTime(Date.parse('2027-01-02T18:29:00Z'));
+  await poll(feeds);
+  assert.equal(reads.length, 6);
+  t.mock.timers.setTime(Date.parse('2027-01-02T18:31:00Z'));
+  await poll(feeds);
+  assert.ok(reads.slice(6).includes('my-tasks'));
+  // An older server sends no token: both lists are read every time, as before.
+  delete data.tasks; delete data.activity; reads.length = 0;
+  await poll(feeds); await poll(feeds);
+  assert.equal(reads.length, 6);
+  assert.deepEqual(changeScope([{ key: ['board', 'b'] }]), [{ boards: ['b'], projects: [] }], 'other screens do not ask');
+});
+
+test('an API that does not know the list tokens is asked again without them, and nothing else stops', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T10:00:00Z') });
+  let knows = false;
+  const asked: unknown[] = [], reads: string[] = [];
+  const poll = createChangePoll({ held: () => false, refresh: async key => { reads.push(String(key[0])); return true; },
+    check: async scope => {
+      asked.push(scope.feeds ?? null);
+      if (scope.feeds && !knows) throw new ApiError(422, 'VALIDATION_ERROR', 'Unknown field');
+      return knows ? { ...snapshot(), tasks: 't1' } : snapshot();
+    } });
+  const keys: LiveKey[] = [{ key: ['session'] }, { key: ['my-tasks', null, 'me', { timezone: 'UTC' }] }];
+  assert.equal((await poll(keys)).result, 'ok');
+  await poll(keys);
+  assert.deepEqual(asked, [['tasks'], null, null], 'asked once, then left alone for ten minutes');
+  assert.deepEqual(reads, ['session', 'my-tasks', 'my-tasks'], 'the session keeps its check; the list is read each time');
+  knows = true;
+  t.mock.timers.setTime(Date.parse('2027-01-02T10:10:01Z'));
+  await poll(keys);
+  assert.deepEqual(asked.at(-1), ['tasks']);
+});

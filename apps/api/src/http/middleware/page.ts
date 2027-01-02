@@ -1,6 +1,6 @@
 import { pinAccessSql } from '../../adapters/pinned-boards.ts';
 import type { Context, MiddlewareHandler } from 'hono';
-import { SNAPSHOT_HEADER, type ChangeCheck } from '@flowboard/contracts';
+import { SNAPSHOT_HEADER, type ChangeCheck, type ChangeFeed } from '@flowboard/contracts';
 import { getPool } from '../../adapters/postgres.ts';
 import { calendarError } from '../../adapters/boards.ts';
 import { accessSql, isCalendarError, tokenSql, viewerSql } from '../../adapters/changes.ts';
@@ -17,7 +17,7 @@ type Page = {
   values?: unknown[];
   board?: string;
   project?: string;
-  scope?: keyof ChangeCheck;
+  scope?: Exclude<keyof ChangeCheck, ChangeFeed>;
 };
 declare module 'hono' {
   interface ContextVariableMap {

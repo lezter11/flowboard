@@ -34,7 +34,10 @@ const checks = {
     AND coalesce(settled_at,created_at) < now() - $2::int * interval '1 day'`,
   'hosted-oauth-retention': `SELECT FROM mcp_oauth_connections WHERE (revoked_at IS NOT NULL OR expires_at <= now())
     AND greatest(least(expires_at,coalesce(revoked_at,expires_at)),coalesce(last_used_at,created_at)) <= now()-$4::int*interval '1 day'
-    UNION ALL SELECT FROM mcp_oauth_authorization_requests r WHERE expires_at <= now() OR (decided_at IS NOT NULL AND
+    UNION ALL SELECT FROM mcp_oauth_authorization_requests r WHERE (expires_at <= now()
+      -- A live connection keeps its request for replay checks, so an old one is not work by itself.
+      AND NOT EXISTS (SELECT FROM mcp_oauth_authorization_codes c WHERE c.request_id=r.id))
+      OR ((decided_at IS NOT NULL OR expires_at <= now()) AND
       (state IS NOT NULL OR session_hash IS NOT NULL OR csrf_hash IS NOT NULL OR browser_binding_hash <> repeat('0',64)))
     UNION ALL SELECT FROM mcp_oauth_clients c WHERE c.expires_at <= now() AND ${unusedOAuthClientPredicate('c')}`,
   'github-retention': `SELECT FROM github_webhook_deliveries WHERE received_at < ${githubCutoff}

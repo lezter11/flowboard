@@ -2,7 +2,7 @@
 import '../desktop-pages.css';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { LoadingRows } from '@/components/ui/loading-rows';
-import {Suspense,useMemo,useState} from 'react';
+import {Suspense,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import type {ActivityItem} from '@flowboard/contracts';
@@ -30,6 +30,9 @@ function dayName(iso: string) {
   return date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/** "card_moved" in the same words as the list: "Moved a card". */
+const changeName=(action:string)=>{const text=describeActivity({action,safeChanges:{}},'a card').text;return text.charAt(0).toUpperCase()+text.slice(1);};
+
 function ActivityScreen(){
   const {state}=useSession();const params=useSearchParams();const actorId=state.status==='ready'?state.session.actor.id:'';
   const projects=state.status==='ready'?state.session.accessibleProjects:[];
@@ -49,10 +52,16 @@ function ActivityScreen(){
   const feed=useCursorFeed<ActivityItem>(key,(cursor,signal)=>{if(mode==='workspace')return api.listWorkspaceActivity(workspace!.id,{...filters,cursor,signal});const {projectId:_scope,...scoped}=filters;return api.listProjectActivity(project!.id,50,cursor,signal,scoped);},enabled);
   usePollKeys([key],enabled);
   const items=feed.items.map((item)=>({item,view:describeActivity(item,'a card')}));
-  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item,formatPersonName(item.actor))} ${view.text} ${view.category}`.toLowerCase().includes(needle));
+  const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item,formatPersonName(item.actor))} ${view.text} ${view.category} ${item.cardKey ?? ''} ${item.cardTitle ?? ''}`.toLowerCase().includes(needle));
   const narrowed=!!needle||Object.values(applied).some(Boolean);
-  const actors=[...new Map(items.filter(({item})=>!isGithubEvent(item)).map(({item})=>[item.actorId,formatPersonName(item.actor,'Former member')])).entries()];
-  const actions=[...new Set(items.map(({item})=>item.action))];
+  // While a filter is on, the lists keep the choices it has hidden.
+  const place=JSON.stringify([mode,mode==='workspace'?workspace?.id:project?.id,actorId,enabled]);
+  const known=useRef({place,people:new Map<string,string>(),changes:new Set<string>()});
+  // With no person or change chosen, the lists are made again from the rows on screen, so a name goes when access to its rows goes.
+  if(known.current.place!==place||(!applied.actorId&&!applied.action))known.current={place,people:new Map(),changes:new Set()};
+  for(const {item} of items){if(!isGithubEvent(item)&&item.actorId)known.current.people.set(item.actorId,formatPersonName(item.actor,'Former member'));known.current.changes.add(item.action);}
+  const actors=[...known.current.people].sort((a,b)=>a[1].localeCompare(b[1]));
+  const actions=[...known.current.changes].sort((a,b)=>changeName(a).localeCompare(changeName(b)));
   const reset=()=>{setDraft(EMPTY_AUDIT_FILTERS);setApplied(EMPTY_AUDIT_FILTERS);setQ('');setFilterError('');};
   const update=(key:keyof AuditFilters,value:string)=>setDraft((old)=>({...old,[key]:value}));
   return <>
@@ -65,8 +74,8 @@ function ActivityScreen(){
         <form className="audit-fields" onSubmit={(event)=>{event.preventDefault();try{auditServerFilters(draft);setApplied({...draft});setFilterError('');close();}catch{setFilterError('The end date must be the same as the start date or later.');}}}>
           {mode==='workspace'&&<label className="activity-filter">Project filter<SelectMenu variant="toolbar" label="Filter by project" value={draft.projectId} onChange={value=>update('projectId',value)} options={[{ value: "", label: 'All projects in this workspace' }, ...projects.filter((p)=>p.workspaceId===workspace?.id&&p.role==='owner').map((p)=> ({ value: p.id, label: p.name }))]} /></label>}
           <label className="activity-filter">Card ID<input className="control" value={draft.cardId} onChange={(e)=>update('cardId',e.target.value)} /></label>
-          <label className="activity-filter">Person ID<input className="control" list="auditActors" value={draft.actorId} onChange={(e)=>update('actorId',e.target.value)} /><datalist id="auditActors">{actors.map(([id,name])=><option key={id} value={id}>{name}</option>)}</datalist></label>
-          <label className="activity-filter">Action<input className="control" list="auditActions" value={draft.action} onChange={(e)=>update('action',e.target.value)} /><datalist id="auditActions">{actions.map((action)=><option key={action} value={action} />)}</datalist></label>
+          <label className="activity-filter">Person<SelectMenu variant="toolbar" label="Filter by person" value={draft.actorId} onChange={value=>update('actorId',value)} options={[{ value: '', label: 'Anyone' }, ...actors.map(([value,label])=>({ value, label }))]} /></label>
+          <label className="activity-filter">Change<SelectMenu variant="toolbar" label="Filter by change" value={draft.action} onChange={value=>update('action',value)} options={[{ value: '', label: 'Any change' }, ...actions.map((value)=>({ value, label: changeName(value) }))]} /></label>
           <label className="activity-filter">From (UTC)<input className="control" type="date" value={draft.fromDate} onChange={(e)=>update('fromDate',e.target.value)} /></label>
           <label className="activity-filter">To (UTC)<input className="control" type="date" value={draft.toDate} onChange={(e)=>update('toDate',e.target.value)} /></label>
           <button className="btn primary" type="submit">Apply filters</button><button className="btn" type="button" onClick={()=>{reset();close();}}>Clear filters</button>

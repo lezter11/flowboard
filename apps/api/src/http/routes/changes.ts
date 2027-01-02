@@ -18,8 +18,8 @@ changesRoutes.get('/changes', async (c) => {
   }
   const cookie = browserCookie(c);
   if (!cookie) throw HttpError.unauthorized('Invalid or missing authentication session.');
-  const { boards, projects } = parseOrThrow(changeCheckQuerySchema, c.req.query());
-  const data = await readChanges(getPool(c), cookie, boards, projects, limitsOf(c));
+  const { boards, projects, feeds } = parseOrThrow(changeCheckQuerySchema, c.req.query());
+  const data = await readChanges(getPool(c), cookie, boards, projects, limitsOf(c), feeds);
   if (!data) throw HttpError.unauthorized('Invalid or missing authentication session.');
   if (liveOn(c.env)) c.header(LIVE_HEADER, 'on');
   return c.json({ data: { ...data, boards: data.boards ?? {}, projectBoards: data.projectBoards ?? {} } });
