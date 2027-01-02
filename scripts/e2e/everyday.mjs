@@ -12,17 +12,19 @@ export async function everydayFlow({ browser, api, expect, observations }) {
   await context.addCookies([{ name: 'flowboard_session', value: people.owner.session.id, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
   try {
     const page = await context.newPage();
-    /** Holds the next matching write, so the page is checked before the server has answered; then answers it or refuses it. */
+    /** Holds the next matching write, so the page is checked before the server has answered; then answers it or refuses it.
+     *  The handler steps aside instead of being removed: removing it while another request is passing through makes Playwright handle that request twice and crash. */
     const hold = async (method, part) => {
       const gate = Promise.withResolvers(); const seen = Promise.withResolvers();
       const url = (u) => u.pathname.includes(part);
+      let over = false;
       await page.route(url, async (route) => {
-        if (route.request().method() !== method) return route.fallback();
+        if (over || route.request().method() !== method) return route.fallback();
         seen.resolve();
         if (await gate.promise) return route.fallback();
         return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'x', requestId: 'req_test' } }) });
       });
-      return { seen: seen.promise, finish: async (allow) => { const answered = page.waitForResponse((r) => url(new URL(r.url())) && r.request().method() === method); gate.resolve(allow); await answered; await page.unroute(url); } };
+      return { seen: seen.promise, finish: async (allow) => { const answered = page.waitForResponse((r) => url(new URL(r.url())) && r.request().method() === method); gate.resolve(allow); await answered; over = true; } };
     };
 
     const tasks = await hold('GET', '/me/tasks');
