@@ -7,6 +7,7 @@ import {runMigrations} from '../src/adapters/migrations.ts';
 import {createSession,hashSessionToken} from '../src/adapters/session.ts';
 import {startHostedAuthorization,describeHostedAuthorization,decideHostedAuthorization,exchangeHostedCode,refreshHostedTokens,verifyHostedAccessToken,hashHostedSecret} from '../src/adapters/hosted-oauth.ts';
 import {cleanupExpiredHostedOAuth} from '../src/services/hosted-oauth-cleanup.ts';
+import {dueJobs} from '../src/services/job-due.ts';
 import worker,{closePoolAfterWork} from '../src/runtime/worker.ts';
 
 getPool(); // Standard synthetic database URL guard, before opening any connection.
@@ -103,6 +104,21 @@ test('expired registration cleanup matches registration rule by retaining revoke
   assert.equal(purged.connectionsDeleted,1);
   assert.equal(purged.clientsDeleted,1);
   assert.equal((await pool.query('SELECT client_id FROM mcp_oauth_clients WHERE client_id=$1',[clientId])).rowCount,0);
+});
+test('the idle check asks for cleanup only when cleanup would change something',async()=>{
+  const wakes=async()=>(await dueJobs(pool,false))!.has('hosted-oauth-retention');
+  // A connection in use keeps its expired request. That request must not wake the job every 15 minutes.
+  const live=await family();await cleanupExpiredHostedOAuth(pool);await expireRequest(live.requestId);
+  assert.equal(await wakes(),false);
+  assert.deepEqual(await cleanupExpiredHostedOAuth(pool),{connectionsDeleted:0,requestsDeleted:0,requestsRedacted:0,clientsDeleted:0});
+  // The same request with private browser details left on it is still work, and so is an abandoned one.
+  await pool.query('UPDATE mcp_oauth_authorization_requests SET state=$2 WHERE request_hash=$1',[hashHostedSecret(live.requestId),'synthetic-legacy-secret']);
+  assert.equal(await wakes(),true);assert.equal((await cleanupExpiredHostedOAuth(pool)).requestsRedacted,1);assert.equal(await wakes(),false);
+  await expireRequest((await pending()).requestId);
+  assert.equal(await wakes(),true);assert.equal((await cleanupExpiredHostedOAuth(pool)).requestsDeleted,1);assert.equal(await wakes(),false);
+  // An old live request no longer hides an ended connection that is ready to go.
+  await oldConnection(live.principal.connectionId);assert.equal(await wakes(),true);
+  await cleanupExpiredHostedOAuth(pool);assert.equal(await wakes(),false);
 });
 test('actual Worker schedule performs OAuth cleanup without a browser request',async()=>{
   const old=await family();await oldConnection(old.principal.connectionId);await expireRequest(old.requestId);await worker.scheduled({},scheduledBindings());assert.equal((await pool.query('SELECT id FROM mcp_oauth_connections')).rowCount,0);assert.equal((await pool.query('SELECT id FROM mcp_oauth_authorization_requests')).rowCount,0);
