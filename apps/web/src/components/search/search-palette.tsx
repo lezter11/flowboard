@@ -166,7 +166,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     const remaining = projects.length - scope.length;
     const note = search.settled ? [
       matching > shown ? `Showing the best ${shown} of ${matching} matching cards. Type more to narrow it down.` : '',
-      cardKeyOf(query) && !exact && search.projects.some((entry) => entry.status === 'done') ? `No card ${cardKeyOf(query)} there.` : '',
+      cardKeyOf(query) && !exact && search.projects.some((entry) => entry.status === 'done') ? `Couldn’t find ${cardKeyOf(query)} there.` : '',
       describeScope({ searched: search.projects.filter((entry) => entry.status === 'done').map((entry) => entry.project.name), failed: failed.map((entry) => entry.project.name), remaining }),
     ].filter(Boolean).join(' ') : '';
     if (search.settled && failed.length) options.push({ id: 'retry', icon: 'refresh', label: 'Try the search again', quiet: true, keepOpen: true, run: () => setAttempt((n) => n + 1) });

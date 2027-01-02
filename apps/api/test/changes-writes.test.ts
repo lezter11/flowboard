@@ -252,3 +252,19 @@ test('the board changes at local midnight even when nobody writes', async t => {
   await check('workspace time zone', () => writer(f)('PATCH', '/workspaces/ws', { timezone: 'Asia/Kolkata', expectedVersion: 1 }));
   await check('midnight', async () => t.mock.timers.tick(1000), 'board');
 });
+
+test('moving, deleting, restoring and archiving move the tokens of every list that shows the card', async t => {
+  const f = await githubFixture(t);
+  const write = writer(f);
+  // The card is the manager's own work, so My work, Activity and the board all show it.
+  const card = async () => (await f.pool.query("SELECT version FROM cards WHERE id='card'")).rows[0].version as number;
+  await write('PATCH', '/cards/card', { expectedVersion: await card(), assigneeIds: [f.actors.manager!.user.id] });
+  const check = await track(f);
+  const both = async () => ({ expectedVersion: await card(), expectedBoardVersion: await f.version() });
+  await check('move card', async () => write('POST', '/cards/card/move', { toColumnId: 'col2', previousCardId: null, nextCardId: null, ...await both() }), 'tasks');
+  await check('trash card', async () => write('POST', '/cards/card/delete', await both()), 'tasks');
+  await check('restore card', async () => write('POST', '/cards/card/restore', { toColumnId: 'col', ...await both() }), 'tasks');
+  const snapshot = async () => ({ expectedVersion: Number((await f.pool.query("SELECT snapshot_version FROM boards WHERE id='brd'")).rows[0].snapshot_version) });
+  await check('archive board', async () => write('POST', '/boards/brd/archive', await snapshot()), 'tasks');
+  await check('reopen board', async () => write('POST', '/boards/brd/reopen', await snapshot()), 'tasks');
+});

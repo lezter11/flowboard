@@ -1188,7 +1188,8 @@ export async function searchProjectCards(
     projectId, actorId, query.titleQuery ?? query.query ?? '', query.priority ?? '',
     query.assigneeId ?? '', query.columnId ?? '', query.due ?? '', asOfDate,
     visibleBoards.rows.map((board) => [board.id, board.snapshot_version, board.access_revision]),
-    ...(cardNumber ? [cardNumber] : []),
+    // Raise this when a search starts to match or sort differently, so an older page cursor is refused instead of skipping cards.
+    2, cardNumber,
   ])).digest('hex');
 
   const visible = `(w.owner_id = $2 OR EXISTS (

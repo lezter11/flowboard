@@ -13,7 +13,7 @@ My work and Activity had no change token, so every check (every 15 seconds to 1 
 Either part can be newer. The older website does not ask for the new tokens. An older API refuses the unknown `feeds` parameter; the website then asks again without it, reads these lists each time as before, and tries the tokens again after ten minutes. Still release the API first: against an older API, searching by card ID finds only cards that mention the ID.
 
 ## Search by card ID
-The server now finds `WEB-101` itself, through the card-number index, and puts that card first. Before, the website read up to eight pages of boards and could still miss the card. Page cursors made before this change are refused for such a search, and the search starts again. `%` and `_` in a search are ordinary text.
+The server now finds `WEB-101` itself, through the card-number index, and puts that card first. Before, the website read up to eight pages of boards and could still miss the card. Search cursors made before this release are refused, and the search starts again. `%` and `_` in a search are ordinary text.
 
 ## Activity names the card
 Project and workspace Activity return the card's ID, title and board, but only while the card is active on the board the row was recorded for. The permission to read that board was already checked for the row, so a card that later moved to a hidden board stays unnamed.
@@ -22,7 +22,7 @@ Project and workspace Activity return the card's ID, title and board, but only w
 Person and change are chosen by name from the rows loaded so far in the open list. Typing a raw person ID is gone. To filter by someone further back, load more first.
 
 ## The setup prompt
-Claude Code follows saved rules by reading them. Nothing enforces them: two sessions working on the same thing at the same moment can still create two cards. The prompt asks before it uses a public repository, because card keys then show in public branch names and titles.
+Claude Code follows saved rules by reading them. Nothing enforces them: two sessions working on the same thing at the same moment can still create two cards. For a public repository the prompt asks first, because card keys would show in branch names and titles, and the project and board names in a committed file. It also stops when it finds more than one set of saved rules.
 
 ## Localhost
 The deployed Worker no longer trusts pages from `localhost`. Local development still does.

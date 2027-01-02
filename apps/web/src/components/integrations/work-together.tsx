@@ -74,7 +74,7 @@ export function WorkTogether({ actorId, projectName, boards, boardId, claude, ca
     <div id="together">
       <SettingsGroup
         title="Claude, GitHub and Flowboard together"
-        help="Give Claude this prompt once in each repository. From then on, it makes or finds a card for every pull request it opens."
+        help="Give Claude this prompt once in each repository. It saves rules there, so later sessions know to find or make a card for each pull request."
       >
         <div className="pref-pad together">
           <ul className="together-list">

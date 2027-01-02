@@ -48,7 +48,7 @@ export function rankByName<T>(items: readonly T[], query: string, name: (item: T
 /** WEB-101 in any letter case; null for ordinary words. */
 export function cardKeyOf(query: string): string | null {
   const text = query.trim();
-  return /^(?=\d*[a-z])[a-z0-9]{1,16}-[1-9]\d{0,14}$/i.test(text) ? text.toUpperCase() : null;
+  return /^[a-z0-9]{1,16}-[1-9]\d{0,14}$/i.test(text) ? text.toUpperCase() : null;
 }
 
 /** Open projects in the order cards are searched: the one on screen, then the last one used, then the rest by name. */

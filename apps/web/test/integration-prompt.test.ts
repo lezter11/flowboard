@@ -65,11 +65,15 @@ test('the setup prompt saves rules that outlive the conversation and can be repl
   assert.equal(prompt.split('<!-- flowboard:start -->').length, 2);
   assert.equal(prompt.split('<!-- flowboard:end -->').length, 2);
   const [setup, rules] = prompt.split('<!-- flowboard:start -->') as [string, string];
-  assert.match(setup, /CLAUDE\.md, or AGENTS\.md if the repository has only that/);
-  assert.match(setup, /public, use CLAUDE\.local\.md: add it to \.gitignore first, and stop if Git already tracks it/);
-  assert.match(setup, /more than one has them, stop and ask me/);
-  assert.match(setup, /card keys will show in branch names and pull request titles, and go on only if I agree/);
-  assert.match(setup, /first line @AGENTS\.md so those rules still load/);
+  // Nothing private is published without a yes, and that question comes before any file is chosen.
+  assert.match(setup, /3\. Find out whether the repository is public.*or you cannot tell, ask me.*card keys will show.*names will show in any file you commit/);
+  assert.ok(setup.indexOf('ask me before you go on') < setup.indexOf('Choose the file'));
+  assert.match(setup, /committed and I did not agree to show the names, stop/);
+  assert.match(setup, /If you cannot edit files here, ask me the question in step 3/);
+  // One block at most: anything else stops the setup.
+  assert.match(setup, /none at all, or one start followed by one end in a single file\. If you find anything else, stop/);
+  assert.match(setup, /CLAUDE\.local\.md\. Add it to \.gitignore first, and stop if Git already tracks it/);
+  assert.match(setup, /@AGENTS\.md the first line of any Claude file you create.*no CLAUDE\.md, create one with only that line/);
   assert.match(setup, /Commit it only after I agree/);
   // The saved rules are read alone in later sessions, so they name the place themselves.
   assert.ok(rules.includes('Flowboard project: "Studio"\nFlowboard board: "Launch"'));
