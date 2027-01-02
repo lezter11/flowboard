@@ -1182,7 +1182,7 @@ export async function searchProjectCards(
     authorizedBoardIds ? [projectId, actorId, authorizedBoardIds] : [projectId, actorId],
   );
   // "WEB-101" also finds the card with that ID. It leads the first page, and no later page repeats it.
-  const numbered = /^([a-z0-9]{1,16})-([1-9][0-9]{0,14})$/i.exec(query.query?.trim() ?? '');
+  const numbered = /^([a-z0-9]{1,16})-([1-9][0-9]{0,17})$/i.exec(query.query?.trim() ?? '');
   const cardNumber = numbered && numbered[1]!.toUpperCase() === projRes.rows[0]!.key_prefix.toUpperCase() ? numbered[2]! : null;
   const filterHash = crypto.createHash('sha256').update(JSON.stringify([
     projectId, actorId, query.titleQuery ?? query.query ?? '', query.priority ?? '',

@@ -60,7 +60,7 @@ function useCalendarCards({ boards, filters, column, actorId, question, pages, s
 }
 
 const undatedCount = (count: number, more: boolean) =>
-  count === 0 ? 'No cards without a due date' : count === 1 ? '1 card without a due date' : `${count}${more ? '+' : ''} cards without a due date`;
+  count === 0 ? 'No cards without a due date' : count === 1 ? `${more ? 'At least 1' : '1'} card without a due date` : `${count}${more ? '+' : ''} cards without a due date`;
 
 const PRIORITY = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', none: '' } as const;
 

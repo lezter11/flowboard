@@ -22,7 +22,7 @@ Project and workspace Activity return the card's ID, title and board, but only w
 Person and change are chosen by name from the rows loaded so far in the open list. Typing a raw person ID is gone. To filter by someone further back, load more first.
 
 ## The setup prompt
-Claude Code follows saved rules by reading them. Nothing enforces them: two sessions working on the same thing at the same moment can still create two cards. For a public repository the prompt asks first, because card keys would show in branch names and titles, and the project and board names in a committed file. It also stops when it finds more than one set of saved rules.
+Claude Code follows saved rules by reading them. Nothing enforces them: two sessions working on the same thing at the same moment can still create two cards. In a public repository the rules go only in `CLAUDE.local.md`, which Git ignores, so project and board names are never committed. Card keys still show in branch names and titles, so the prompt asks first. It stops when it finds rules in any other file, or more than one set.
 
 ## Localhost
 The deployed Worker no longer trusts pages from `localhost`. Local development still does.

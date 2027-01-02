@@ -54,10 +54,11 @@ function ActivityScreen(){
   const items=feed.items.map((item)=>({item,view:describeActivity(item,'a card')}));
   const needle=q.trim().toLowerCase();const visible=items.filter(({item,view})=>!needle||`${activityActor(item,formatPersonName(item.actor))} ${view.text} ${view.category} ${item.cardKey ?? ''} ${item.cardTitle ?? ''}`.toLowerCase().includes(needle));
   const narrowed=!!needle||Object.values(applied).some(Boolean);
-  // A chosen person or kind of change stays in its list after the filter has hidden everyone else.
+  // While a filter is on, the lists keep the choices it has hidden.
   const place=JSON.stringify([mode,mode==='workspace'?workspace?.id:project?.id,actorId,enabled]);
   const known=useRef({place,people:new Map<string,string>(),changes:new Set<string>()});
-  if(known.current.place!==place)known.current={place,people:new Map(),changes:new Set()};
+  // With no person or change chosen, the lists are made again from the rows on screen, so a name goes when access to its rows goes.
+  if(known.current.place!==place||(!applied.actorId&&!applied.action))known.current={place,people:new Map(),changes:new Set()};
   for(const {item} of items){if(!isGithubEvent(item)&&item.actorId)known.current.people.set(item.actorId,formatPersonName(item.actor,'Former member'));known.current.changes.add(item.action);}
   const actors=[...known.current.people].sort((a,b)=>a[1].localeCompare(b[1]));
   const actions=[...known.current.changes].sort((a,b)=>changeName(a).localeCompare(changeName(b)));

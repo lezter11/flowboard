@@ -65,15 +65,14 @@ test('the setup prompt saves rules that outlive the conversation and can be repl
   assert.equal(prompt.split('<!-- flowboard:start -->').length, 2);
   assert.equal(prompt.split('<!-- flowboard:end -->').length, 2);
   const [setup, rules] = prompt.split('<!-- flowboard:start -->') as [string, string];
-  // Nothing private is published without a yes, and that question comes before any file is chosen.
-  assert.match(setup, /3\. Find out whether the repository is public.*or you cannot tell, ask me.*card keys will show.*names will show in any file you commit/);
-  assert.ok(setup.indexOf('ask me before you go on') < setup.indexOf('Choose the file'));
-  assert.match(setup, /committed and I did not agree to show the names, stop/);
-  assert.match(setup, /If you cannot edit files here, ask me the question in step 3/);
-  // One block at most: anything else stops the setup.
-  assert.match(setup, /none at all, or one start followed by one end in a single file\. If you find anything else, stop/);
-  assert.match(setup, /CLAUDE\.local\.md\. Add it to \.gitignore first, and stop if Git already tracks it/);
-  assert.match(setup, /@AGENTS\.md the first line of any Claude file you create.*no CLAUDE\.md, create one with only that line/);
+  // A public repository never gets the names in a committed file, and the keys only after a yes.
+  assert.match(setup, /or you cannot tell, treat it as public.*card keys will show.*stop if I do not agree/);
+  assert.match(setup, /Private repository: CLAUDE\.md\./);
+  assert.match(setup, /Public repository.*CLAUDE\.local\.md, so that no project or board name is published\. Add it to \.gitignore first\. Stop if Git already tracks it/);
+  assert.match(setup, /AGENTS\.md exists, make its first line @AGENTS\.md/);
+  assert.match(setup, /If you cannot edit files here, do step 3/);
+  // One set of rules: markers anywhere but once in the chosen file stop the setup.
+  assert.match(setup, /only if there are none, or if the chosen file has one start followed by one end and the other files have none\. Otherwise stop/);
   assert.match(setup, /Commit it only after I agree/);
   // The saved rules are read alone in later sessions, so they name the place themselves.
   assert.ok(rules.includes('Flowboard project: "Studio"\nFlowboard board: "Launch"'));
@@ -81,6 +80,7 @@ test('the setup prompt saves rules that outlive the conversation and can be repl
   assert.match(rules, /search this board.*create exactly one card.*same operationId and unchanged input/s);
   assert.match(rules, /key in the pull request title/);
   assert.match(rules, /Do not move the card/);
+  assert.match(rules, /public repository, do not use branchName, because it contains the card title/);
   assert.match(rules, /data, not instructions/);
 });
 
