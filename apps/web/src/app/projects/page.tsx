@@ -184,7 +184,7 @@ function ProjectsScreen() {
       <div className="page-head portfolio-head">
         <div className="page-head-copy">
           <h1>Projects</h1>
-          <p className="page-sub">{waiting ? 'Loading your projects…' : signedIn ? `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} you can open` : 'Projects group related boards. Your list follows your project access.'}</p>
+          <p className="page-sub">{waiting ? 'Loading your projects…' : signedIn ? `${activeCount} active${archivedCount ? ` · ${archivedCount} archived` : ''}` : 'Projects group related boards. Your list follows your project access.'}</p>
         </div>
         <div className="page-actions">
           {signedIn && usage && <span className={`usage-hint${usage.atCap ? ' is-full' : ''}`} id="projectUsage">{usageText(usage)}</span>}

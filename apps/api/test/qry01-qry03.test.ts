@@ -239,6 +239,13 @@ test('QRY-01 to QRY-03: Discovery, Search, Multi-Facet Filters & My Tasks Suite'
     });
     assert.equal(resOutsider.status, 404);
 
+    // Percent and underscore are ordinary text, not "match anything".
+    for (const text of ['%', '_', '100%']) {
+      const found = await app.request(`/api/v1/projects/${projectAId}/cards/search?query=${encodeURIComponent(text)}`, { headers: { Cookie: ownerCookie } });
+      assert.equal(found.status, 200);
+      assert.deepEqual(((await found.json()) as { data: unknown[] }).data, [], text);
+    }
+
     // 5. Trashed cards are strictly excluded from search
     const resTrash = await app.request(`/api/v1/projects/${projectAId}/cards/search?query=Secret`, {
       method: 'GET',

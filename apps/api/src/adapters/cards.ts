@@ -1,3 +1,4 @@
+import { likeText } from '../services/like-text.ts';
 import { visibleRecipient } from './notifications.ts';
 import { changed, boardChanged, boardReaders } from '../services/live.ts';
 import { schemaReady } from './schema-ready.ts';
@@ -1202,7 +1203,7 @@ export async function searchProjectCards(
   if (searchQuery) {
     conditions.push(`(c.title ILIKE $${pIdx} OR c.description ILIKE $${pIdx})`);
     pIdx++;
-    params.push(`%${searchQuery}%`);
+    params.push(`%${likeText(searchQuery)}%`);
   }
 
   if (query.priority) {

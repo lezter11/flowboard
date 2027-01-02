@@ -27,7 +27,7 @@ const TYPE: Record<Notification['type'], { icon: string; label: string }> = {
 };
 const LANES: Array<{ id: Exclude<Lane, 'all'>; label: string; hint: string }> = [
   { id: 'needs', label: 'Needs you', hint: 'Unread mentions, assignments and due dates' },
-  { id: 'updates', label: 'Updates', hint: 'Card events you have already read' },
+  { id: 'updates', label: 'Updates', hint: 'Other changes and anything you have read' },
 ];
 
 /** Needs you = unread mentions, assignments and due dates; everything else is an update. */

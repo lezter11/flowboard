@@ -729,6 +729,17 @@ function SettingsScreen() {
                     key={actor.id}
                     actorId={actor.id}
                     githubBlock={githubPromptBlock(integration, !!project?.isArchived)}
+                    together={
+                      project && !project.isArchived
+                        ? {
+                            projectId: project.id,
+                            projectName: project.name,
+                            boards: availableBoards.filter((item) => !item.isArchived).map(({ id, name }) => ({ id, name })),
+                            ...(board ? { boardId: board.id } : {}),
+                            canManage: canManageGithub,
+                          }
+                        : undefined
+                    }
                     projectName={project?.isArchived ? undefined : project?.name}
                     boardName={board?.isArchived || project?.isArchived ? undefined : board?.name}
                     columnName={

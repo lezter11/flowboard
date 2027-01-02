@@ -22,7 +22,7 @@ export function projectUsage(session: Pick<SessionData, 'limits'>): ProjectUsage
   return { used: owned.used, limit: owned.limit, atCap: owned.used >= owned.limit };
 }
 
-/** "2 of 3 projects". */
+/** "2 of your 3 projects used". */
 export function usageText(usage: ProjectUsage): string {
-  return `${usage.used} of ${usage.limit} ${usage.limit === 1 ? 'project' : 'projects'}`;
+  return `${usage.used} of your ${usage.limit} ${usage.limit === 1 ? 'project' : 'projects'} used`;
 }

@@ -385,6 +385,17 @@ try {
     await t.page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } }));
     await t.page.getByRole('button', { name: 'Copy prompt: Create a card', exact: true }).click();
     expect(await t.page.evaluate(() => window.copiedPrompt)).toContain('Project: ' + JSON.stringify(fixture.project.name));
+    // One prompt for all three. It names this project and its board, and says what is still missing.
+    const together = t.page.locator('#together');
+    await expect(together.getByRole('heading', { name: 'Claude, GitHub and Flowboard together' })).toBeVisible();
+    await together.getByRole('button', { name: 'Copy setup prompt' }).click();
+    await expect(together.getByRole('status')).toContainText('Paste it into Claude Code');
+    const setup = await t.page.evaluate(() => window.copiedPrompt);
+    expect(setup).toContain('Flowboard project: ' + JSON.stringify(fixture.project.name));
+    expect(setup).toContain('<!-- flowboard:start -->');
+    expect(setup).not.toContain('Hidden board sentinel');
+    if (['owner', 'manager'].includes(role)) await expect(together.getByRole('link', { name: 'Connect GitHub to use this' })).toBeVisible();
+    else await expect(together).toContainText('Ask an Owner or Manager if GitHub is connected');
     // Nobody connected GitHub here. Only people who may read that setting are told so.
     const build = t.page.locator('.pref-prompt-card', { hasText: 'Build it and open a pull request' });
     if (['owner', 'manager'].includes(role)) await expect(build.getByRole('link', { name: 'Connect GitHub to use this' })).toHaveAttribute('href', '#github');

@@ -27,7 +27,9 @@ export function textWithLinks(text: string): Array<{ text: string; href?: string
   let at = 0;
   for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)) {
     let address = match[0].replace(/[.,;:!?…]+$/, '');
-    if (address.endsWith(')') && !address.includes('(')) address = address.replace(/\)+$/, '');
+    // A closing bracket belongs to the address only when it was opened inside it.
+    let extra = address.split(')').length - address.split('(').length;
+    while (extra-- > 0 && address.endsWith(')')) address = address.slice(0, -1).replace(/[.,;:!?…]+$/, '');
     let href: string;
     try { href = new URL(address).href; } catch { continue; }
     if (match.index > at) parts.push({ text: text.slice(at, match.index) });

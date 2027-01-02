@@ -11,6 +11,8 @@ import { useShell } from './shell-context';
 
 const ROLE_ICON = { owner: 'shield', manager: 'shield', member: 'user-check', viewer: 'eye' } as const;
 
+const OWN_PAGES: Record<string, string> = { '/my-tasks': 'My work', '/inbox': 'Inbox', '/settings': 'Settings', '/activity': 'Activity' };
+
 export function Topbar() {
   const pathname = usePathname();
   const shell = useShell();
@@ -20,7 +22,10 @@ export function Topbar() {
   const isBoard = pathname === '/board';
 
   const crumbs: Array<{ label: string; href?: string }> = [{ label: 'Projects', href: '/projects' }];
+  const ownPage = OWN_PAGES[pathname];
   if (pathname === '/projects') crumbs.length = 1;
+  // These pages cover everything a person can open, so "Projects" above them would name the wrong place.
+  else if (ownPage && !project) crumbs.splice(0, 1, { label: ownPage });
   else if (project) crumbs.push({ label: project.name, href: pathname === '/project' ? undefined : `/project?id=${encodeURIComponent(project.id)}` });
 
   return (
