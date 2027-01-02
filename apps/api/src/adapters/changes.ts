@@ -69,17 +69,18 @@ const feedSql: Record<ChangeFeed, string> = {
     )::text) AS tasks`,
   // The newest rows of every project whose activity this person may read. Twenty, not one: a save that began
   // earlier but finished later lands just below the top. The safety refresh covers anything older.
-  // Card names and boards are included because each row shows them.
+  // A card's name counts only where the row may show it: after a move to a hidden board, edits there stay silent.
   activity: `md5(ROW(viewer.id,
       (SELECT array_agg(ROW(id,access_revision) ORDER BY id) FROM readable),
-      (SELECT string_agg(a.id || COALESCE((SELECT md5(string_agg(
-          md5(ROW(recent.id,recent.safe_changes,c.title,c.state,c.board_id)::text), '' ORDER BY recent.created_at DESC, recent.id DESC))
-        FROM (SELECT l.id,l.created_at,l.card_id,l.safe_changes FROM activity_log l
+      (SELECT string_agg(a.id || a.summary::text || COALESCE((SELECT md5(string_agg(
+          md5(ROW(recent.id,recent.safe_changes,c.title,c.card_number)::text), '' ORDER BY recent.created_at DESC, recent.id DESC))
+        FROM (SELECT l.id,l.created_at,l.card_id,l.board_id,l.visibility_scope,l.safe_changes FROM activity_log l
           WHERE l.project_id=a.id AND (a.owner_id=viewer.id OR l.visibility_scope='project'
             OR (l.visibility_scope='board' AND l.board_id IN (SELECT id FROM readable)))
           ORDER BY l.created_at DESC, l.id DESC LIMIT 20) recent
-        LEFT JOIN cards c ON c.id=recent.card_id), '-') || COALESCE((SELECT md5(string_agg(
-          md5(ROW(u.id,u.display_name,u.avatar_url,pm.status)::text), '' ORDER BY u.id))
+        LEFT JOIN cards c ON c.id=recent.card_id AND c.project_id=a.id AND c.state='active'
+          AND c.board_id=recent.board_id AND recent.visibility_scope='board'), '-') || COALESCE((SELECT md5(string_agg(
+          md5(ROW(u.id,u.display_name,u.avatar_url,pm.status,pm.role)::text), '' ORDER BY u.id))
         FROM project_memberships pm JOIN users u ON u.id=pm.user_id WHERE pm.project_id=a.id), '-')
         || (SELECT md5(ROW(display_name,avatar_url)::text) FROM users WHERE id=a.owner_id), ',' ORDER BY a.id)
        FROM accessible a WHERE a.owner_id=viewer.id OR a.role='manager')

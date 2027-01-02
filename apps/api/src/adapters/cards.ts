@@ -1181,10 +1181,14 @@ export async function searchProjectCards(
      ORDER BY b.id`,
     authorizedBoardIds ? [projectId, actorId, authorizedBoardIds] : [projectId, actorId],
   );
+  // "WEB-101" also finds the card with that ID. It leads the first page, and no later page repeats it.
+  const numbered = /^([a-z0-9]{1,16})-([1-9][0-9]{0,14})$/i.exec(query.query?.trim() ?? '');
+  const cardNumber = numbered && numbered[1]!.toUpperCase() === projRes.rows[0]!.key_prefix.toUpperCase() ? numbered[2]! : null;
   const filterHash = crypto.createHash('sha256').update(JSON.stringify([
     projectId, actorId, query.titleQuery ?? query.query ?? '', query.priority ?? '',
     query.assigneeId ?? '', query.columnId ?? '', query.due ?? '', asOfDate,
     visibleBoards.rows.map((board) => [board.id, board.snapshot_version, board.access_revision]),
+    ...(cardNumber ? [cardNumber] : []),
   ])).digest('hex');
 
   const visible = `(w.owner_id = $2 OR EXISTS (
@@ -1201,9 +1205,6 @@ export async function searchProjectCards(
   let pIdx = params.length + 1;
 
   const searchQuery = query.titleQuery ?? query.query;
-  // "WEB-101" also finds the card with that ID. It leads the first page, and no later page repeats it.
-  const numbered = /^([a-z0-9]{1,16})-([1-9][0-9]{0,14})$/i.exec(query.query?.trim() ?? '');
-  const cardNumber = numbered && numbered[1]!.toUpperCase() === projRes.rows[0]!.key_prefix.toUpperCase() ? numbered[2]! : null;
   let numberParam = '';
   if (searchQuery) {
     const text = `c.title ILIKE $${pIdx} OR c.description ILIKE $${pIdx}`;

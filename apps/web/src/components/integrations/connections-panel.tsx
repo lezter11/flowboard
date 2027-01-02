@@ -39,7 +39,7 @@ export function ConnectionsPanel({
   overview: HTMLDivElement | null;
   actorId: string;
   /** The open project, its open boards and whether this person manages it. Absent without an open project. */
-  together?: { projectId: string; projectName: string; boards: PromptBoard[]; boardId?: string; canManage: boolean };
+  together?: { projectId: string; projectName: string; boards: PromptBoard[]; boardId?: string; canManage: boolean; githubKnown: boolean };
   githubBlock: ReturnType<typeof githubPromptBlock>;
   projectName?: string;
   boardName?: string;

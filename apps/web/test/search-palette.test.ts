@@ -59,7 +59,8 @@ test('the scope note names what was searched, what failed and what is left', () 
 
 test('a card ID is recognised, and its card is found whatever its title says', () => {
   assert.equal(cardKeyOf(' web-101 '), 'WEB-101');
-  for (const text of ['web', '101', 'web-', 'follow-up call', '-12']) assert.equal(cardKeyOf(text), null);
+  assert.equal(cardKeyOf('3d-1234567890'), '3D-1234567890');
+  for (const text of ['web', '101', 'web-', 'follow-up call', '-12', '2027-01', '2027-11']) assert.equal(cardKeyOf(text), null);
   const projects = [{ cards: [card('y', 'Mentions WEB-9', 'WEB-1')] }, { cards: [card('x', 'Nine', 'WEB-9')] }];
   assert.equal(cardWithKey(projects, 'web-9')?.id, 'x');
   assert.equal(cardWithKey(projects, 'WEB-90'), undefined);

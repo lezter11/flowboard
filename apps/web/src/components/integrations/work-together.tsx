@@ -25,7 +25,7 @@ function Ready({ done, children }: { done: boolean; children: ReactNode }) {
 }
 
 /** One prompt, given to Claude once, that links Claude, GitHub and this board. */
-export function WorkTogether({ actorId, projectName, boards, boardId, claude, canManage, githubBlock }: {
+export function WorkTogether({ actorId, projectName, boards, boardId, claude, canManage, githubKnown, githubBlock }: {
   actorId: string;
   projectName: string;
   boards: readonly PromptBoard[];
@@ -33,6 +33,8 @@ export function WorkTogether({ actorId, projectName, boards, boardId, claude, ca
   /** What the person's Claude connection can do here: nothing yet, read only, or create cards. */
   claude: 'none' | 'read' | 'create';
   canManage: boolean;
+  /** GitHub's setting has been read. Without it nothing is claimed about GitHub. */
+  githubKnown: boolean;
   githubBlock: ReturnType<typeof githubPromptBlock>;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
@@ -44,13 +46,13 @@ export function WorkTogether({ actorId, projectName, boards, boardId, claude, ca
   const rules = useQuery({
     queryKey: ['pr-moves', board?.id, actorId, 'summary'],
     queryFn: () => api.prMoves(board!.id),
-    enabled: canManage && !githubBlock && !!board,
+    enabled: canManage && githubKnown && !githubBlock && !!board,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const moving = !!(rules.data?.data?.opened || rules.data?.data?.merged);
   const prompt = setupPrompt({ projectName, boardName: board?.name });
-  const ready = claude === 'create' && !githubBlock && !!board;
+  const ready = claude === 'create' && (!canManage || githubKnown) && !githubBlock && !!board;
   useEffect(() => setNotice(''), [prompt]);
   useEffect(() => {
     if (notice !== 'blocked') return;
@@ -81,12 +83,12 @@ export function WorkTogether({ actorId, projectName, boards, boardId, claude, ca
                 : claude === 'read' ? <><a href="#connections">Reconnect Claude</a> and allow it to create cards</>
                   : <><a href="#connections">Connect Claude</a> to this project</>}
             </Ready>
-            <Ready done={canManage && !githubBlock}>
+            <Ready done={canManage && githubKnown && !githubBlock}>
               {githubBlock ? (githubBlock.link ? <a href="#github">{githubBlock.text}</a> : githubBlock.text)
-                : canManage ? 'GitHub is connected to this project'
-                  : 'Ask an Owner or Manager if GitHub is connected to this project'}
+                : !canManage ? 'Ask an Owner or Manager if GitHub is connected to this project'
+                  : githubKnown ? 'GitHub is connected to this project' : 'GitHub’s connection hasn’t been checked yet'}
             </Ready>
-            {canManage && !githubBlock && board && (
+            {canManage && githubKnown && !githubBlock && board && (
               <Ready done={moving}>
                 {rules.isPending ? 'Checking if cards move by themselves…'
                   : rules.isError ? 'Couldn’t check if cards move by themselves'

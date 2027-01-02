@@ -18,7 +18,16 @@ const VIEWER=new Set(['POST /projects/{projectId}/leave','PUT /me/pinned-boards/
   'POST /tokens']);
 const MEMBER=new Set([...VIEWER,'POST /boards/{boardId}/cards','PATCH /cards/{cardId}','POST /cards/{cardId}/move','POST /cards/{cardId}/approval','POST /cards/{cardId}/move-undo',
   'POST /cards/{cardId}/comments','POST /cards/{cardId}/image-uploads']);
-// Reads that answer everyone with their own, possibly empty, list. They must never carry board content.
+// Reads that answer everyone, with their own things only. Every other read must refuse.
+const OWN_READS=new Set(['GET /changes','GET /session','GET /session/summary','GET /me/guides','GET /me/pinned-boards','GET /workspaces','GET /projects',
+  'GET /notifications','GET /import/template','GET /tokens','GET /mcp/connections']);
+// A member without any board still sees the project itself.
+const PROJECT_READS=new Set([...OWN_READS,'GET /workspaces/{workspaceId}/projects','GET /projects/{projectId}','GET /projects/{projectId}/overview',
+  'GET /projects/{projectId}/access-summary','GET /projects/{projectId}/boards',
+  // These answer with an empty list when no board is open to the person.
+  'GET /me/tasks','GET /workspaces/{workspaceId}/my-tasks','GET /projects/{projectId}/cards/search']);
+// The fixture's ids on the closed board, as JSON values.
+const IDS=/"(?:brd|col|col2|card|trash|comment|image|upload|imp|inv|notif)"/;
 const HIDDEN=/PRIVATE_MATRIX_(?:BOARD|CARD|TRASH|COMMENT|NOTICE|IMAGE)|Private description|Private notification/;
 
 test('people without access cannot read or change anything through any route',{skip:!uri&&'Set a disposable local PostgreSQL URL',timeout:300_000},async t=>{
@@ -49,6 +58,10 @@ test('people without access cannot read or change anything through any route',{s
       const outside=who==='foreign'||who==='removed'||who==='grantless';
       if(response.status>=400||outside)assert.doesNotMatch(text,HIDDEN,`${name} showed ${who} something private`);
       if(who==='foreign'||who==='removed')assert.doesNotMatch(text,/PRIVATE_MATRIX/,`${name} showed ${who} the project`);
+      if(outside&&op.method==='GET'&&response.status<400){
+        assert.ok((who==='grantless'?PROJECT_READS:OWN_READS).has(name),`${who} could read ${name}`);
+        assert.doesNotMatch(text,IDS,`${name} gave ${who} an id from a closed board`);
+      }
       if(response.status>=400||op.method==='GET')assert.deepEqual(changed,[],`${name} changed data for ${who} (${response.status})`);
       if(op.method==='GET'||OWN.has(name))return;
       if(response.status<400){

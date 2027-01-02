@@ -248,11 +248,13 @@ test('QRY-01 to QRY-03: Discovery, Search, Multi-Facet Filters & My Tasks Suite'
       return (await res.json()) as { data: { id: string }[]; nextCursor: string | null; matchingCardCount: number };
     };
     assert.deepEqual((await search(key.toLowerCase())).data.map((card) => card.id), [card3Id]);
+    const original = (await pool.query('SELECT description FROM cards WHERE id=$1', [card1Id])).rows[0].description;
     await pool.query("UPDATE cards SET description = 'See ' || $2 || ' first' WHERE id = $1", [card1Id, key]);
     const firstPage = await search(key, '&limit=1');
     assert.deepEqual([firstPage.data[0]!.id, firstPage.matchingCardCount], [card3Id, 2]);
     const secondPage = await search(key, '&limit=1&cursor=' + encodeURIComponent(firstPage.nextCursor!));
     assert.deepEqual([secondPage.data.map((card) => card.id), secondPage.nextCursor], [[card1Id], null]);
+    await pool.query('UPDATE cards SET description = $2 WHERE id = $1', [card1Id, original]);
     // Another project's ID finds nothing here, even for the Owner of both.
     const foreign = (await pool.query(`SELECT p.key_prefix || '-' || c.card_number AS key FROM cards c JOIN projects p ON p.id=c.project_id WHERE p.id=$1 LIMIT 1`, [projectBId])).rows[0].key;
     assert.deepEqual((await search(foreign, '', ownerCookie)).data, []);

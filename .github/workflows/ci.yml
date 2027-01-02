@@ -207,6 +207,12 @@ jobs:
             })().catch((error) => { console.error(error.message); process.exit(1); });
           "
 
+      # A few tests use the shared tables without creating them, and any of them can come first in its part.
+      - name: Create the tables in the main test database
+        env:
+          DATABASE_URL: postgres://flowboard_harness:flowboard_harness_ci_password@127.0.0.1:5432/flowboard_harness
+        run: npm run db:migrate
+
       - name: API Test Suite (Ephemeral Postgres)
         # Both URLs use the flowboard_harness user, which the API's local-database fence requires.
         # ALLOW_REMOTE_DB stays false: the fence must not be bypassed in CI.

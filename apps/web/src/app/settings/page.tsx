@@ -737,6 +737,7 @@ function SettingsScreen() {
                             boards: availableBoards.filter((item) => !item.isArchived).map(({ id, name }) => ({ id, name })),
                             ...(board ? { boardId: board.id } : {}),
                             canManage: canManageGithub,
+                            githubKnown: !!integration,
                           }
                         : undefined
                     }

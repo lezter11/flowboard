@@ -65,6 +65,11 @@ test('optional parity fields (trash key, column tone, my-tasks key, card activit
       const column = (await pool.query('SELECT id FROM columns WHERE board_id=$1 ORDER BY position LIMIT 1', [secret])).rows[0].id;
       await pool.query("UPDATE cards SET board_id=$2,column_id=$3,title='Hidden plan' WHERE id=$1", [card.id, secret, column]);
       const moved = await feed('/api/v1/projects/p/activity', manager.session);
+      // Work there must not even move the change token of someone who cannot open that board.
+      const token = async () => (await feed('/api/v1/changes?feeds=activity', manager.session)).data.activity as string;
+      const quiet = await token();
+      await pool.query("UPDATE cards SET title='Hidden plan, second draft' WHERE id=$1", [card.id]);
+      assert.equal(await token(), quiet);
       assert.ok(!JSON.stringify(moved).includes('Hidden plan'));
       assert.ok(!('cardTitle' in moved.data.find((item: any) => item.cardId === card.id)));
       await pool.query("UPDATE cards SET board_id=$2,column_id=$3,title='Ship parity' WHERE id=$1", [card.id, boardId, cols[0]]);

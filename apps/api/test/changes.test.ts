@@ -142,6 +142,10 @@ test('the long lists are asked for by name, stay in the one statement and hide w
     VALUES('act_hidden','ws','prj','brd','board',NULL,$1,'card_created','{}',NOW())`, [f.actors.owner!.user.id]);
   assert.equal((await read('manager')).activity, before.manager.activity);
   assert.notEqual((await read('owner')).activity, before.owner.activity);
+  // Each row also says what its person may do, so a new role is a new answer even without a new row.
+  const role = await read('owner');
+  await f.pool.query("UPDATE project_memberships SET role='viewer' WHERE user_id=$1", [f.actors.member!.user.id]);
+  assert.notEqual((await read('owner')).activity, role.activity);
   // A row that started earlier and was saved later is not the newest, and is still noticed.
   const now = await read('owner');
   await f.pool.query(`INSERT INTO activity_log(id,workspace_id,project_id,board_id,visibility_scope,card_id,actor_id,action,safe_changes,created_at)

@@ -25,7 +25,7 @@ export async function searchPaletteFlow({ page, expect, fixture }) {
   await expect(match).toHaveAttribute('aria-selected', 'true');
   assert.equal(await box.getAttribute('aria-activedescendant'), await match.getAttribute('id'));
   assert.ok(searches.length <= 2, `typing is debounced, saw ${searches.length} searches`);
-  await expect(palette.locator('.palette-note')).toContainText(`Searched card titles and descriptions on the boards you can open in ${fixture.project.name}.`);
+  await expect(palette.locator('.palette-note')).toContainText(`Searched card IDs, titles and descriptions on the boards you can open in ${fixture.project.name}.`);
   await page.keyboard.press('Enter');
   const card = page.getByRole('dialog', { name: 'Card details: Regression card 24', exact: true });
   const cardTitle = card.getByRole('textbox', { name: 'Card title', exact: true });

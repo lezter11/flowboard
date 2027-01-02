@@ -66,7 +66,9 @@ test('the setup prompt saves rules that outlive the conversation and can be repl
   assert.equal(prompt.split('<!-- flowboard:end -->').length, 2);
   const [setup, rules] = prompt.split('<!-- flowboard:start -->') as [string, string];
   assert.match(setup, /CLAUDE\.md, or AGENTS\.md if the repository has only that/);
-  assert.match(setup, /public.*CLAUDE\.local\.md.*\.gitignore/);
+  assert.match(setup, /public, use CLAUDE\.local\.md: add it to \.gitignore first, and stop if Git already tracks it/);
+  assert.match(setup, /more than one has them, stop and ask me/);
+  assert.match(setup, /card keys will show in branch names and pull request titles, and go on only if I agree/);
   assert.match(setup, /first line @AGENTS\.md so those rules still load/);
   assert.match(setup, /Commit it only after I agree/);
   // The saved rules are read alone in later sessions, so they name the place themselves.

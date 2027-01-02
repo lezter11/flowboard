@@ -103,6 +103,7 @@ export function createChangePoll(options: {
   const now = options.now ?? Date.now;
   let applied = new Map<string, Applied>();
   let retryCheckAt = 0;
+  let retryFeedsAt = 0;
 
   return async (live: LiveKey[]) => {
     const scope = changeScope(live);
@@ -110,7 +111,16 @@ export function createChangePoll(options: {
     if (now() >= retryCheckAt) {
       try {
         // Wait for every part before starting any read. Use the first part for shared tokens.
-        const parts = await Promise.all(scope.map(part => options.check(part)));
+        const parts = await Promise.all(scope.map(async part => {
+          const { feeds, ...known } = part;
+          if (!feeds || now() < retryFeedsAt) return options.check(known);
+          try { return await options.check(part); }
+          catch (error) {
+            if (![400, 422].includes((error as { status?: number })?.status ?? 0)) throw error;
+            retryFeedsAt = now() + 10 * 60_000;
+            return options.check(known);
+          }
+        }));
         changes = { ...parts[0]!, boards: Object.create(null), projectBoards: Object.create(null) };
         for (const part of parts) {
           Object.assign(changes.boards, part.boards);
